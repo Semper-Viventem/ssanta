@@ -146,6 +146,9 @@ All numeric limits below are defined as named constants in `@ssanta/shared` (nev
 | `MAX_INVITE_EMAILS_PER_REQUEST` | `20` | Maximum recipient email addresses accepted in a single `POST /invite/emails` request. |
 | `WISHLIST_DIGEST_DEBOUNCE_MINUTES` | `15` | Quiet window for batching post-draw wishlist edit emails (`A-7`). |
 | `MAX_BUDGET_AMOUNT` | `1_000_000_000` | Upper bound for `budgetAmount` and `approxPrice` major-unit decimal values. |
+| `MAX_DISPLAY_NAME_LENGTH` | `80` | Max length of `users/{uid}.displayName` (and `displayNameSnapshot`). |
+| `MAX_AVATAR_URL_LENGTH` | `2048` | Max length of `users/{uid}.avatarUrl` (HTTPS only when non-null). |
+| `FIRESTORE_BATCH_LIMIT` | `500` | Maximum operations per Firestore `WriteBatch` (used for chunked profile snapshot fan-out in §4.1). |
 
 ---
 

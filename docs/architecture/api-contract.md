@@ -187,10 +187,12 @@ Fetch or idempotently bootstrap the authenticated user's profile on first login.
     "notificationPrefs": {
       "wishlistUpdates": true,
       "anonymousQa": true
-    }
+    },
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "updatedAt": "2026-12-02T15:30:00.000Z"
   }
   ```
-  *(Nullable fields: `avatarUrl: string | null`.)*
+  *(Nullable fields: `avatarUrl: string | null`. `createdAt` and `updatedAt` are ISO 8601 UTC timestamps matching `data-model.md` §4.1 `users/{uid}`.)*
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`.
 - **Secrecy Notes:** `uid`, `email`, and `emailVerified` are derived strictly from the verified Firebase ID token. Bootstrapped defaults: `locale` negotiated from `Accept-Language` (fallback `"en"`), `notificationPrefs: { wishlistUpdates: true, anonymousQa: true }` (`A-15`).
 
@@ -213,7 +215,27 @@ Update the authenticated user's editable profile settings.
   - `avatarUrl`: valid `https:` URL (`<= 2048` chars) or `null` (initials fallback).
   - `locale`: `"en" | "ru"`.
   - `notificationPrefs`: partial or full `{ wishlistUpdates?: boolean, anonymousQa?: boolean }` (Draw Ready and Re-Draw emails are mandatory per `A-15` and cannot be disabled).
-- **Response (`200 OK`):** Updated profile DTO (same shape as `GET /api/v1/me`).
+- **Behavior:**
+  - If `users/{uid}` does not exist yet (e.g., direct `PATCH` before first `GET`), the server auto-bootstraps the profile first before applying the patch cleanly.
+  - If the verified Firebase ID token carries a newer `email` than stored in `users/{uid}`, `PATCH /api/v1/me` syncs `email` in the same Firestore write alongside the user's requested fields.
+  - Empty/whitespace-only `avatarUrl` normalizes to `null` (or clients pass `null` explicitly to clear).
+- **Response (`200 OK`):** Updated profile DTO (same shape as `GET /api/v1/me`):
+  ```json
+  {
+    "uid": "usr_abc123",
+    "email": "alice@example.com",
+    "emailVerified": true,
+    "displayName": "Alice K.",
+    "avatarUrl": null,
+    "locale": "ru",
+    "notificationPrefs": {
+      "wishlistUpdates": true,
+      "anonymousQa": false
+    },
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "updatedAt": "2026-12-02T15:30:00.000Z"
+  }
+  ```
 - **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`.
 - **Secrecy Notes:** Rejects attempts to overwrite `uid`, `email`, or `emailVerified`.
 
