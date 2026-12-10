@@ -59,3 +59,80 @@ export function resolveSupportedLocale(input?: string | null): Locale {
   const [primaryTag] = normalized.split(/[-_]/);
   return SUPPORTED_LOCALES.find((locale) => locale === primaryTag) ?? DEFAULT_LOCALE;
 }
+
+const DEFAULT_QUALITY = 1;
+const MIN_QUALITY = 0;
+const MAX_QUALITY = 1;
+const QUALITY_PARAM_PATTERN = /^q\s*=\s*(\d+(?:\.\d+)?)$/i;
+
+interface WeightedLocaleCandidate {
+  readonly locale: Locale;
+  readonly quality: number;
+  readonly index: number;
+}
+
+function parseAcceptLanguageQuality(params: readonly string[]): number | null {
+  for (const rawParam of params) {
+    const trimmed = rawParam.trim();
+    if (!trimmed.toLowerCase().startsWith('q')) {
+      continue;
+    }
+    const match = QUALITY_PARAM_PATTERN.exec(trimmed);
+    if (!match?.[1]) {
+      return null;
+    }
+    const parsed = Number(match[1]);
+    if (!Number.isFinite(parsed) || parsed < MIN_QUALITY || parsed > MAX_QUALITY) {
+      return null;
+    }
+    return parsed;
+  }
+  return DEFAULT_QUALITY;
+}
+
+function parseAcceptLanguageEntry(entry: string, index: number): WeightedLocaleCandidate | null {
+  const parts = entry.split(';');
+  const rawTag = parts[0]?.trim().toLowerCase() ?? '';
+  if (rawTag === '' || rawTag === '*') {
+    return null;
+  }
+  const quality = parseAcceptLanguageQuality(parts.slice(1));
+  if (quality === null || quality <= MIN_QUALITY) {
+    return null;
+  }
+  const [primaryTag] = rawTag.split(/[-_]/);
+  const locale = SUPPORTED_LOCALES.find((supported) => supported === primaryTag);
+  if (!locale) {
+    return null;
+  }
+  return { locale, quality, index };
+}
+
+export function resolveAcceptLanguageLocale(header?: string | null): Locale {
+  if (!header || header.trim() === '') {
+    return DEFAULT_LOCALE;
+  }
+
+  let bestCandidate: WeightedLocaleCandidate | null = null;
+  const entries = header.split(',');
+
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (!entry) {
+      continue;
+    }
+    const candidate = parseAcceptLanguageEntry(entry, index);
+    if (!candidate) {
+      continue;
+    }
+    if (
+      bestCandidate === null ||
+      candidate.quality > bestCandidate.quality ||
+      (candidate.quality === bestCandidate.quality && candidate.index < bestCandidate.index)
+    ) {
+      bestCandidate = candidate;
+    }
+  }
+
+  return bestCandidate?.locale ?? DEFAULT_LOCALE;
+}

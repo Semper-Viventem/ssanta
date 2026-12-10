@@ -34,6 +34,7 @@ const SHARED_RESTRICTED_PATTERNS = [
 
 const WEB_RESTRICTED_PATHS = [
   'firebase/firestore',
+  'firebase/analytics',
   'firebase-admin',
   'fastify',
   'resend',
@@ -43,6 +44,7 @@ const WEB_RESTRICTED_PATHS = [
 
 const WEB_RESTRICTED_PATTERNS = [
   'firebase/firestore/*',
+  'firebase/analytics/*',
   'firebase-admin/*',
   '**/backend',
   '**/backend/*',

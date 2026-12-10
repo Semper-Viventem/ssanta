@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "ssanta-local-dev"
+    "default": "ssanta-local-dev",
+    "production": "ssanta-7d0b4"
   }
 }

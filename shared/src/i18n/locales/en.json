@@ -10,6 +10,12 @@
     "en": "English",
     "ru": "Русский"
   },
+  "nav": {
+    "dashboard": "Dashboard",
+    "profile": "Profile",
+    "signOut": "Sign out",
+    "primaryNavigation": "Primary navigation"
+  },
   "health": {
     "sectionTitle": "Service Status",
     "loading": "Checking service status...",
@@ -20,12 +26,96 @@
     "refreshAction": "Refresh",
     "retryAction": "Retry"
   },
+  "auth": {
+    "signInTab": "Sign in",
+    "registerTab": "Create account",
+    "signInHeading": "Sign in to your account",
+    "registerHeading": "Create your account",
+    "resetHeading": "Reset your password",
+    "emailLabel": "Email address",
+    "passwordLabel": "Password",
+    "displayNameLabel": "Display name",
+    "signInSubmit": "Sign in",
+    "registerSubmit": "Create account",
+    "googleSignIn": "Continue with Google",
+    "orDivider": "or",
+    "forgotPasswordLink": "Forgot password?",
+    "backToSignIn": "Back to sign in",
+    "sendResetSubmit": "Send reset link",
+    "resetSentNotice": "If an account exists for that email, a password reset link has been sent.",
+    "submitting": "Working...",
+    "validation": {
+      "emailInvalid": "Enter a valid email address.",
+      "passwordTooShort": "Password must be at least 6 characters.",
+      "displayNameRequired": "Display name is required.",
+      "displayNameTooLong": "Display name must be 80 characters or fewer."
+    },
+    "errors": {
+      "invalidCredentials": "Incorrect email or password. Please try again.",
+      "emailAlreadyInUse": "An account with this email already exists.",
+      "weakPassword": "Please choose a stronger password (at least 6 characters).",
+      "tooManyRequests": "Too many attempts. Please wait a moment and try again.",
+      "popupClosed": "Sign-in window was closed before completing.",
+      "networkError": "Network error. Please check your connection and try again.",
+      "unknown": "Unable to complete sign-in. Please try again."
+    }
+  },
+  "verification": {
+    "heading": "Verify your email",
+    "description": "Please check your inbox and open the verification link we sent to your email address.",
+    "bannerTitle": "Your email address is not verified yet.",
+    "bannerAction": "Verify email",
+    "resendButton": "Resend verification email",
+    "resendCooldown": "Resend available in {{seconds}}s",
+    "resentNotice": "Verification email sent. Please check your inbox.",
+    "checkStatusButton": "I've verified my email",
+    "stillUnverifiedNotice": "Your email is not verified yet. Please open the link in your inbox and try again.",
+    "goToProfileLink": "Go to profile settings"
+  },
+  "profile": {
+    "heading": "Profile settings",
+    "subtitle": "Manage how other participants see you and how we notify you.",
+    "displayNameLabel": "Display name",
+    "avatarUrlLabel": "Avatar URL (optional)",
+    "avatarUrlHint": "Use an https:// image link, or leave blank to show your initials.",
+    "localeLabel": "Preferred language",
+    "notificationsHeading": "Email notifications",
+    "wishlistUpdatesLabel": "Wishlist updates",
+    "wishlistUpdatesHint": "Receive batched updates when your assigned recipient updates their wishlist.",
+    "anonymousQaLabel": "Anonymous Q&A replies",
+    "anonymousQaHint": "Receive an email when a new anonymous question or reply arrives.",
+    "mandatoryDrawNotice": "Secret Santa draw and re-draw notifications are always sent so you never miss your assignment.",
+    "verifiedBadge": "Verified",
+    "unverifiedBadge": "Unverified",
+    "saveButton": "Save changes",
+    "savingButton": "Saving...",
+    "savedNotice": "Profile changes saved.",
+    "validation": {
+      "displayNameRequired": "Display name is required.",
+      "displayNameTooLong": "Display name must be 80 characters or fewer.",
+      "avatarUrlInvalid": "Avatar URL must be a valid https:// link."
+    }
+  },
+  "dashboard": {
+    "greeting": "Welcome, {{name}}",
+    "subtitle": "Your Secret Santa gift exchanges will appear here.",
+    "upcomingGroupsTitle": "Groups & invite links are coming next",
+    "upcomingGroupsBody": "Creating gift-exchange groups and joining via shareable invite links will arrive in the next milestone. You can review your profile settings in the meantime.",
+    "openProfileAction": "Open profile settings"
+  },
   "errors": {
     "validationFailed": "Some submitted details are invalid. Please review and try again.",
     "notFound": "The requested resource could not be found.",
-    "internalError": "Something went wrong on our side. Please try again shortly."
+    "internalError": "Something went wrong on our side. Please try again shortly.",
+    "unauthenticated": "Please sign in to continue.",
+    "emailNotVerified": "Please verify your email address before continuing.",
+    "forbidden": "You do not have permission to perform this action.",
+    "rateLimited": "Too many requests. Please wait a moment and try again."
   },
   "common": {
-    "unexpectedError": "An unexpected error occurred. Please try again."
+    "loading": "Loading...",
+    "retry": "Retry",
+    "unexpectedError": "An unexpected error occurred. Please try again.",
+    "profileLoadError": "We could not load your profile. Please try again."
   }
 }

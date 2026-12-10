@@ -12,8 +12,13 @@ export const MAX_INVITE_EMAILS_PER_REQUEST = 20;
 export const WISHLIST_DIGEST_DEBOUNCE_MINUTES = 15;
 export const MAX_BUDGET_AMOUNT = 1_000_000_000;
 
+export const MAX_DISPLAY_NAME_LENGTH = 80;
+export const MAX_AVATAR_URL_LENGTH = 2048;
+export const FIRESTORE_BATCH_LIMIT = 500;
+
 export const API_VERSION_PREFIX = '/api/v1';
 export const HEALTH_ENDPOINT_PATH = '/api/v1/health';
+export const ME_ENDPOINT_PATH = '/api/v1/me';
 export const BACKEND_SERVICE_NAME = 'ssanta-backend';
 
 export const FIRESTORE_COLLECTIONS = {
