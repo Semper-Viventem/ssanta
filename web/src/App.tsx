@@ -1,4 +1,10 @@
-import { resolveSupportedLocale, type I18nMessageKey, type Locale } from '@ssanta/shared';
+import {
+  resolveSupportedLocale,
+  type I18nMessageKey,
+  type Locale,
+  type UpdateProfileRequest,
+  type UserProfile,
+} from '@ssanta/shared';
 import { useCallback, useMemo, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
@@ -8,11 +14,12 @@ import { AuthProvider, useAuth } from './state/AuthContext';
 import { resolveAuthErrorMessageKey } from './state/auth-error-keys';
 import { buildAuthRedirectUrl, sanitizeReturnToPath } from './state/return-to';
 import { useHealthCheck, type HealthFetcher } from './state/use-health-check';
+import { useProfileEditor } from './state/use-profile-editor';
 import { AppShellLayout } from './ui/AppShellLayout';
 import { AuthPage } from './ui/AuthPage';
 import { AuthStatusFeedback } from './ui/AuthStatusFeedback';
 import { DashboardPlaceholderPage } from './ui/DashboardPlaceholderPage';
-import { ProfileRoutePlaceholder } from './ui/ProfileRoutePlaceholder';
+import { ProfilePage } from './ui/ProfilePage';
 import { VerifyEmailPage } from './ui/VerifyEmailPage';
 import type { TranslateFn } from './ui/types';
 
@@ -42,6 +49,16 @@ function DashRoute(p: {
       t={p.t}
     />
   );
+}
+
+function ProfileRoute(p: {
+  readonly profile: UserProfile;
+  readonly onSave: (patch: UpdateProfileRequest) => Promise<UserProfile>;
+  readonly onSignOut: () => void;
+  readonly t: TranslateFn;
+}): ReactElement {
+  const editor = useProfileEditor(p.profile, p.onSave);
+  return <ProfilePage profile={p.profile} editor={editor} onSignOut={p.onSignOut} t={p.t} />;
 }
 
 function ShellRoutes({
@@ -75,8 +92,7 @@ function ShellRoutes({
   const authVerify = buildAuthRedirectUrl(ret, '', '/verify-email');
   const u = auth.profile;
   const busy = auth.status === 'initializing' || auth.status === 'loading-profile';
-  const canOut =
-    auth.status === 'authenticated' && path !== '/profile' && path !== '/verify-email';
+  const canOut = auth.status === 'authenticated' && path !== '/profile' && path !== '/verify-email';
   const dash = u && <DashRoute name={u.displayName} locale={locale} {...(f ? { f } : {})} t={t} />;
   const verify = u && (
     <VerifyEmailPage
@@ -109,7 +125,13 @@ function ShellRoutes({
       <Route path="/" element={!u ? nav(authTo) : !u.emailVerified ? nav(verifyTo) : dash} />
       <Route
         path="/profile"
-        element={u ? <ProfileRoutePlaceholder profile={u} t={t} /> : nav(authTo)}
+        element={
+          u ? (
+            <ProfileRoute profile={u} onSave={auth.updateProfile} onSignOut={signOut} t={t} />
+          ) : (
+            nav(authTo)
+          )
+        }
       />
       <Route path="*" element={nav('/')} />
     </Routes>

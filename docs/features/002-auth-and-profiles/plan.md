@@ -1,6 +1,6 @@
 # Technical Plan: 002 — Authentication, User Profiles & Firebase Runtime Wiring
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web`, `firebase`
 
@@ -16,7 +16,7 @@ flowchart TB
         LocaleHelpers["resolveSupportedLocale, resolveAcceptLanguageLocale, en.json & ru.json"]
     end
 
-    subgraph Web["@ssanta/web (React 19 + React Router v7 + firebase/auth ONLY)"]
+    subgraph Web["@ssanta/web (React 19 + React Router v8 + firebase/auth ONLY)"]
         WebRouter["App.tsx (Routes: /auth, /verify-email, /, /profile)"]
         WebUI["ui/ (AppShellLayout, AuthPage/EmailAuthForm/PasswordResetForm, VerifyEmailPage, EmailVerificationBanner, ProfilePage/ProfileAvatarPreview/ProfileNotificationSection, DashboardPlaceholderPage)"]
         WebState["state/ (AuthContext + AuthStatus, auth-error-keys, useProfileEditor, sanitizeReturnToPath)"]
@@ -70,13 +70,13 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
 
 - [x] [docs/architecture/api-contract.md](../../architecture/api-contract.md) §3.2: Add `createdAt` and `updatedAt` (ISO 8601 UTC strings) to the `GET /api/v1/me` / `PATCH /api/v1/me` response example to match `UserProfileSchema` and [data-model.md](../../architecture/data-model.md) §4.1 *(completed on `master` alongside the Feature `002` spec & plan, prior to PR 1)*.
 - [x] [docs/architecture/data-model.md](../../architecture/data-model.md) §3: Add `MAX_DISPLAY_NAME_LENGTH = 80`, `MAX_AVATAR_URL_LENGTH = 2048`, and `FIRESTORE_BATCH_LIMIT = 500` to the canonical named-constants table *(completed on `master` alongside the Feature `002` spec & plan, prior to PR 1)*.
-- [ ] [docs/features/README.md](../README.md): Track Feature `002` status transitions (`Draft -> Approved -> Implemented`).
-- [ ] Package-level docs updated in their respective PRs:
+- [x] [docs/features/README.md](../README.md): Track Feature `002` status transitions (`Draft -> Approved -> Implemented`).
+- [x] Package-level docs updated in their respective PRs:
   - `shared/README.md` & `shared/docs/architecture.md` (PR 1)
   - `firebase/README.md` (PR 1 — `production: ssanta-7d0b4` alias)
   - `backend/README.md` & `backend/docs/architecture.md` (PR 3)
   - `web/README.md` & `web/docs/architecture.md` (PR 6)
-- [ ] Task changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-feature-002-auth-and-profiles.md` and Feature `002` `Implemented` status updates (PR 6).
+- [x] Task changelog entry in [docs/changelog/2026-12-10_2324-implement-feature-002-auth-and-profiles.md](../../changelog/2026-12-10_2324-implement-feature-002-auth-and-profiles.md) and Feature `002` `Implemented` status updates (PR 6).
 
 ## 3. Detailed Design by Module
 
@@ -160,11 +160,12 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
 - **Typed i18n Bundles (`shared/src/i18n/locales/en.json` & `ru.json`):**
   - Add synchronized keys across `en.json` and `ru.json` for:
     - `errors.unauthenticated`, `errors.emailNotVerified`, `errors.forbidden`, `errors.rateLimited`
-    - `nav.*` (`label`, `dashboard`, `profile`, `signOut`)
-    - `auth.*` (`title`, `subtitle`, `signInTab`, `registerTab`, `continueWithGoogle`, `orWithEmail`, `emailLabel`, `emailPlaceholder`, `passwordLabel`, `passwordPlaceholder`, `displayNameLabel`, `displayNamePlaceholder`, `signInAction`, `signingIn`, `registerAction`, `registering`, `forgotPasswordAction`, `resetTitle`, `resetDescription`, `sendResetAction`, `sendingReset`, `resetSentNotice`, `backToSignIn`, `loadingSession`, and `auth.errors.*` covering `invalidCredentials`, `emailAlreadyInUse`, `weakPassword`, `invalidEmail`, `tooManyRequests`, `popupClosed`, `networkError`, `displayNameRequired`, `unknown`)
-    - `verification.*` (`title`, `description`, `emailLabel`, `resendAction`, `resending`, `resentNotice`, `cooldownNotice`, `checkAction`, `checking`, `stillUnverifiedNotice`, `goToProfile`, `bannerMessage`, `bannerAction`)
-    - `profile.*` (`title`, `subtitle`, `accountSectionTitle`, `emailLabel`, `verifiedBadge`, `unverifiedBadge`, `avatarSectionTitle`, `avatarAlt`, `initialsLabel`, `displayNameLabel`, `displayNameHint`, `avatarUrlLabel`, `avatarUrlPlaceholder`, `avatarUrlHint`, `languageLabel`, `notificationsSectionTitle`, `wishlistUpdatesLabel`, `wishlistUpdatesDescription`, `anonymousQaLabel`, `anonymousQaDescription`, `mandatoryDrawNotice`, `saveAction`, `saving`, `savedNotice`, `loadErrorTitle`, `retryLoad`, `validation.displayNameRequired`, `validation.displayNameTooLong`, `validation.avatarUrlInvalid`)
-    - `dashboard.*` (`greeting`, `subtitle`, `m2NoticeTitle`, `m2NoticeBody`, `openProfileAction`)
+    - `nav.*` (`primaryNavigation`, `dashboard`, `profile`, `signOut`)
+    - `auth.*` (`signInTab`, `registerTab`, `signInHeading`, `registerHeading`, `resetHeading`, `emailLabel`, `passwordLabel`, `displayNameLabel`, `signInSubmit`, `registerSubmit`, `googleSignIn`, `orDivider`, `forgotPasswordLink`, `backToSignIn`, `sendResetSubmit`, `resetSentNotice`, `submitting`, `validation.*`, and `auth.errors.*` covering `invalidCredentials`, `emailAlreadyInUse`, `weakPassword`, `tooManyRequests`, `popupClosed`, `networkError`, `unknown`)
+    - `verification.*` (`heading`, `description`, `bannerTitle`, `bannerAction`, `resendButton`, `resendCooldown`, `resentNotice`, `checkStatusButton`, `stillUnverifiedNotice`, `goToProfileLink`)
+    - `profile.*` (`heading`, `subtitle`, `displayNameLabel`, `avatarUrlLabel`, `avatarUrlHint`, `localeLabel`, `notificationsHeading`, `wishlistUpdatesLabel`, `wishlistUpdatesHint`, `anonymousQaLabel`, `anonymousQaHint`, `mandatoryDrawNotice`, `verifiedBadge`, `unverifiedBadge`, `saveButton`, `savingButton`, `savedNotice`, `validation.displayNameRequired`, `validation.displayNameTooLong`, `validation.avatarUrlInvalid`)
+    - `dashboard.*` (`greeting`, `subtitle`, `upcomingGroupsTitle`, `upcomingGroupsBody`, `openProfileAction`)
+    - `common.*` (`loading`, `retry`, `unexpectedError`, `profileLoadError`)
 - **Static Privacy Guardrail (`eslint.config.mjs`, updated in PR 1):**
   - Add `'firebase/analytics'` to `WEB_RESTRICTED_PATHS` and `'firebase/analytics/*'` to `WEB_RESTRICTED_PATTERNS` so ESLint statically enforces the zero-analytics rule alongside the existing `firebase/firestore` ban.
 
@@ -228,7 +229,7 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
 ### 3.3 Web Frontend (`web/` — `@ssanta/web`)
 
 - **Dependencies & Environment:**
-  - Add `firebase` (`^11.x`) and `react-router` (`^7.x`) to `web/package.json`.
+  - Add `firebase` (`^11.x`) and `react-router` (`^8.x`) to `web/package.json`.
   - Create `web/.env.example` documenting `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_USE_FIREBASE_EMULATORS`, and `VITE_FIREBASE_AUTH_EMULATOR_URL`.
 - **Adapters (`web/src/adapters/`):**
   - `firebase-auth.ts`:
@@ -238,40 +239,40 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
     - `registerWithEmail(email, password, displayName)` MUST run `createUserWithEmailAndPassword` → `await updateProfile(credential.user, { displayName: trimmedName })` → `await credential.user.getIdToken(true)` (to mint a fresh JWT carrying the `name` claim) alongside `sendEmailVerification(credential.user)`.
     - `reloadCurrentUser()` calls `reload(currentUser)` followed by `currentUser.getIdToken(true)` so fresh `email_verified: true` claims propagate to `@ssanta/backend`.
   - `api-client.ts`:
-    - Exports `ApiClientError`, `MeApiClient`, and `createMeApiClient({ getIdToken, getLocale, fetcher })`.
+    - Exports `ApiClientError`, `MeApiClient`, and `createMeApiClient(getIdToken, fetcher?, getLocale?)`.
     - Attaches `Authorization: Bearer <token>`, `Accept-Language: <locale>`, timeout via `AbortController` (`API_REQUEST_TIMEOUT_MS = 10_000`), and parses `ApiErrorEnvelopeSchema` on non-2xx responses and `UserProfileSchema` on `200 OK`.
 - **State Layer (`web/src/state/`):**
   - `return-to.ts`:
     - `sanitizeReturnToPath(candidate?: string | null): string`:
       - Rejects empty inputs, inputs not starting with `/`, inputs starting with `//`, any backslash (`\`), or ASCII control characters (`[\u0000-\u001F\u007F]`).
-      - Parses via `new URL(candidate, 'https://ssanta.local')` and verifies `parsed.origin === 'https://ssanta.local'`.
-      - Rejects auth-loop routes strictly on segment boundaries (`parsed.pathname === '/auth' || parsed.pathname.startsWith('/auth/') || parsed.pathname === '/verify-email' || parsed.pathname.startsWith('/verify-email/')`).
+      - Parses via `new URL(candidate, 'https://ssanta.local')` and verifies `parsed.origin === 'https://ssanta.local'` as well as `parsed.pathname.startsWith('/') && !parsed.pathname.startsWith('//')` (blocking dot-segment collapses like `/..//evil.com` or `/.//evil.com`).
+      - Rejects case-insensitive auth-loop routes strictly on segment boundaries (`const normalized = parsed.pathname.toLowerCase(); normalized === '/auth' || normalized.startsWith('/auth/') || normalized === '/verify-email' || normalized.startsWith('/verify-email/')`).
       - Returns `${parsed.pathname}${parsed.search}${parsed.hash}` (otherwise `'/'`).
-    - `buildAuthRedirectUrl(targetPath: string, currentPath: string): string`.
+    - `buildAuthRedirectUrl(pathname: string, search?: string, target?: string): string`.
   - `auth-error-keys.ts`:
-    - Maps `AuthErrorCode -> I18nMessageKey` (`mapAuthErrorCodeToMessageKey`) inside `web/src/state/` so UI components (such as `AuthPage.tsx`) receive `errorMessageKey: I18nMessageKey | null` with **zero** `web/src/adapters/` imports.
+    - Maps `AuthErrorCode -> I18nMessageKey` (`mapAuthErrorCodeToMessageKey`, `resolveAuthErrorMessageKey`) inside `web/src/state/` so UI components (such as `AuthPage.tsx`) receive `I18nMessageKey | null` with **zero** `web/src/adapters/` imports.
   - `AuthContext.tsx` & `useAuth()`:
     - Accepts injectable `authClient` and `meClient` props (defaulting to live adapters in `main.tsx` and typed fakes in Vitest tests!).
     - Models authentication lifecycle with an explicit 5-state `AuthStatus` discriminated union:
       - `'initializing'` — awaiting initial `onAuthStateChanged` emission;
       - `'unauthenticated'` — no signed-in Firebase user;
       - `'loading-profile'` — Firebase user signed in, awaiting `GET /api/v1/me` bootstrap;
-      - `'profile-error'` — Firebase user signed in, `GET /api/v1/me` failed (carries `errorMessageKey: I18nMessageKey`, `retryProfileBootstrap()`, and preserves `signOut()` so all routes (including `/auth` right after sign-in) render a retryable localized error view without stranding the user);
+      - `'profile-error'` — Firebase user signed in, `GET /api/v1/me` failed (carries `profileErrorKey: I18nMessageKey | null`, `retryProfileBootstrap()`, and preserves `signOut()` so all routes (including `/auth` right after sign-in) render a retryable localized error view without stranding the user);
       - `'authenticated'` — Firebase user signed in and `profile: UserProfile` loaded.
-    - Coordinates `registerWithEmail` with `onAuthStateChanged`: defers automatic `GET /api/v1/me` bootstrap while registration is in flight, fetches `GET /api/v1/me` once `registerWithEmail` resolves, and if the bootstrapped `profile.displayName !== trimmedName`, immediately follows up with `meClient.updateMyProfile({ displayName: trimmedName })`.
-    - Syncs `profile.locale` into `i18next`, exposes `updateLocale(locale)` (switches `i18next` immediately and persists via `PATCH /api/v1/me` when authenticated), `updateProfile(patch)`, `verifyEmailStatus()` (reloads Firebase Auth user + forces ID token refresh + re-fetches `/api/v1/me`), `refreshProfile()`, and auth actions (`signInWithGoogle`, `signInWithEmail`, `registerWithEmail`, `sendVerificationEmail`, `sendPasswordReset`, `signOut`) returning/exposing mapped `I18nMessageKey` errors.
+    - Coordinates `registerWithEmail` with `onAuthStateChanged`: defers automatic `GET /api/v1/me` bootstrap while registration is in flight, fetches `GET /api/v1/me` once `registerWithEmail` resolves (or in the catch path if the account was already created), and if the bootstrapped `profile.displayName !== trimmedName`, immediately follows up with `meClient.updateMyProfile({ displayName: trimmedName })`.
+    - Syncs `profile.locale` into `i18next`, exposes `changeLocale(nextLocale)` (switches `i18next` immediately and persists via `PATCH /api/v1/me` when authenticated), `updateProfile(patch)`, `refreshVerificationStatus()` (reloads Firebase Auth user + forces ID token refresh + re-fetches `/api/v1/me` guarded against stale session races), `retryProfileBootstrap()`, and auth actions (`signInWithGoogle`, `signInWithEmail`, `registerWithEmail`, `sendVerificationEmail`, `sendPasswordReset`, `signOut`) returning/exposing mapped `I18nMessageKey` errors.
     - Clears all in-memory user/profile state immediately upon sign-out.
   - `use-profile-editor.ts`:
     - Manages form fields (`displayName`, `avatarUrl`, `locale`, `notificationPrefs`), client-side localized validation (`MAX_DISPLAY_NAME_LENGTH`, `isValidHttpsUrl`), `isDirty` diff calculation, empty `avatarUrl` → `null` normalization, minimal `UpdateProfileRequest` payload assembly, and `saving` / `saved` / `errorKey` status feedback.
 - **Stateless UI Components (`web/src/ui/` — zero `adapters/` imports, zero hardcoded strings, `< 100` lines per component):**
-  - **Translation Prop Signature (`TranslateFn`):** Widen `TranslateFn` to `(key: I18nMessageKey, params?: Readonly<Record<string, string | number>>) => string` across `App.tsx` and UI components to support interpolated messages (`dashboard.greeting`, `verification.cooldownNotice`).
+  - **Translation Prop Signature (`TranslateFn`):** Widen `TranslateFn` to `(key: I18nMessageKey, params?: Readonly<Record<string, string | number>>) => string` across `App.tsx` and UI components to support interpolated messages (`dashboard.greeting`, `verification.resendCooldown`).
   - `AppShellLayout.tsx`: Responsive header with skip-to-content link, app title, conditional Dashboard/Profile `<Link>` navigation (`aria-current="page"`), `LanguageSwitcher`, conditional Sign Out button, and `<main id="main-content">`. Also retires M1 `web/src/ui/BootstrapShellPage.tsx` and migrates `web/tests/BootstrapShell.test.tsx` in PR 5.
-  - `AuthPage.tsx` (decomposed with `EmailAuthForm.tsx` and `PasswordResetForm.tsx`): Sign In / Create Account tabs, Google Sign-In button, Email/Password form (with Display Name on Create Account), toggleable Password Reset panel, inline localized error alert consuming `errorMessageKey: I18nMessageKey | null`, `>= 48px` touch targets.
+  - `AuthPage.tsx` (decomposed with `EmailAuthForm.tsx` and `PasswordResetForm.tsx`): Sign In / Create Account tabs, Google Sign-In button, Email/Password form (with Display Name on Create Account), toggleable Password Reset panel, inline localized error alert consuming `I18nMessageKey | null`, `>= 48px` touch targets.
   - `EmailVerificationBanner.tsx` & `VerifyEmailPage.tsx`: Dedicated `/verify-email` screen (`VERIFICATION_RESEND_COOLDOWN_SECONDS = 60` resend cooldown, **"I've verified my email"** status check, Profile link, Sign Out) + compact reusable banner rendered inside `ProfilePage` when `!profile.emailVerified`.
   - `ProfilePage.tsx` (decomposed with `ProfileAvatarPreview.tsx` and `ProfileNotificationSection.tsx`): Avatar preview with `onError` initials fallback, account verification badge, editable Display Name and HTTPS Avatar URL fields, Preferred Language selector (`en`/`ru`), Notification Preferences toggles (`wishlistUpdates`, `anonymousQa`) + non-toggleable Draw/Re-Draw informational note (`A-15`), Save button, and Sign Out button.
   - `DashboardPlaceholderPage.tsx`: Authenticated landing view greeting `profile.displayName`, displaying M2 milestone status for upcoming Feature `003` Groups & Invite Links, link to `/profile`, and `HealthStatusBadge`.
 - **Routing (`web/src/App.tsx` & `web/src/main.tsx`):**
-  - React Router v7 routes (across **all** routes — including `/auth` right after sign-in — `'initializing'` and `'loading-profile'` render the shared localized loading indicator, and `'profile-error'` renders the shared retryable localized error view with **Retry** and **Sign out** so Recovery/Sign-Out always works):
+  - React Router v8 routes (across **all** routes — including `/auth` right after sign-in — `'initializing'` and `'loading-profile'` render the shared localized loading indicator, and `'profile-error'` renders the shared retryable localized error view with **Retry** and **Sign out** so Recovery/Sign-Out always works):
     - `/auth` → public; redirects `'authenticated'` verified users to sanitized `returnTo` (or `/`), and `'authenticated'` unverified users to `/verify-email` (preserving `returnTo`).
     - `/verify-email` → authenticated only; redirects `'unauthenticated'` users to `/auth`, and redirects already-verified users to sanitized `returnTo` (or `/`).
     - `/` → protected + verified (`DashboardPlaceholderPage`); `'unauthenticated'` → `/auth?returnTo=...`; `'authenticated'` & unverified → `/verify-email?returnTo=...`.
@@ -309,7 +310,7 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
   - Existing `npm run test:rules` 12-collection + `collectionGroup` deny matrix continues passing 100%, confirming `users/{uid}` and `members` remain completely inaccessible to direct client SDK calls.
 - **Web Adapter, State, Component & Route Tests (`web/` — Vitest + React Testing Library + `MemoryRouter`):**
   - **Adapters, State & Sanitizer Tests (PR 4):**
-    - `sanitizeReturnToPath`: rejects `/\evil.com`, `//evil.com`, `https://evil.com`, ASCII control characters, `/auth`, `/auth?x=1`, `/verify-email`, `/verify-email/step`; allows `/author` and `/invite/abc?lang=ru`.
+    - `sanitizeReturnToPath`: rejects `/\evil.com`, `//evil.com`, `/..//evil.com`, `/.//evil.com`, `https://evil.com`, ASCII control characters, `/auth`, `/AUTH`, `/auth?x=1`, `/Auth/reset`, `/verify-email`, `/Verify-Email`, `/verify-email/step`; allows `/author` and `/invite/abc?lang=ru`.
     - `AuthContext` & `firebase-auth` / `api-client` adapters: 5-state `AuthStatus` transitions (`initializing` → `unauthenticated` / `loading-profile` → `profile-error` / `authenticated`), `AuthErrorCode -> I18nMessageKey` mapping, and a **dedicated Email/Password registration `displayName` persistence test** verifying newly registered users persist their entered trimmed `displayName` rather than their email local-part (covering both deferred bootstrap coordination after `updateProfile` + `getIdToken(true)` and fallback `PATCH /api/v1/me` repair if needed).
   - **Auth, Verification & Router UI Tests (PR 5):**
     - Migrated shell/health/language coverage from `BootstrapShell.test.tsx`, unauthenticated redirect to `/auth?returnTo=...`, Google Sign-In, Email/Password sign-in & registration (verifying persisted `displayName`), Password Reset flow, localized `auth.errors.*` display (zero raw error codes), `'profile-error'` retry + Sign Out screen, unverified user redirect to `/verify-email`, resend cooldown, `"I've verified my email"` refresh → redirect to `/` (or `returnTo`), unverified access to `/profile` shell with `EmailVerificationBanner`, sign-out clearing session, and live `en`/`ru` switching.
@@ -317,7 +318,7 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
 
 ## 5. Planned Commit Stack & Stacked PR Plan
 
-Every PR is sized comfortably at **~500–620 hand-written source + test lines** (strictly under the **750-line** cap, excluding generated `package-lock.json`), compiles cleanly, and passes full CI independently (`master <- PR 1 <- PR 2 <- PR 3 <- PR 4 <- PR 5 <- PR 6`):
+Every PR is sized comfortably under the **750-line** hand-written cap (excluding generated `package-lock.json`), compiles cleanly, and passes full CI independently (`master <- PR 1 <- PR 2 <- PR 3 <- PR 4 <- PR 5a <- PR 5b <- PR 6`):
 
 ### PR 1 — `feat/002-pr1-shared-auth-profile-contracts` *(Base: `master` · Est. ~520 hand-written lines)*
 1. `feat(shared): add profile schemas, validation constants, accept-language resolver, and en/ru auth/profile i18n keys`
@@ -342,22 +343,25 @@ Every PR is sized comfortably at **~500–620 hand-written source + test lines**
 *PR 3 Verification Gate:* `npm run format:check && npm run build && npm run lint && npm run typecheck && npm test && npm run test:rules`.
 
 ### PR 4 — `feat/002-pr4-web-auth-adapters-and-state` *(Base: `feat/002-pr3-backend-firebase-admin-adapters` · Est. ~520 hand-written lines)*
-1. `feat(web): add firebase/auth and react-router dependencies, .env.example, firebase-auth adapter, and api-client`
+1. `feat(web): add firebase/auth and react-router (^8.x) dependencies, .env.example, firebase-auth adapter, and api-client`
 2. `feat(web): add hardened sanitizeReturnToPath, auth-error-keys mapping, and AuthContext with 5-state AuthStatus and registration coordination`
 3. `test(web): add returnTo sanitizer, firebase-auth / api-client adapter, AuthStatus, and Email/Password registration displayName tests`
 
 *PR 4 Verification Gate:* `npm run format:check && npm run build && npm run lint && npm run typecheck && npm test`.
 
-### PR 5 — `feat/002-pr5-web-auth-ui-and-router` *(Base: `feat/002-pr4-web-auth-adapters-and-state` · Est. ~620 hand-written lines)*
-1. `feat(web): widen TranslateFn and add AppShellLayout, decomposed AuthPage (EmailAuthForm, PasswordResetForm), VerifyEmailPage, EmailVerificationBanner, and DashboardPlaceholderPage`
-2. `feat(web): wire React Router v7 routes and minimal /profile shell in App.tsx/main.tsx, retiring BootstrapShellPage`
-3. `test(web): migrate BootstrapShell tests and add auth flows, email verification gate, profile-error recovery, and routing UI tests`
+### PR 5a & PR 5b — Web Auth UI & Router Split *(Implemented as two stacked PRs to stay cleanly under the 750-line cap)*
 
-*Note:* PR 5 ships a minimal read-only `/profile` route shell (rendering `EmailVerificationBanner` for unverified users and the signed-in profile summary) so all routes compile and pass tests independently; PR 6 replaces it with the full editable `ProfilePage` and `useProfileEditor`.
+- **PR 5a (`feat/002-pr5a-web-auth-ui-components`, Base: `feat/002-pr4-web-auth-adapters-and-state`):**
+  1. `feat(web): widen TranslateFn and add AppShellLayout, decomposed AuthPage (EmailAuthForm, PasswordResetForm), VerifyEmailPage, EmailVerificationBanner, AuthStatusFeedback, DashboardPlaceholderPage, and ProfileRoutePlaceholder`
+- **PR 5b (`feat/002-pr5b-web-router-and-auth-tests`, Base: `feat/002-pr5a-web-auth-ui-components`):**
+  1. `feat(web): wire React Router v8 routes and minimal /profile placeholder in App.tsx/main.tsx, retiring BootstrapShellPage`
+  2. `test(web): migrate BootstrapShell tests and add auth flows, email verification gate, profile-error recovery, and routing UI tests`
 
-*PR 5 Verification Gate:* `npm run format:check && npm run build && npm run lint && npm run typecheck && npm test`.
+*Note:* PR 5b shipped the minimal read-only `/profile` route placeholder (`ProfileRoutePlaceholder`, rendering `EmailVerificationBanner` for unverified users and the signed-in profile summary) so all routes compiled and passed tests independently; PR 6 replaces and deletes it with the full editable `ProfilePage` and `useProfileEditor`.
 
-### PR 6 — `feat/002-pr6-web-profile-editor-and-docs` *(Base: `feat/002-pr5-web-auth-ui-and-router` · Est. ~600 hand-written lines)*
+*PR 5a/5b Verification Gate:* `npm run format:check && npm run build && npm run lint && npm run typecheck && npm test`.
+
+### PR 6 — `feat/002-pr6-web-profile-editor-and-docs` *(Base: `feat/002-pr5b-web-router-and-auth-tests`)*
 1. `feat(web): add useProfileEditor hook and decomposed ProfilePage UI (ProfileAvatarPreview, ProfileNotificationSection)`
 2. `test(web): add profile editor validation, save, avatar fallback, and signed-in locale sync tests`
 3. `docs(web): update web README and architecture docs, add Feature 002 changelog entry, and mark Feature 002 Implemented`
@@ -372,6 +376,6 @@ Every PR is sized comfortably at **~500–620 hand-written source + test lines**
   - *Mitigation:* `reloadCurrentUser()` explicitly executes `await reload(user)` followed by `await user.getIdToken(true)` before re-fetching `GET /api/v1/me`.
 - **Partial Multi-Batch Fan-Out on > 500 Group Memberships:** A user belonging to more than 499 groups requires multiple Firestore `WriteBatch` commits when changing `displayName` or `avatarUrl`.
   - *Mitigation:* Commit `users/{uid}` together with the first `<= 499` member snapshots in Batch 1 so 99.99% of users update atomically in a single batch; chunk remaining memberships in deterministic `<= 500`-op batches. Any rare mid-fan-out network failure is idempotently healed on the next profile update.
-- **React Router v7 Package Naming:** React Router v7 consolidates browser APIs directly into the `react-router` package (no separate `react-router-dom` required).
-  - *Mitigation:* Pin `react-router` `^7.x` in `web/package.json` and import `BrowserRouter`, `MemoryRouter`, `Routes`, `Route`, `Navigate`, `Link`, `useLocation`, `useNavigate`, `useSearchParams` directly from `'react-router'`.
+- **React Router v8 Package Naming:** React Router v8 consolidates browser APIs directly into the `react-router` package (no separate `react-router-dom` required).
+  - *Mitigation:* Pin `react-router` `^8.x` in `web/package.json` and import `BrowserRouter`, `MemoryRouter`, `Routes`, `Route`, `Navigate`, `Link`, `useLocation`, `useNavigate`, `useSearchParams` directly from `'react-router'`.
 - **Public Firebase Web Config Keys (`web/.env.example`):** Firebase Web client config values (`VITE_FIREBASE_API_KEY`, etc.) are public client identifiers by Firebase design (never server secrets); real authorization is enforced exclusively by `firebase-admin` token verification in `@ssanta/backend` and default-deny `firebase/firestore.rules`.
