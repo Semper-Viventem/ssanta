@@ -15,6 +15,11 @@ const SENSITIVE_HEADER_PATHS = [
 export const SENSITIVE_LOG_FIELDS = [
   'email',
   'emails',
+  'displayName',
+  'displayNameSnapshot',
+  'avatarUrl',
+  'avatarUrlSnapshot',
+  'idToken',
   'inviteToken',
   'inviteUrl',
   'inviteTokenHash',
