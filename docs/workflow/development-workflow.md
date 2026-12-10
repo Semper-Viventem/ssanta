@@ -32,7 +32,7 @@ flowchart LR
 - Create `docs/features/<NNN>-<slug>/spec.md` using [templates/product-spec.md](templates/product-spec.md) (or update an existing spec).
 - If the change alters top-level product behavior, update [docs/product/requirements.md](../product/requirements.md) and/or [docs/product/roadmap.md](../product/roadmap.md).
 - For multi-document specification efforts, delegate research and drafting in parallel across `inherit` subagents with explicit, disjoint file ownership.
-- Define concrete user stories, acceptance criteria, responsive UX states (desktop & mobile web, loading, empty, error, edge cases), privacy & spoiler-safety guarantees, i18n/notification impact, documented assumptions with rationale, and explicit non-goals.
+- Define concrete user stories, acceptance criteria, responsive UX states (desktop & mobile web, loading, empty, error, edge cases), privacy & security guarantees, i18n/notification impact, documented assumptions with rationale, and explicit non-goals.
 - **No production code is written before the product specification is written.**
 
 ### Step 2 — Write or Update the Technical Plan (with Spec & Plan Review Gate)
@@ -44,27 +44,27 @@ flowchart LR
   - API endpoint or contract changes → `docs/architecture/api-contract.md` *(Planned — M1)*
   - Package-level changes → `shared/docs/`, `web/docs/`, `backend/docs/`, `firebase/docs/`, `infra/docs/` *(once scaffolded in M1)*
 - Explicitly break the feature down into a planned **commit stack** (each commit small, self-contained, compilable, and green) and list the required tests.
-- **Mandatory Spec & Plan Review + Fix Loop:** Before writing production code, invoke independent fresh-context `inherit` review subagent(s) (parallelized across disjoint doc scopes for multi-doc suites) to audit completeness, internal consistency, spoiler-safety/security invariants, edge cases, contract alignment, and feasibility, classifying every finding as `High`, `Medium`, or `Low`. Iterate fixes and fresh re-reviews until **zero open `High` or `Medium` findings** remain.
+- **Mandatory Spec & Plan Review + Fix Loop:** Before writing production code, invoke independent fresh-context `inherit` review subagent(s) (parallelized across disjoint doc scopes for multi-doc suites) to audit completeness, internal consistency, privacy & security invariants, edge cases, contract alignment, and feasibility, classifying every finding as `High`, `Medium`, or `Low`. Iterate fixes and fresh re-reviews until **zero open `High` or `Medium` findings** remain.
 
 ### Step 3 — Write the Code (Orchestrate & Parallelize via `inherit` Subagents)
 - The primary user-facing agent acts strictly as a **team lead**: partition non-conflicting files, modules, or layers into explicit, disjoint ownership slices and delegate deep research, coding, and test authoring to `inherit` subagents **in parallel**. Every subagent MUST use `inherit` (matching the lead agent's model and effort level) unless the user explicitly requests otherwise.
 - Implement strictly according to the technical plan and module boundaries in [AGENTS.md](../../AGENTS.md).
-- Keep shared domain logic, validation rules, matching algorithms, contracts, and i18n keys in `shared/`; keep trusted draw, spoiler-safe authorization, anonymous Q&A relay, and notification dispatch in `backend/`; lock down Firestore collections in `firebase/`; keep `web/` cleanly layered and localized with zero hardcoded user-facing strings.
+- Keep shared domain logic, validation rules, matching algorithms, contracts, and i18n keys in `shared/`; keep trusted draw, authorization & access control, anonymous Q&A relay, and notification dispatch in `backend/`; lock down Firestore collections in `firebase/`; keep `web/` cleanly layered and localized with zero hardcoded user-facing strings.
 - **Git Boundary:** Subagents only read/edit their assigned files; only the primary orchestrator agent runs final build/test gates, commits, branches, pushes, and opens Pull Requests.
 - If implementation reveals a necessary design change, **pause and update the spec/plan first** (re-verifying impacted spec sections) so documentation stays the source of truth.
 
 ### Step 4 — Write Automated Tests
 Tests are mandatory for every feature and bug fix:
 - **`shared/`:** Pure unit tests for domain models, validation rules, exclusion-aware derangement matching (including unsatisfiable exclusion graphs, small groups, bidirectional/one-way exclusions, and randomness/fairness properties), and API contract serialization.
-- **`backend/`:** Unit and API contract/integration tests covering auth enforcement, atomic draw/re-draw transactions, spoiler-safe access control (blocking unauthorized assignment reads and requiring explicit admin confirmation), anonymous Q&A identity masking, wishlist visibility rules, and email notification triggers (with mocked mail transport).
+- **`backend/`:** Unit and API contract/integration tests covering auth enforcement, atomic draw/re-draw transactions, authorization & access control (blocking unauthorized assignment reads and requiring explicit admin match-graph confirmation), anonymous Q&A identity masking, wishlist visibility rules, and email notification triggers (with mocked mail transport).
 - **`firebase/`:** Firebase Emulator Suite security-rules tests verifying direct client reads/writes cannot bypass assignment secrecy, anonymous Q&A sender anonymity, `SANTA_ONLY` wishlist visibility, admin-only exclusion rule access, or admin-only mutations.
-- **`web/`:** Component, state/store, i18n completeness, and end-to-end (E2E) tests across desktop and mobile web viewports (including the "Spoiling the Surprise" confirmation flow, loading/empty/error states, and locale switching).
+- **`web/`:** Component, state/store, i18n completeness, and end-to-end (E2E) tests across desktop and mobile web viewports (including the admin match-graph confirmation flow, loading/empty/error states, and locale switching).
 
 ### Step 5 — Validate Through Tests and Subagent Code Review
 1. Run the full relevant test suite, linters, type checks, and Firebase emulator tests; verify zero failures and zero new warnings.
 2. Invoke independent fresh-context `inherit` **code-review subagent(s)** with the spec, technical plan, and diff. For multi-module or multi-layer changes, run parallel scoped reviewers across disjoint modules or audit lenses. Every reviewer classifies findings strictly as **`High`**, **`Medium`**, or **`Low`** across:
    - **Spec Fidelity:** Does implementation match `spec.md`, `plan.md`, `data-model.md` *(M1+)*, and `api-contract.md` *(M1+)* with zero drift?
-   - **Privacy, Security & Spoiler-Safety:** Can any user read another participant's Secret Santa assignment? Can a giftee uncover who sent an anonymous Q&A message? Is the admin match graph gated behind explicit confirmation every time? Are PII, secrets, and assignments completely absent from logs and error messages?
+   - **Privacy & Security:** Can any user read another participant's Secret Santa assignment? Can a giftee uncover who sent an anonymous Q&A message? Is admin match-graph disclosure gated behind explicit confirmation every time? Are PII, secrets, and assignments completely absent from logs and error messages? Are there no ads or third-party tracking scripts?
    - **Correctness & Edge Cases:** Exclusion feasibility checks, re-draw concurrency/idempotency, non-participating vs. participating admin edge cases, wishlist visibility toggles, invite-link expiration/re-use, missing i18n keys, responsive viewport layouts.
    - **Architecture & Code Craft:** Strict inward layer boundaries, zero hardcoded strings or magic numbers, zero PII/secrets/assignments in logs, functions < 100 physical lines ([architecture-guidelines.md](../architecture/architecture-guidelines.md)), plus pragmatic DRY, single-step pipeline decomposition, pragmatic SOLID, zero God Objects, and accurate single-action naming without vague `Manager`/`Delegate`/`Helper`/`Utils`/`Handler` or `"And"` red flags ([engineering-principles.md](../architecture/engineering-principles.md)).
    - **Test Quality:** Do tests verify real behavior, security rules, and failure paths rather than tautologies?
@@ -101,8 +101,8 @@ Large features must **never** be landed as a single monolithic commit. Split wor
 2. `docs(arch): document draw assignments schema and draw endpoints`
 3. `feat(shared): implement exclusion-aware derangement matcher and feasibility validator`
 4. `feat(firebase): lock down assignments collection in Firestore security rules`
-5. `feat(backend): add atomic draw and re-draw endpoints with admin spoiler gate`
-6. `feat(web): add draw trigger, re-draw confirmation, and spoiler-warning modal`
+5. `feat(backend): add atomic draw and re-draw endpoints with admin match-graph confirmation`
+6. `feat(web): add draw trigger, re-draw confirmation, and match-disclosure confirmation modal`
 
 ## 3. Definition of Done
 

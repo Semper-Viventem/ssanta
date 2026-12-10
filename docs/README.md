@@ -5,21 +5,21 @@
 ## Root Documentation Map
 
 ### Product (`docs/product/`)
-- [vision.md](product/vision.md) — Product vision, target user experience, and privacy/spoiler-safety principles
+- [vision.md](product/vision.md) — Product vision, target user experience, and privacy-first, open-source, ad-free, and tracking-free principles
 - [requirements.md](product/requirements.md) — Core v1 product requirements (`PR-1` through `PR-8`) and acceptance criteria
 - [roadmap.md](product/roadmap.md) — Phased milestones from documentation foundation (`M0`) and tech-stack selection (`M1`) to v1 launch and future mobile readiness
 
 ### Architecture (`docs/architecture/`)
 - [overview.md](architecture/overview.md) — High-level system architecture, trust boundaries, secrecy-by-design flow, and monorepo topology
 - [tech-stack.md](architecture/tech-stack.md) — Locked M1 TypeScript + Firebase stack (Node.js 22 LTS + `npm` workspaces, React 19 + Vite 7 + Tailwind v4, Fastify 5 + `zod` + `firebase-admin` + Resend, Firebase Hosting + Cloud Run + GoDaddy DNS, Vitest + Playwright)
-- [architecture-guidelines.md](architecture/architecture-guidelines.md) — Authoritative clean architecture boundaries, secrecy & spoiler-safety rules, i18n-first discipline, logging/PII rules, and sizing limits
+- [architecture-guidelines.md](architecture/architecture-guidelines.md) — Authoritative clean architecture boundaries, privacy & security rules, i18n-first discipline, logging/PII rules, and sizing limits
 - [engineering-principles.md](architecture/engineering-principles.md) — Code craft principles: pragmatic DRY, single-responsibility functions/pipelines, pragmatic SOLID, avoiding God Objects, and accurate single-action naming
 - [data-model.md](architecture/data-model.md) — Firestore collections, document schemas, security-rule ownership, and indexing strategy
-- [api-contract.md](architecture/api-contract.md) — Backend REST endpoints (`/api/v1/*`), authentication headers, error codes, and spoiler-safe payload guarantees
+- [api-contract.md](architecture/api-contract.md) — Backend REST endpoints (`/api/v1/*`), authentication headers, error codes, and authorization & payload guarantees
 
 ### Workflow & Templates (`docs/workflow/`)
 - [development-workflow.md](workflow/development-workflow.md) — Mandatory 7-stage spec-first workflow, parallel `inherit` subagent orchestration, High/Medium spec & code review-fix loops, commit discipline, and PR checklist
-- [templates/product-spec.md](workflow/templates/product-spec.md) — Template for feature product specifications (including spoiler-safety, i18n/notifications, and documented assumptions)
+- [templates/product-spec.md](workflow/templates/product-spec.md) — Template for feature product specifications (including privacy & security, i18n/notifications, and documented assumptions)
 - [templates/technical-plan.md](workflow/templates/technical-plan.md) — Template for feature technical implementation plans
 
 ### Feature Specifications (`docs/features/`)

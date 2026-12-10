@@ -72,7 +72,7 @@ Every class or module must serve **one clear, cohesive purpose**. Never let a co
 
 ### Warning Signs of a God Object
 - Constructor or module setup takes more than ~5–7 unrelated dependencies.
-- One module mixes distinct concerns (e.g., HTTP request parsing + matching math + Firestore queries + email templates + spoiler-gate checks).
+- One module mixes distinct concerns (e.g., HTTP request parsing + matching math + Firestore queries + email templates + match-disclosure checks).
 - Unrelated features constantly modify the same class or file.
 - Unit tests for one small rule require mocking 6 unrelated collaborators.
 

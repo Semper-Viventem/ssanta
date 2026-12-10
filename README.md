@@ -1,14 +1,14 @@
 # Secret Santa (`ssanta`)
 
-A privacy-first, spoiler-safe web platform for organizing Secret Santa gift exchanges with friends, families, and teams.
+A privacy-first, open-source, ad-free, and tracking-free web platform for organizing Secret Santa gift exchanges with friends, families, and teams.
 
-Built as a responsive web application backed by a trusted API, shared domain logic, and Firebase (Authentication & Firestore), `ssanta` makes running gift exchanges effortless — from shareable invite links and exclusion rules to randomized draws, per-group wishlists, anonymous Q&A, email notifications, and multi-language support from day one.
+Built as a clean, open-source responsive web application backed by a trusted API, shared domain logic, and Firebase (Authentication & Firestore), `ssanta` makes running gift exchanges effortless with zero ads, zero third-party trackers, and no commercial upsells — from shareable invite links and exclusion rules to randomized draws, per-group wishlists, anonymous Q&A, email notifications, and multi-language support from day one.
 
 ## Core Capabilities (v1)
 
 - **Frictionless Onboarding & Group Invites (`PR-1`, `PR-2`)** — Sign in via Firebase Auth (Google or verified Email/Password) and join any exchange through a shareable invite link (with optional Admin-triggered invite emails).
 - **Rich Group Details (`PR-2`)** — Configure group name, budget limit, exchange date, and custom rules or description.
-- **Flexible, Spoiler-Safe Admin Role (`PR-3`)** — Organizers can either participate in the draw or manage it as a non-participating host. The full match graph is hidden by default and requires accepting an explicit **"Spoiling the Surprise"** confirmation dialog every time an admin chooses to view it.
+- **Flexible Admin Role (`PR-3`)** — Organizers can either participate in the draw or manage it as a non-participating host. The full match list stays hidden by default behind a confirmation dialog whenever an admin chooses to view it.
 - **Exclusion Rules with Feasibility Validation (`PR-4`)** — Define exclusions (bidirectional pairs by default, e.g., spouses or partners, plus optional one-way exclusions) validated mathematically before any draw is attempted.
 - **Atomic Draw & Re-Draw (`PR-5`)** — Server-executed randomized derangement matching with strict assignment secrecy; admins can trigger a re-draw behind an explicit confirmation warning.
 - **Per-Group Wishlists (`PR-6`)** — Editable before and after the draw, with per-group visibility (*"Everyone in the group"* vs. *"Only my Secret Santa"*). Item claiming is intentionally out of scope for v1.

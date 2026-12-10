@@ -27,7 +27,7 @@ flowchart TB
 
     subgraph Backend["backend/ (Trusted API & Orchestration)"]
         BackendTransport["HTTP Transport, Auth Token Verification & Request Validation"]
-        BackendUseCases["Application Use Cases (Draw, Spoiler Gate, Anonymous Q&A, Wishlists)"]
+        BackendUseCases["Application Use Cases (Draw, Match Disclosure, Anonymous Q&A, Wishlists)"]
         BackendPorts["Repository & Notification Interfaces (Ports)"]
         BackendAdapters["Firestore Admin Repositories & Email Provider Adapter"]
     end
@@ -68,7 +68,7 @@ flowchart TB
 - **`shared/` is 100% pure and runtime-neutral.** Every matching algorithm, exclusion validator, and schema test runs instantaneously with zero browser, network, or Firebase dependencies.
 - **Dependency inversion at I/O boundaries:** `backend/` use cases depend on repository and notification interfaces (e.g., `GroupRepository`, `AssignmentRepository`, `NotificationSender`), never directly on concrete Firestore or email SDK calls.
 - **DTO mapping happens strictly at boundaries:** External wire payloads and raw Firestore documents are validated and mapped at the adapter boundary; core domain logic operates only on validated domain types.
-- **No direct client reads or writes on privileged Firestore collections from `web/`:** Both direct client reads and direct client writes are forbidden for sensitive collections — specifically **draw assignments**, **raw anonymous Q&A documents and identity maps**, **`SANTA_ONLY` wishlists**, **admin-only exclusion rules**, and **audit records**. `firebase/` Security Rules default-deny client access to these collections, and all sensitive reads and writes (including draw execution, exclusion management, spoiler-gated match disclosure, restricted wishlist access, and anonymous Q&A identity stripping) flow strictly through `backend/` via the Firebase Admin SDK.
+- **No direct client reads or writes on privileged Firestore collections from `web/`:** Both direct client reads and direct client writes are forbidden for sensitive collections — specifically **draw assignments**, **raw anonymous Q&A documents and identity maps**, **`SANTA_ONLY` wishlists**, **admin-only exclusion rules**, and **audit records**. `firebase/` Security Rules default-deny client access to these collections, and all sensitive reads and writes (including draw execution, exclusion management, opt-in admin match-graph disclosure, restricted wishlist access, and anonymous Q&A identity stripping) flow strictly through `backend/` via the Firebase Admin SDK.
 
 ---
 
@@ -81,7 +81,7 @@ ssanta/
 ├── docs/                  # Product specs, architecture docs, workflow, changelog
 ├── shared/                # Pure domain models, matching engine, validation, API contracts, i18n keys
 ├── web/                   # Responsive web client (desktop & mobile browsers), Firebase Auth client
-├── backend/               # Trusted Backend API (Firebase Admin SDK, draw/Q&A/spoiler orchestration, email)
+├── backend/               # Trusted Backend API (Firebase Admin SDK, draw/Q&A/disclosure orchestration, email)
 ├── firebase/              # Firestore Security Rules, composite indexes, emulator config & rules tests
 └── infra/                 # Hosting (VPS or Google Cloud/Firebase), GoDaddy domain/TLS config, CI/CD
 ```
@@ -98,17 +98,17 @@ ssanta/
 
 ## 3. Secrecy, Privacy & Trust Boundaries (CRITICAL)
 
-In a Secret Santa platform, **spoiling an assignment or unmasking an anonymous Santa breaks the core product promise**. Browser DevTools, network inspection, and direct Firestore client SDK calls mean **UI hiding is NEVER a security control**. Every secrecy guarantee below must be enforced simultaneously by `backend/` authorization logic and `firebase/` Firestore Security Rules (defense in depth).
+In a privacy-first Secret Santa platform, **leaking an assignment or unmasking an anonymous Santa breaks participant privacy**. Browser DevTools, network inspection, and direct Firestore client SDK calls mean **UI hiding is NEVER a security control**. Every secrecy guarantee below must be enforced simultaneously by `backend/` authorization logic and `firebase/` Firestore Security Rules (defense in depth).
 
 ### 3.1 Server-Authoritative Draw & Private Assignment Isolation
 - **Server-Only Execution:** Draws and re-draws are executed exclusively inside `backend/` using the Firebase Admin SDK. The client never computes or submits assignments.
 - **Per-Recipient Isolation:** Each participant may query **only their own assignment** (the single giftee they were matched with).
 - **Zero Full-Graph Leakage:** A regular participant's browser must **NEVER** receive the full assignment graph — neither embedded in a group overview HTTP response nor readable via direct Firestore client queries.
 
-### 3.2 Admin "Spoiling the Surprise" Disclosure Gate
-Group administrators often participate in their own Secret Santa exchange and must be protected from accidentally seeing who is gifting to whom:
+### 3.2 Admin Match-Graph Disclosure Gate
+Group administrators often participate in their own Secret Santa exchange, so full match-graph access is opt-in rather than loaded by default:
 - **Never Loaded Eagerly:** The full match graph must **NEVER** be included in normal group detail responses, participant rosters, or default admin settings payloads.
-- **Dedicated Opt-In Endpoint with Server-Checked Confirmation:** Fetching the full match graph requires calling a dedicated, admin-only `POST` disclosure endpoint **only after** the admin actively confirms an explicit "Spoiling the Surprise" warning dialog in the UI. The endpoint **MUST** validate an explicit server-checked confirmation flag/payload on every call and reject unconfirmed requests with `400 Bad Request` or `422 Unprocessable Entity` (even when invoked by a valid group Admin).
+- **Dedicated Opt-In Endpoint with Server-Checked Confirmation:** Fetching the full match graph requires calling a dedicated, admin-only `POST` disclosure endpoint **only after** the admin explicitly confirms a match-disclosure confirmation dialog in the UI. The endpoint **MUST** validate an explicit server-checked confirmation flag/payload on every call and reject unconfirmed requests with `400 Bad Request` or `422 Unprocessable Entity` (even when invoked by a valid group Admin).
 - **No HTTP or Persistent Client Caching:** The disclosure endpoint response **MUST** set `Cache-Control: no-store` so browsers, service workers, and intermediary proxies never cache the match graph. Once viewed in `web/`, the disclosed match graph must stay scoped to the active disclosure view (in transient memory only) and must **never** be persisted into default group state, browser storage (`localStorage`/`sessionStorage`), or pre-populated when navigating back to the group page.
 
 ### 3.3 Anonymous Q&A Identity Boundary
@@ -136,7 +136,7 @@ Keep `web/` predictable, testable, and free of leaked business logic by separati
    - **One-Off Side Effects:** Navigation redirects, confirmation dialogs, and transient toast messages are emitted/handled as discrete side effects — never left as stale boolean flags in persistent screen state.
    - **Stateful Container + Stateless Presentational Split:** Every screen pairs a thin **stateful container** (wires route params, auth context, and API calls) with pure **stateless presentational components** `(props, callbacks)` that are trivial to unit-test and preview.
    - **The Leak Test:** Before putting conditional logic inside a UI component, ask: *"Is this a domain or authorization rule that must hold even if the UI is bypassed or rebuilt on mobile?"* If yes, move it to `shared/` or `backend/`.
-3. **Ephemeral UI State:** Local visual-only state (focused input, open dropdown, modal visibility, spoiler-warning confirmation checkbox).
+3. **Ephemeral UI State:** Local visual-only state (focused input, open dropdown, modal visibility, match-disclosure confirmation checkbox).
 
 ### Responsive Web Design (Desktop & Mobile Browsers)
 Because v1 serves both desktop and mobile users through the web browser:
@@ -153,13 +153,16 @@ Because v1 serves both desktop and mobile users through the web browser:
 2. **No Magic Numbers:**
    - Only `0`, `1`, `-1`, `1.5`, and `2` may appear as raw numeric literals.
    - All other numeric values (minimum/maximum group size, gift budget limits, invite token byte length, token expiry TTL, draw retry limits, rate-limit windows, pagination limits, layout spacing/breakpoints) must be purposefully named constants (e.g., `MIN_PARTICIPANTS_FOR_DRAW`, `INVITE_TOKEN_TTL_HOURS`, `MAX_BACKTRACKING_ATTEMPTS`).
-3. **No PII, Secrets, or Match Assignments in Logs, Errors, or Telemetry:**
-   - **Never** expose user email addresses, Firebase Auth ID tokens, invite secrets/tokens, admin-only exclusion pairs, private (`SANTA_ONLY`) wishlist contents, anonymous Q&A message contents or sender UIDs, or **who-gifts-whom match assignments** in `backend/` logs, `web/` console output, **error payloads**, **analytics/telemetry**, or **client error reports**.
+3. **No PII, Secrets, or Match Assignments in Logs, Errors, or Diagnostics:**
+   - **Never** expose user email addresses, Firebase Auth ID tokens, invite secrets/tokens, admin-only exclusion pairs, private (`SANTA_ONLY`) wishlist contents, anonymous Q&A message contents or sender UIDs, or **who-gifts-whom match assignments** in `backend/` logs, `web/` console output, **error payloads**, or **operational diagnostics / error reports**.
    - Record only privacy-safe operational metadata (`groupId`, `participantCount`, `drawAttemptCount`, `httpStatus`, `hasAuthToken`, `notificationStatus`).
 4. **Small, Self-Explanatory Functions (< 100 Physical Lines):**
    - Use intention-revealing domain names (see [engineering-principles.md](engineering-principles.md) §5–§6).
    - Every function (UI components, controllers, route handlers, use cases, repository methods, and test cases) must stay under **100 physical lines**. Refactor into cohesive named helpers well before hitting the limit.
    - Comments explain **why** (invariants, secrecy constraints, external contracts), not **what**.
+5. **Zero Ads, Behavioral Analytics, or Tracking Scripts (Ad-Free & Tracking-Free by Design):**
+   - `ssanta` is privacy-first, open-source, ad-free, and tracking-free software. **Never** add third-party ad networks, behavioral analytics SDKs, marketing/tracking pixels, session-replay tools, fingerprinting scripts, or third-party tracking cookies to `web/`, `backend/`, or outbound emails.
+   - Collect and retain only the minimal user identity and group state strictly required to operate the gift exchange.
 
 ---
 
@@ -175,14 +178,14 @@ Every layer has focused, automated verification expectations (concrete test runn
   - HTTP API contract tests (valid payloads, malformed payloads, unauthenticated/unauthorized rejections).
   - **Mandatory Secrecy & Authorization Negative Tests:** explicitly assert that:
     1. Regular participants cannot fetch the full assignment graph.
-    2. Non-admin participants receive `403 Forbidden` on the admin spoiler-disclosure endpoint.
+    2. Non-admin participants receive `403 Forbidden` on the admin match-graph disclosure endpoint.
     3. Default group detail endpoints never include match assignments for admins or members.
     4. Anonymous Q&A thread/message fetch responses, Giftee reply responses, opaque thread/message IDs (and deep links), and outbound Q&A email payloads to a giftee contain zero Santa identity fields (`santaUid`, email, display name, avatar) or leaking/correlatable IDs, and third-party group members and group Admins cannot read others' threads.
     5. `SANTA_ONLY` per-group wishlists deny access to other group members, non-Santa Admins (even when inspecting the match graph), and all non-owners pre-draw.
-    6. Even a valid group Admin receives a `4xx` rejection (`400`/`422`) when explicit confirmation is omitted from the spoiler-disclosure `POST` request (and confirmed disclosure responses set `Cache-Control: no-store`).
+    6. Even a valid group Admin receives a `4xx` rejection (`400`/`422`) when explicit confirmation is omitted from the match-graph disclosure `POST` request (and confirmed disclosure responses set `Cache-Control: no-store`).
 - **`firebase/`:** Automated Firestore Security Rules unit tests running against the local **Firebase Emulator Suite**, verifying both allow and deny matrices across users, groups, private assignments, wishlists, and anonymous Q&A collections.
 - **`web/`:**
-  - Component and screen-state unit tests (including the admin spoiler-gate confirmation flow, i18n locale switching, and form validation).
+  - Component and screen-state unit tests (including the admin match-graph confirmation flow, i18n locale switching, and form validation).
   - End-to-end (E2E) browser tests covering critical user journeys (sign-in, create group, join via invite, configure exclusions, run draw, view own assignment, edit wishlist, exchange anonymous Q&A).
 
 ---

@@ -13,7 +13,7 @@ docs/features/
 
 1. Create `spec.md` (using [product-spec.md](../workflow/templates/product-spec.md)) and `plan.md` (using [technical-plan.md](../workflow/templates/technical-plan.md)) **before** writing implementation code.
 2. Both `spec.md` and `plan.md` must pass an independent fresh-context `inherit` subagent review-and-fix loop with **zero open `High` or `Medium` findings** before coding begins.
-3. Keep both documents updated if requirements, privacy/spoiler-safety guarantees, or design evolve during implementation or code review.
+3. Keep both documents updated if requirements, privacy/security guarantees, or design evolve during implementation or code review.
 4. Link every Pull Request back to its feature `spec.md` and `plan.md`.
 
 ## Feature Index

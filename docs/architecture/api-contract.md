@@ -709,7 +709,7 @@ Delete a group exclusion rule and recompute feasibility.
 
 ---
 
-### 3.7 Draw, Re-Draw, My Assignment & Spoiler-Safe Admin Graph (`PR-3`, `PR-5`)
+### 3.7 Draw, Re-Draw, My Assignment & Admin Match Graph (`PR-3`, `PR-5`)
 
 #### `POST /api/v1/groups/:groupId/draw`
 Execute the initial Secret Santa draw for an `OPEN` group.
@@ -796,7 +796,7 @@ Fetch strictly the caller's own assigned giftee for the active draw round.
 - **Secrecy Notes:** Never reveals who is buying for the caller, other participants' pairings, or any other thread ID.
 
 #### `POST /api/v1/groups/:groupId/draw/disclose`
-**Admin-only Spoiler-Safe Match Graph Disclosure (`PR-3`, `architecture-guidelines.md` §3.2).**
+**Admin Match-Graph Disclosure (`PR-3`, `architecture-guidelines.md` §3.2).**
 - **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY** (`403 FORBIDDEN` for non-admin members).
 - **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
 - **Request Body:**
@@ -805,7 +805,7 @@ Fetch strictly the caller's own assigned giftee for the active draw round.
     "confirmSpoilSurprise": true
   }
   ```
-  - **Mandatory Server-Checked Spoiler Gate:** If `confirmSpoilSurprise` is omitted, `false`, or non-boolean, the server **MUST reject with `400 SPOILER_CONFIRMATION_REQUIRED`** — even for a valid group Admin.
+  - **Mandatory Server-Checked Confirmation:** If `confirmSpoilSurprise` is omitted, `false`, or non-boolean, the server **MUST reject with `400 SPOILER_CONFIRMATION_REQUIRED`** — even for a valid group Admin.
 - **Behavior:**
   - Requires `status === "DRAWN"` or `ARCHIVED` from `DRAWN` (`409 CONFLICT` otherwise).
   - Writes a privacy-safe `MATCH_GRAPH_DISCLOSED` audit record (`{ groupId, drawId, actorUid, timestamp }` — **ZERO** assignment pairs).

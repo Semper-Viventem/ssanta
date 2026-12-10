@@ -27,16 +27,17 @@ Specify responsive behavior across both **desktop web** and **mobile web** viewp
 - **Error State:**
 - **Edge Cases:** (e.g., non-participating admin vs. participating admin, unsatisfiable exclusion graph, re-draw after messages/wishlists exist, invalid or expired invite link, concurrent updates, narrow mobile viewport layout)
 
-## 5. Privacy & Spoiler-Safety Requirements
+## 5. Privacy & Security Requirements
 Explicitly define what data must remain hidden, from whom, and how secrecy is enforced:
 - **Assignment Secrecy:** Which users may view which assignments, and confirmation that unauthorized assignments are never returned by the API or readable via Firestore directly.
-- **Admin Spoiler Protection:** Whether the feature touches the match graph and how the mandatory **"Spoiling the Surprise"** confirmation gate is enforced on every reveal.
+- **Admin Match-Graph Access Control:** Whether the feature touches the match graph and how explicit server-checked confirmation is enforced on every disclosure.
 - **Anonymity Guarantees:** If messaging or wishlists are involved, confirm how Secret Santa identity masking and wishlist visibility (*"Everyone in the group"* vs. *"Only my Secret Santa"*) are enforced server-side.
-- **Logging & Telemetry Redaction:** Confirm zero PII, tokens, or Secret Santa match pairs are written to logs or client error reports.
+- **Logging & Error Redaction:** Confirm zero PII, tokens, or Secret Santa match pairs are written to logs or client error reports.
+- **Ad-Free & Tracking-Free Compliance:** Confirm zero third-party ads, behavioral analytics SDKs, or tracking scripts/pixels are introduced.
 
 ## 6. Internationalization (i18n) & Notifications Impact
 - **User-Facing Strings (`web/`):** List new i18n key namespaces required (zero hardcoded UI strings).
-- **Email Notifications (`backend/`):** Specify any transactional emails triggered (recipient, trigger condition, localized template keys, spoiler-safe subject/body rules, and opt-out/rate-limit behavior if applicable).
+- **Email Notifications (`backend/`):** Specify any transactional emails triggered (recipient, trigger condition, localized template keys, privacy-preserving subject/body rules, and opt-out/rate-limit behavior if applicable).
 - **Locale & Formatting:** Note date, currency/budget, and timezone formatting requirements across supported languages.
 
 ## 7. Documented Assumptions & Rationale

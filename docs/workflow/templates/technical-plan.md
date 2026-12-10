@@ -24,7 +24,7 @@ List all source-of-truth documents to update **prior to** coding (or in the firs
 ### 3.2 Backend API & Trusted Server Logic (`backend/`)
 - Endpoints added or modified (auth checks, role/membership verification):
 - Firestore Admin SDK transactions & atomic state transitions (e.g., draw/re-draw, idempotency):
-- Spoiler-safety & anonymity enforcement (assignment filtering, admin confirmation header/action, anonymous Q&A sender masking):
+- Privacy, access control & anonymity enforcement (assignment filtering, admin match-graph confirmation payload, anonymous Q&A sender masking):
 - Email notification triggers & localized templates:
 - Logging/redaction notes (confirming zero PII/secrets/assignments in logs):
 
@@ -32,7 +32,7 @@ List all source-of-truth documents to update **prior to** coding (or in the firs
 - Routes, views, and responsive layout (desktop & mobile web):
 - State management & API client integration:
 - Firebase Auth & session handling impact:
-- Spoiler-warning dialogs, loading/empty/error states, and i18n resource files:
+- Confirmation dialogs, loading/empty/error states, and i18n resource files:
 
 ### 3.4 Firebase Rules, Indexes & Emulator Config (`firebase/`)
 - Firestore security rule changes (least-privilege reads/writes, blocking direct client access to privileged collections):
@@ -45,7 +45,7 @@ List all source-of-truth documents to update **prior to** coding (or in the firs
 
 ## 4. Testing Strategy
 - **Unit Tests (`shared/`):** Pure domain, validation, and matching/exclusion edge cases.
-- **Backend & Contract Tests (`backend/`):** Auth, role checks, atomic transactions, spoiler-safety access control, Q&A anonymity, email dispatch (mocked provider).
+- **Backend & Contract Tests (`backend/`):** Auth, role checks, atomic transactions, authorization & secrecy access control, Q&A anonymity, email dispatch (mocked provider).
 - **Firebase Security Rules Tests (`firebase/`):** Emulator tests verifying allowed vs. denied direct Firestore reads/writes.
 - **Web & E2E Tests (`web/`):** Component, state, i18n coverage, and desktop/mobile viewport E2E flows.
 

@@ -1,7 +1,7 @@
 # Feature Specification: 001 — Monorepo Scaffold, Shared Contracts, Emulator Rules & CI Baseline
 
 - **Status:** Implemented
-- **Related Product Requirements:** Technical Foundation enabling `PR-1`–`PR-8`, with direct early foundation for `PR-8` (multi-language i18n) and Non-Functional Requirements (**Security & Secrecy**, **Responsive Web Usability**, **Internationalization**, **Testability**) in [docs/product/requirements.md](../../product/requirements.md)
+- **Related Product Requirements:** Technical Foundation enabling `PR-1`–`PR-8`, with direct early foundation for `PR-8` (multi-language i18n) and Non-Functional Requirements (**Open-Source, Ad-Free & Tracking-Free**, **Security & Secrecy**, **Responsive Web Usability**, **Internationalization**, **Testability**) in [docs/product/requirements.md](../../product/requirements.md)
 - **Target Milestone:** `M1`
 - **Technical Plan:** [plan.md](plan.md)
 
@@ -53,12 +53,13 @@ The M1 web interface is intentionally minimal: a single responsive bootstrap she
   - **Rapid language toggling:** Switching rapidly between `en` and `ru` updates every visible string synchronously (including in-flight loading or error status messages) with zero stale or mixed-language text.
   - **Unmount or overlapping refresh requests:** An in-flight health check is aborted via `AbortController` when the component unmounts or a new manual check starts, preventing stale responses from overwriting newer state.
 
-## 5. Privacy & Spoiler-Safety Requirements
+## 5. Privacy & Security Requirements
 
-Even though M1 introduces no user accounts, groups, or draws, it establishes the non-negotiable secrecy perimeter for the entire platform:
+Even though M1 introduces no user accounts, groups, or draws, it establishes the non-negotiable privacy and security perimeter for the entire platform:
 
+- **Ad-Free & Tracking-Free Baseline:** Neither `@ssanta/web` nor `@ssanta/backend` includes any third-party advertising scripts, behavioral analytics SDKs, or tracking pixels in M1 or any subsequent milestone.
 - **Assignment Secrecy:** `firebase/firestore.rules` enforces global default-deny (`allow read, write: if false;`) on all paths (`match /{document=**}`). Automated Firebase Emulator tests explicitly confirm that neither unauthenticated visitors nor authenticated users can read or write any of the 12 canonical collections (`users`, `groups`, `inviteTokens`, `members`, `exclusions`, `wishlists`, `draws`, `assignments`, `qaThreads`, `messages`, `wishlistDigests`, `auditEvents`) or run `collectionGroup` queries (`members`, `wishlistDigests`) directly via client SDKs.
-- **Admin Spoiler Protection:** No match-graph endpoints or admin disclosure UI exist in M1 (deferred to `M3`). ESLint import-boundary rules statically prevent `web/` from importing `backend/` internals, `firebase-admin`, or `firebase/firestore`, reinforcing server-side control from commit 1.
+- **Admin Match-Graph Access Control:** No match-graph endpoints or admin disclosure UI exist in M1 (deferred to `M3`). ESLint import-boundary rules statically prevent `web/` from importing `backend/` internals, `firebase-admin`, or `firebase/firestore`, reinforcing server-side control from commit 1.
 - **Anonymity Guarantees:** No anonymous Q&A or wishlist endpoints exist in M1 (deferred to `M4`), and direct client access to `qaThreads`, `messages`, and `wishlists` is locked down by default-deny Firestore Security Rules.
 - **Logging, Security Headers & Telemetry Redaction:**
   - `@ssanta/backend` initializes Pino with a unified `REDACTED_LOG_PATHS` list censoring `req.headers.authorization`, `req.headers.cookie`, `email`, `emails`, `inviteToken`, `inviteUrl`, `inviteTokenHash`, `inviteTokenCiphertext`, `assignments`, `pairs`, `giverUid`, `receiverUid`, `santaUid`, `gifteeUid`, `password`, and `token` (top-level and nested wildcard paths) to `"[REDACTED]"`, verified by an automated backend unit test.
@@ -98,7 +99,7 @@ Feature 001 strictly builds the M1 technical foundation and explicitly excludes 
 
 - Firebase Authentication sign-in/registration UI, Google Sign-In, Email/Password verification, password reset, and user profile CRUD (`M2` / `PR-1`).
 - Group creation, editing, dashboard listing, shareable invite links, and membership management (`M2` / `PR-2`, `PR-3`).
-- Gift exclusions, Secret Santa derangement/matching algorithm implementation, atomic draws/re-draws, and the Admin "Spoiling the Surprise" match-graph disclosure flow (`M3` / `PR-3`, `PR-4`, `PR-5`).
+- Gift exclusions, Secret Santa derangement/matching algorithm implementation, atomic draws/re-draws, and the opt-in Admin match-graph disclosure flow (`M3` / `PR-3`, `PR-4`, `PR-5`).
 - Per-group wishlists and `SANTA_ONLY` vs. `EVERYONE` visibility controls (`M4` / `PR-6`).
 - Anonymous Q&A messaging threads (`M4` / `PR-7`).
 - Live transactional email delivery via Resend and localized email template rendering (`M5` / `PR-8`).
