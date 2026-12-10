@@ -1,0 +1,17 @@
+{
+  "name": "@ssanta/firebase-rules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:rules": "firebase emulators:exec --only firestore --project ssanta-local-dev \"vitest run\"",
+    "test:rules:direct": "vitest run"
+  },
+  "devDependencies": {
+    "@ssanta/shared": "*",
+    "@firebase/rules-unit-testing": "^4.0.0",
+    "firebase": "^11.4.0",
+    "firebase-tools": "^13.34.0"
+  }
+}
