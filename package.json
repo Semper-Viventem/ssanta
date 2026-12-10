@@ -9,17 +9,19 @@
   "workspaces": [
     "shared",
     "backend",
-    "firebase"
+    "firebase",
+    "web"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@ssanta/shared && npm run build --workspace=@ssanta/backend",
+    "build": "npm run build --workspace=@ssanta/shared && npm run build --workspace=@ssanta/backend && npm run build --workspace=@ssanta/web",
     "typecheck": "npm run build --workspace=@ssanta/shared && npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:rules": "npm run test:rules --workspace=@ssanta/firebase-rules",
     "lint": "npm run build --workspace=@ssanta/shared && eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "dev:backend": "npm run dev --workspace=@ssanta/backend"
+    "dev:backend": "npm run dev --workspace=@ssanta/backend",
+    "dev:web": "npm run dev --workspace=@ssanta/web"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
