@@ -11,11 +11,11 @@
 
 ### Architecture (`docs/architecture/`)
 - [overview.md](architecture/overview.md) — High-level system architecture, trust boundaries, secrecy-by-design flow, and monorepo topology
-- [tech-stack.md](architecture/tech-stack.md) — Technology stack pillars, M1 decision framework (web/backend frameworks, hosting VPS vs. GCP/Firebase Hosting), and GoDaddy domain strategy
+- [tech-stack.md](architecture/tech-stack.md) — Locked M1 TypeScript + Firebase stack (Node.js 22 LTS + `npm` workspaces, React 19 + Vite 6 + Tailwind v4, Fastify 5 + `zod` + `firebase-admin` + Resend, Firebase Hosting + Cloud Run + GoDaddy DNS, Vitest + Playwright)
 - [architecture-guidelines.md](architecture/architecture-guidelines.md) — Authoritative clean architecture boundaries, secrecy & spoiler-safety rules, i18n-first discipline, logging/PII rules, and sizing limits
 - [engineering-principles.md](architecture/engineering-principles.md) — Code craft principles: pragmatic DRY, single-responsibility functions/pipelines, pragmatic SOLID, avoiding God Objects, and accurate single-action naming
-- `data-model.md` *(Planned — M1)* — Firestore collections, document schemas, security-rule ownership, and indexing strategy
-- `api-contract.md` *(Planned — M1)* — Backend REST/RPC endpoints, authentication headers, error codes, and spoiler-safe payload guarantees
+- [data-model.md](architecture/data-model.md) — Firestore collections, document schemas, security-rule ownership, and indexing strategy
+- [api-contract.md](architecture/api-contract.md) — Backend REST endpoints (`/api/v1/*`), authentication headers, error codes, and spoiler-safe payload guarantees
 
 ### Workflow & Templates (`docs/workflow/`)
 - [development-workflow.md](workflow/development-workflow.md) — Mandatory 7-stage spec-first workflow, parallel `inherit` subagent orchestration, High/Medium spec & code review-fix loops, commit discipline, and PR checklist
@@ -28,19 +28,19 @@
 ### Changelog & Decision History (`docs/changelog/`)
 - [changelog/README.md](changelog/README.md) — Chronological, date-sortable (`YYYY-MM-DD_HHMM-<slug>.md`) task changelogs recording what changed and why
 
-## Planned Package-Level Documentation (Milestone M1+)
+## Package-Level Documentation (Scaffolded in Feature 001)
 
-Once the monorepo packages are scaffolded in Milestone M1, each package will own its focused `README.md` and `docs/architecture.md`:
+Once Feature `001` lands, each package will own its focused `README.md` and `docs/architecture.md` (links will be enabled once the Feature 001 code PR merges):
 
-- **Shared Domain & Matching Layer (`shared/`):** *(Planned — M1)* Domain models, exclusion-aware derangement algorithm, validation rules, API contracts, i18n key registry
-- **Responsive Web Frontend (`web/`):** *(Planned — M1)* Web architecture, Firebase Auth integration, i18n setup, responsive desktop/mobile UX
-- **Trusted Backend API (`backend/`):** *(Planned — M1)* Firebase Admin SDK wiring, atomic draw/re-draw service, spoiler-safe authorization, anonymous Q&A relay, email notifications
-- **Firebase Configuration (`firebase/`):** *(Planned — M1)* Firestore security rules, composite indexes, Firebase Emulator Suite guide
-- **Infrastructure & Deployment (`infra/`):** *(Planned — M1)* Hosting topology (VPS or GCP/Firebase Hosting), GoDaddy DNS/TLS runbook, CI/CD pipelines
+- **Shared Domain & Matching Layer (`shared/README.md`):** *(Scaffolded in Feature 001)* Pure TypeScript + `zod` domain models, exclusion-aware derangement algorithm, validation rules, API contracts, i18n key registry & `en`/`ru` bundles
+- **Responsive Web Frontend (`web/README.md`):** *(Scaffolded in Feature 001)* React 19 + Vite 6 + Tailwind v4 architecture, `firebase/auth` integration, `i18next` setup, responsive desktop/mobile UX
+- **Trusted Backend API (`backend/README.md`):** *(Scaffolded in Feature 001)* Fastify 5 + `firebase-admin` wiring, atomic draw/re-draw service, spoiler-safe authorization, anonymous Q&A relay, Resend email notifications
+- **Firebase Configuration (`firebase/README.md`):** *(Scaffolded in Feature 001)* Default-deny Firestore security rules, composite indexes, Firebase Emulator Suite & rules test guide
+- **Infrastructure & Deployment (`infra/README.md`):** *(Scaffolded in Feature 001)* Firebase Hosting + Cloud Run topology (with VPS container portability), GoDaddy DNS/TLS runbook, GitHub Actions CI pipelines
 
 ## Source-of-Truth Policy
 
 1. **Before coding a feature:** Create or update the relevant product spec and technical plan (parallelizing multi-doc authoring across `inherit` subagents where disjoint), and pass an independent fresh-context `inherit` spec/plan review-and-fix loop with **zero open `High` or `Medium` findings**.
-2. **When changing contracts, schemas, or security rules:** Update `docs/architecture/api-contract.md`, `docs/architecture/data-model.md` *(once created in M1)*, and relevant architecture docs **prior to** coding (or in the first commit of the stack).
+2. **When changing contracts, schemas, or security rules:** Update [api-contract.md](architecture/api-contract.md), [data-model.md](architecture/data-model.md), and relevant architecture docs **prior to** coding (or in the first commit of the stack).
 3. **During code review:** Independent fresh-context `inherit` review subagent(s) explicitly verify that code, tests, security rules, and documentation match with zero drift, iterating fixes and re-reviews until **zero open `High` or `Medium` findings** remain.
 4. **Contributor operating rules:** See [AGENTS.md](../AGENTS.md) for the complete contributor and AI agent rulebook.

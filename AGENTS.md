@@ -21,7 +21,7 @@ This file defines the non-negotiable engineering rules, workflow, and repository
    - At the end of every task, create a short changelog file in `docs/changelog/YYYY-MM-DD_HHMM-<short-slug>.md` (UTC timestamp, e.g., `date -u +"%Y-%m-%d_%H%M"`) describing **what** changed and **why** (decision context and rationale).
    - Commit the changelog entry alongside the task's changes so decision history stays in Git and can be linked directly from specifications and architecture docs. See [docs/changelog/README.md](docs/changelog/README.md).
 6. **Clean Architecture, Privacy & Secrecy-by-Design Discipline.**
-   - Code follows strict inward layer boundaries (`ui → domain ← data → contract` on the web client; `http/transport → application/use-case → domain ← persistence/integrations` on the backend), with shared domain logic in `shared/` ready for future mobile clients.
+   - Code follows strict inward layer boundaries (`ui → state/use-cases → data adapters → shared` on `web/`; `http/transport → application/use-cases → ports ← adapters` on `backend/`), with shared pure domain logic and contracts in `shared/` ready for future mobile clients.
    - **Zero hardcoded user-facing strings** (multi-language i18n is required from v1 across UI and notifications) and **zero magic numbers**.
    - **Zero PII, credentials, or Secret Santa assignments in logs, error payloads, or analytics.** Assignment secrecy, admin spoiler gating, and anonymous Q&A identity masking are enforced server-side and reinforced by Firestore security rules — never merely hidden in the UI.
    - Functions stay under **100 physical lines**, and PRs stay under **750 hand-written changed lines**. See [docs/architecture/architecture-guidelines.md](docs/architecture/architecture-guidelines.md).
@@ -52,24 +52,24 @@ Follow this exact sequence for every feature or non-trivial change (full details
 
 ## 3. Architecture & Module Boundaries
 
-The exact web/backend language, frameworks, and hosting topology (VPS vs. Google Cloud / Firebase Hosting) will be finalized in **Milestone M1** ([docs/architecture/tech-stack.md](docs/architecture/tech-stack.md)). Across all stack options, the monorepo enforces these package boundaries:
+The locked **Milestone M1** stack ([docs/architecture/tech-stack.md](docs/architecture/tech-stack.md)) is a **Node.js 22 LTS + `npm` workspaces + TypeScript 5.x (strict, ESM)** monorepo (`@ssanta/shared`, `@ssanta/web`, `@ssanta/backend`, `@ssanta/firebase-rules`) using React 19 / Vite 6 / Tailwind CSS v4 on `web/`, Fastify 5 / `zod` / `firebase-admin` / Pino / Resend on `backend/`, Firebase Auth + Cloud Firestore + Emulator Suite in `firebase/`, and Firebase Hosting + Cloud Run + GoDaddy custom domain DNS/TLS in `infra/` (with VPS container portability). The monorepo enforces these package boundaries:
 
 | Path | Ownership & Responsibility | Status |
 | --- | --- | --- |
-| `docs/` | Cross-cutting product specs, architecture, workflow, feature specs/plans, changelog ([docs/README.md](docs/README.md)) | Active |
-| `shared/` | Shared domain models, validation rules, matching/derangement algorithm with exclusions, API contracts, i18n keys (designed for web + future mobile reuse) | *(Planned — M1)* |
-| `web/` | Responsive Web frontend (desktop & mobile viewports), Firebase Auth client integration, i18n UI, explicit spoiler-warning UX | *(Planned — M1)* |
-| `backend/` | Trusted Backend API (Firebase Admin SDK, atomic draw/re-draw execution, spoiler-safe assignment access control, anonymous Q&A relay, email notifications) | *(Planned — M1)* |
-| `firebase/` | Firestore security rules, composite indexes, Firebase Emulator Suite & project configuration | *(Planned — M1)* |
-| `infra/` | Deployment configs (VPS or Google Cloud / Firebase Hosting), GoDaddy custom domain DNS/TLS docs, CI/CD pipelines | *(Planned — M1)* |
+| `docs/` | Cross-cutting product specs, architecture, data model, API contract, workflow, feature specs/plans, changelog ([docs/README.md](docs/README.md)) | Active |
+| `shared/` | `@ssanta/shared` — pure TypeScript + `zod` domain models, validation rules, exclusion-aware derangement matcher, API contract schemas, typed i18n keys & `en`/`ru` locale bundles (zero framework/IO deps; web + future mobile reuse) | *(Scaffolded in Feature 001)* |
+| `web/` | `@ssanta/web` — React 19 + Vite 6 + Tailwind CSS v4 + `i18next` responsive web SPA (all app data via `/api/v1/*`, explicit spoiler-warning UX). Feature `001` (M1) scaffolds the package structure and `en`/`ru` i18n shell; React Router v7 multi-screen routing and `firebase/auth` client UI land in M2 | *(Scaffolded in Feature 001)* |
+| `backend/` | `@ssanta/backend` — Fastify 5 + `zod` + Pino (redacted logging) trusted API for atomic draw/re-draw, spoiler-safe access control, anonymous Q&A relay, and email notifications. Feature `001` (M1) scaffolds the package structure, `/api/v1/health` endpoint, and `NotificationSender` port; `firebase-admin` runtime wiring lands in M2 and Resend delivery lands in M5 | *(Scaffolded in Feature 001)* |
+| `firebase/` | `@ssanta/firebase-rules` — Cloud Firestore default-deny `firestore.rules`, `firestore.indexes.json`, `firebase.json`, and Firebase Emulator Suite (`Auth` + `Firestore`) config & `@firebase/rules-unit-testing` harness scaffolded in Feature `001` (M1); live Firebase Auth UI and `firebase-admin` token verification land in M2 | *(Scaffolded in Feature 001)* |
+| `infra/` | Firebase Hosting + Cloud Run deployment configs, portable `backend/` Dockerfile (VPS-ready), GoDaddy custom domain DNS/TLS & Resend DNS docs, GitHub Actions CI pipelines | *(Scaffolded in Feature 001)* |
 
 ### Boundary Rules
 
 - **Server-enforced secrecy and authorization.** Draw execution, assignment retrieval, admin match-graph spoiler gating, anonymous Q&A sender masking, and transactional email delivery MUST happen in `backend/` and be reinforced by `firebase/` security rules. Never leak unauthorized assignments or anonymous message sender identities to `web/`.
 - **No duplicate domain logic between `web/` and `backend/`.** Pure domain types, validation rules, exclusion-aware derangement matching, API contracts, and i18n key registries belong in `shared/` so `web/`, `backend/`, and future mobile clients stay consistent.
 - **No direct client reads or writes on sensitive/privileged Firestore collections.** Sensitive collections (draw assignments, raw anonymous Q&A documents/identity maps, `SANTA_ONLY` wishlists, admin-only exclusion rules, and audit records) are locked down via default-deny `firebase/` security rules and mediated strictly by `backend/` via the Firebase Admin SDK.
-- **No hardcoded user-facing strings.** All UI copy (`web/`) and notification templates (`backend/`) must resolve through i18n keys from v1.
-- **Each package maintains its own docs.** Once scaffolded in M1+, changes affecting `shared/`, `web/`, `backend/`, `firebase/`, or `infra/` must update that package's `README.md` and local `docs/architecture.md` alongside root docs.
+- **No hardcoded user-facing strings.** All UI copy (`web/`) and notification templates (`backend/`) must resolve through i18n keys from v1 (`en` + `ru` launch locales, extensible via JSON bundles).
+- **Each package maintains its own docs.** Once scaffolded in Feature 001+, changes affecting `shared/`, `web/`, `backend/`, `firebase/`, or `infra/` must update that package's `README.md` and local `docs/architecture.md` alongside root docs.
 
 ## 4. Commit Conventions
 
@@ -96,11 +96,11 @@ Every commit in a stack must satisfy:
 - Product Requirements: [docs/product/requirements.md](docs/product/requirements.md)
 - Product Roadmap: [docs/product/roadmap.md](docs/product/roadmap.md)
 - System Architecture: [docs/architecture/overview.md](docs/architecture/overview.md)
-- Tech Stack & Hosting Decision Framework: [docs/architecture/tech-stack.md](docs/architecture/tech-stack.md)
+- Tech Stack & Hosting Specification: [docs/architecture/tech-stack.md](docs/architecture/tech-stack.md)
 - Architecture & Secrecy-by-Design Guidelines: [docs/architecture/architecture-guidelines.md](docs/architecture/architecture-guidelines.md)
 - Engineering & Code Craft Principles: [docs/architecture/engineering-principles.md](docs/architecture/engineering-principles.md)
-- Data Model: `docs/architecture/data-model.md` *(Planned — M1)*
-- API Contract: `docs/architecture/api-contract.md` *(Planned — M1)*
+- Data Model: [docs/architecture/data-model.md](docs/architecture/data-model.md)
+- API Contract: [docs/architecture/api-contract.md](docs/architecture/api-contract.md)
 - Development Workflow: [docs/workflow/development-workflow.md](docs/workflow/development-workflow.md)
 - Feature Specs & Plans Index: [docs/features/README.md](docs/features/README.md)
 - Changelog & Decision History: [docs/changelog/README.md](docs/changelog/README.md)

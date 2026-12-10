@@ -17,19 +17,20 @@ Built as a responsive web application backed by a trusted API, shared domain log
 
 ## Technology Stack
 
-The exact web/backend language, frameworks, and hosting target (VPS vs. Google Cloud / Firebase Hosting) are intentionally **TBD** and will be decided in **Milestone M1** ([docs/architecture/tech-stack.md](docs/architecture/tech-stack.md)). The fixed platform pillars are:
+Locked in **Milestone M1** ([docs/architecture/tech-stack.md](docs/architecture/tech-stack.md)): a single-language **TypeScript 5.x (strict, ESM) + Node.js 22 LTS + `npm` workspaces** monorepo backed by Firebase and deployed on Google Cloud + Firebase Hosting (with full VPS container portability).
 
-| Layer | Role & Direction |
+| Layer | Locked Stack & Responsibility |
 | --- | --- |
-| **Shared Logic (`shared/`)** | Shared domain models, validation rules, exclusion-aware derangement matcher, API contracts, and i18n keys (portable for future mobile clients) |
-| **Web Frontend (`web/`)** | Responsive Web application (desktop & mobile browsers), Firebase Auth, i18n UI, spoiler-safe UX *(exact framework TBD in M1)* |
-| **Backend API (`backend/`)** | Trusted server using Firebase Admin SDK for atomic draw/re-draw, spoiler-safe access control, anonymous Q&A relay, and email notifications *(exact runtime TBD in M1)* |
-| **Firebase (`firebase/`)** | Firebase Authentication, Firestore data storage & profiles, strict Firestore security rules, indexes, and Firebase Emulator Suite |
-| **Infrastructure (`infra/`)** | Production deployment (VPS or Google Cloud / Firebase Hosting — TBD in M1), custom GoDaddy domain DNS/TLS configuration, and CI/CD pipelines |
+| **Monorepo & Toolchain** | Node.js 22 LTS, `npm` (v10+) workspaces (`@ssanta/shared`, `@ssanta/web`, `@ssanta/backend`, `@ssanta/firebase-rules`), TypeScript 5.x strict mode, Vitest, Playwright, ESLint 9 (flat config + boundary rules), Prettier |
+| **Shared Logic (`shared/`)** | Pure TypeScript + `zod` — domain models, exclusion-aware derangement matcher, API contract schemas, typed i18n key registry & launch locale JSON bundles (`en` + `ru`, portable for future mobile clients) |
+| **Web Frontend (`web/`)** | React 19 + Vite 6 + TypeScript + Tailwind CSS v4 + `i18next` / `react-i18next` (`en`/`ru` shell in Feature `001` / M1); React Router v7 multi-screen routing + Firebase Web SDK (`firebase/auth` only; all data via `/api/v1/*`) in M2 |
+| **Backend API (`backend/`)** | Fastify 5 + TypeScript + `zod` + Pino (redacted structured logging) with `/api/v1/health` & `NotificationSender` port in Feature `001` / M1; `firebase-admin` runtime wiring in M2; Resend delivery in M5 |
+| **Firebase (`firebase/`)** | `@ssanta/firebase-rules` — Firebase Auth + Cloud Firestore Emulator Suite config, default-deny `firestore.rules`, `firestore.indexes.json`, and `@firebase/rules-unit-testing` harness in Feature `001` / M1 (live Firebase Auth UI & `firebase-admin` verification in M2) |
+| **Infrastructure (`infra/`)** | Firebase Hosting (static `web/` SPA + `/api/**` rewrite) + Cloud Run (portable `backend/` Docker container) + GoDaddy custom domain DNS/TLS + GitHub Actions CI |
 
-See [docs/architecture/overview.md](docs/architecture/overview.md) and [docs/architecture/tech-stack.md](docs/architecture/tech-stack.md) for the full architecture and decision criteria.
+See [docs/architecture/overview.md](docs/architecture/overview.md), [docs/architecture/tech-stack.md](docs/architecture/tech-stack.md), [docs/architecture/data-model.md](docs/architecture/data-model.md), and [docs/architecture/api-contract.md](docs/architecture/api-contract.md) for the full architecture and contracts.
 
-## Planned Monorepo Structure
+## Monorepo Structure
 
 ```text
 ssanta/
@@ -38,15 +39,15 @@ ssanta/
 ├── docs/                       # Source-of-truth project documentation
 │   ├── README.md               # Documentation index & source-of-truth rules
 │   ├── product/                # Product vision, requirements, and roadmap
-│   ├── architecture/           # System design, tech stack, guidelines & engineering principles
+│   ├── architecture/           # System design, tech stack, data model, API contract, guidelines & principles
 │   ├── workflow/               # Spec-first development process & templates
 │   ├── features/               # Per-feature product specs & technical plans
 │   └── changelog/              # Date-sortable task changelogs & decision history
-├── shared/                     # (Planned — M1) Shared domain models, matching algorithm, API contracts, i18n keys
-├── web/                        # (Planned — M1) Responsive Web frontend (Firebase Auth, i18n, UI)
-├── backend/                    # (Planned — M1) Trusted Backend API (Firebase Admin SDK, draw, Q&A relay, email)
-├── firebase/                   # (Planned — M1) Firestore security rules, indexes, emulator config
-└── infra/                      # (Planned — M1) Deployment configs, GoDaddy domain/TLS docs, CI pipelines
+├── shared/                     # (Scaffolded in Feature 001 / M1) Pure TS + Zod domain models, matcher, API contracts, i18n (`en`/`ru`)
+├── web/                        # (Scaffolded in Feature 001 / M1) React 19 + Vite 6 + Tailwind v4 + `en`/`ru` i18n shell (React Router v7 & Firebase Auth UI in M2)
+├── backend/                    # (Scaffolded in Feature 001 / M1) Fastify 5 + Zod + Pino `/api/v1/health` & `NotificationSender` port (`firebase-admin` in M2, Resend in M5)
+├── firebase/                   # (Scaffolded in Feature 001 / M1) `@ssanta/firebase-rules` — default-deny Firestore rules, indexes, Auth+Firestore Emulator Suite config & test harness
+└── infra/                      # (Scaffolded in Feature 001 / M1) Cloud Run Dockerfile, Hosting/GoDaddy DNS docs, GitHub Actions CI
 ```
 
 ## Documentation
@@ -56,11 +57,12 @@ ssanta/
 - **Start here (Contributors & AI Agents):** [AGENTS.md](AGENTS.md)
 - **Documentation Index:** [docs/README.md](docs/README.md)
 - **Product Vision & Requirements:** [docs/product/vision.md](docs/product/vision.md), [docs/product/requirements.md](docs/product/requirements.md), [docs/product/roadmap.md](docs/product/roadmap.md)
-- **Architecture & Guidelines:** [docs/architecture/overview.md](docs/architecture/overview.md), [docs/architecture/tech-stack.md](docs/architecture/tech-stack.md), [docs/architecture/architecture-guidelines.md](docs/architecture/architecture-guidelines.md), [docs/architecture/engineering-principles.md](docs/architecture/engineering-principles.md)
+- **Architecture & Contracts:** [docs/architecture/overview.md](docs/architecture/overview.md), [docs/architecture/tech-stack.md](docs/architecture/tech-stack.md), [docs/architecture/data-model.md](docs/architecture/data-model.md), [docs/architecture/api-contract.md](docs/architecture/api-contract.md), [docs/architecture/architecture-guidelines.md](docs/architecture/architecture-guidelines.md), [docs/architecture/engineering-principles.md](docs/architecture/engineering-principles.md)
 - **Development Workflow:** [docs/workflow/development-workflow.md](docs/workflow/development-workflow.md)
+- **Feature Specs & Plans:** [docs/features/README.md](docs/features/README.md)
 - **Changelog & Decision History:** [docs/changelog/README.md](docs/changelog/README.md)
 
 ## Current Status
 
-- **Milestone M0 (Repository & Documentation Foundation):** Complete — product vision, v1 requirements (`PR-1` through `PR-8`), phased roadmap, system architecture, tech-stack decision framework, architecture & engineering guidelines, spec-first workflow, and changelog system are in place.
-- **Next Iteration (Milestone M1):** Finalize tech stack & hosting decision in [docs/architecture/tech-stack.md](docs/architecture/tech-stack.md), author `docs/architecture/data-model.md` and `docs/architecture/api-contract.md`, and scaffold the `shared/`, `web/`, `backend/`, `firebase/`, and `infra/` packages.
+- **Milestone M0 (Repository & Documentation Foundation):** Complete — product vision, v1 requirements (`PR-1` through `PR-8`), phased roadmap, system architecture, architecture & engineering guidelines, spec-first workflow, and changelog system are in place.
+- **Milestone M1 (Tech Stack, Contracts & Monorepo Scaffold):** In progress — tech stack locked in [docs/architecture/tech-stack.md](docs/architecture/tech-stack.md), Firestore data model ([docs/architecture/data-model.md](docs/architecture/data-model.md)) and REST API contract ([docs/architecture/api-contract.md](docs/architecture/api-contract.md)) authored, and Feature `001` ([docs/features/README.md](docs/features/README.md)) scaffolding `shared/`, `web/`, `backend/`, `firebase/`, and `infra/` underway.

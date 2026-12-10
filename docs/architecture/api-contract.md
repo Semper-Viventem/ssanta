@@ -1,0 +1,1065 @@
+# Backend HTTP API Contract
+
+- **Status:** Authoritative Spec — Milestone M1
+- **Runtime & Validation:** Fastify 5 + TypeScript + Zod schemas shared from `@ssanta/shared`
+- **Base Path:** `/api/v1`
+- **Launch Locales:** `en`, `ru`
+- **Related Docs:** [overview.md](overview.md) · [tech-stack.md](tech-stack.md) · [data-model.md](data-model.md) · [architecture-guidelines.md](architecture-guidelines.md) · [requirements.md](../product/requirements.md)
+
+This document is the normative HTTP/JSON contract for the **Secret Santa (`ssanta`)** trusted backend API (`backend/`). All request/response schemas and error code enums live in `@ssanta/shared` so `backend/` and `web/` (and any future mobile client) share a single source of truth. **All application data — and strictly all sensitive data (assignments, exclusions, `SANTA_ONLY` wishlists, anonymous Q&A, invite management, and audit events) — flows exclusively through `/api/v1/*`.** The web client (`web/`) never reads or writes Cloud Firestore directly.
+
+---
+
+## 1. Global Conventions
+
+### 1.1 Base URL, Routing & Versioning
+- All client-facing endpoints are served under `/api/v1`.
+- In production, Firebase Hosting proxies `/api/v1/*` seamlessly under the custom domain to the Fastify backend; in local development, `web/` targets the local Fastify server directly via `/api/v1/*`.
+- Internal operational job routes (e.g., `POST /internal/jobs/flush-wishlist-digests` for `A-7` debounced wishlist digest flushing, invoked every 5 minutes by Cloud Scheduler on GCP or cron on VPS) live strictly outside `/api/v1/*` and Firebase Hosting's public `/api/**` rewrite, authenticated via Cloud Run IAM OIDC token or an internal secret header rather than Firebase Auth user tokens (see [tech-stack.md](tech-stack.md) §6).
+- Breaking wire-contract changes require a new version prefix (`/api/v2`). Additive optional response fields are backwards-compatible within `/api/v1`.
+
+### 1.2 Authentication, Email Verification & Authorization Tiers
+Every authenticated request MUST supply a Firebase Auth ID token in the `Authorization` header:
+
+```http
+Authorization: Bearer <Firebase-ID-Token>
+```
+
+The backend verifies the token on every request via `firebase-admin` (`verifyIdToken`) and derives the caller's `uid`, `email`, and `emailVerified` strictly from the verified token — **never** from client-supplied headers, query params, or request body fields.
+
+| Auth Tier | Requirement | Failure Behavior | Applies To |
+| --- | --- | --- | --- |
+| **Public** | None | — | `GET /api/v1/health` only |
+| **Authenticated (Unverified Allowed)** | Valid Firebase ID token | `401 UNAUTHENTICATED` | `GET /api/v1/me`, `PATCH /api/v1/me` (lets unverified Email/Password users view verification state and update locale/profile per `PR-1`, `A-12`) |
+| **Authenticated + Email-Verified** | Valid Firebase ID token **and** `email_verified === true` | `401 UNAUTHENTICATED` if missing/invalid/expired; `403 EMAIL_NOT_VERIFIED` if unverified | All group, invite, member, exclusion, draw, wishlist, and anonymous Q&A endpoints (`PR-1`, `A-12`, `A-17`) |
+
+Role checks (`ADMIN` vs `MEMBER`, `isParticipating`, and Q&A thread participation) are resolved server-side from persisted Firestore state using the verified `uid`:
+- Authenticated, verified callers lacking required role/permission receive `403 FORBIDDEN`.
+- Callers requesting a non-existent resource (or an opaque Q&A `threadId` they do not belong to) receive `404 NOT_FOUND` so resource existence cannot be enumerated.
+
+### 1.3 Content-Type, Encoding & Data Formats
+- **Content-Type:** `application/json; charset=utf-8` for all JSON request and response bodies (`204 No Content` responses carry no body). `DELETE` endpoints that accept a confirmation payload (`DELETE /groups/:groupId`, `DELETE /groups/:groupId/members/:memberUid`) require `Content-Type: application/json` when a body is sent.
+- **Encoding:** Full UTF-8 Unicode across all strings (`en`, `ru`, and future locales).
+- **Timestamps:** ISO 8601 UTC strings (`YYYY-MM-DDTHH:mm:ss.sssZ`, e.g., `2026-12-10T20:54:36.000Z`).
+- **Calendar Dates:** ISO 8601 date strings (`YYYY-MM-DD`, e.g., `2026-12-25`).
+- **Currencies:** ISO 4217 uppercase 3-letter codes (e.g., `USD`, `EUR`, `RUB`).
+- **Locales:** ISO 639-1 launch codes `"en" | "ru"`.
+- **Schema Validation:** All request bodies, path params, and query params are validated via Zod schemas from `@ssanta/shared`; schema violations fail fast with `400 VALIDATION_ERROR`.
+
+### 1.4 Standard Error Envelope
+All `4xx` and `5xx` responses return a uniform JSON envelope:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "messageKey": "errors.validationFailed",
+    "details": {
+      "fields": [
+        {
+          "path": "budgetAmount",
+          "messageKey": "errors.budgetAmountInvalid"
+        }
+      ]
+    }
+  }
+}
+```
+
+- `error.code`: Canonical machine-readable error code from `@ssanta/shared` (see §1.5).
+- `error.messageKey`: Typed i18n message key from `@ssanta/shared` (zero hardcoded English prose; `web/` resolves localized copy).
+- `error.details`: Optional structured, privacy-safe metadata (e.g., validation field paths + i18n keys, `minRequired`, `participatingCount`, `cap`, `sentCount`, `retryAfterSeconds`).
+- **Zero-Leak Invariant (`architecture-guidelines.md` §5.3):** Error payloads and backend logs MUST NEVER contain raw stack traces, Firestore document paths, user emails, ID tokens, invite tokens, exclusion pairs, `SANTA_ONLY` wishlist items, Q&A message content, or Secret Santa assignment pairs.
+
+### 1.5 Canonical Error Codes
+
+| Code | HTTP Status | Description & Typical Triggers |
+| --- | --- | --- |
+| `UNAUTHENTICATED` | `401` | Missing, malformed, expired, or invalid Firebase ID token (including unauthenticated `GET /invites/:token` per `A-17`). |
+| `EMAIL_NOT_VERIFIED` | `403` | Valid Firebase ID token, but `email_verified !== true` on an endpoint requiring email verification (`PR-1`, `A-12`). |
+| `FORBIDDEN` | `403` | Verified caller lacks required group membership, `ADMIN` role, participation eligibility, or thread/wishlist ownership. |
+| `NOT_FOUND` | `404` | Group, member, exclusion, invite token, active assignment (e.g., non-participating Admin), or authorized Q&A thread not found. |
+| `VALIDATION_ERROR` | `400` | Request body, path, or query failed Zod schema validation (invalid URL scheme, missing `confirmDelete`/`confirmRedraw`, self-exclusion, non-participating member in exclusion, etc.). |
+| `CONFLICT` | `409` | Lifecycle state or uniqueness conflict (e.g., `/draw` on `DRAWN` group, `/redraw` on `OPEN` group, `/leave` post-draw or by Admin, duplicate exclusion, missing `confirmRedrawRequired: true` on post-draw adjustment, `GET /my-assignment` when not `DRAWN`/`ARCHIVED`-from-`DRAWN`, or `POST /qa/threads/:threadId/messages` when `group.status === "REDRAW_REQUIRED"`). |
+| `DRAW_INFEASIBLE` | `422` | Participating roster size meets minimum, but configured exclusion rules leave zero valid derangements (`PR-4`, `PR-5`). |
+| `MIN_PARTICIPANTS_NOT_MET` | `422` | Fewer than `MIN_PARTICIPANTS_FOR_DRAW` (`3`) participating members exist when running draw or re-draw (`A-1`). |
+| `SPOILER_CONFIRMATION_REQUIRED` | `400` | `POST /api/v1/groups/:groupId/draw/disclose` invoked without `{ "confirmSpoilSurprise": true }` — rejected even for a valid group Admin (`PR-3`). |
+| `INVITE_DISABLED` | `409` | Invite link joining or invite email sending attempted while `inviteEnabled === false` or group is `DRAWN` (`A-3`). |
+| `INVITE_EMAIL_LIMIT_REACHED` | `409` | Requested Admin invite email batch would exceed `MAX_INVITE_EMAILS_PER_GROUP` (`A-18`). Includes `details: { cap, sentCount, requestedCount }`. |
+| `GROUP_ARCHIVED` | `409` | Mutation attempted on a group in read-only `ARCHIVED` state (`A-16`). |
+| `RATE_LIMITED` | `429` | Caller exceeded sliding-window rate limit (invite emails, invite token lookup/join, Q&A messaging, or API burst). Includes `Retry-After` header. |
+| `INTERNAL_ERROR` | `500` | Unexpected server failure (sanitized; zero internal details or PII). |
+
+### 1.6 Caching & Security Headers
+- **Default on all authenticated responses:** `Cache-Control: private, no-cache`.
+- **Mandatory `Cache-Control: no-store`** on all sensitive secrecy and invite-credential responses so browsers, service workers, and proxies never persist payloads to disk or shared caches:
+  - `GET /api/v1/groups/:groupId/my-assignment`
+  - `POST /api/v1/groups/:groupId/draw/disclose`
+  - `GET /api/v1/groups/:groupId/qa/threads`
+  - `GET /api/v1/groups/:groupId/qa/threads/:threadId/messages`
+  - `POST /api/v1/groups/:groupId/qa/threads/:threadId/messages`
+  - `GET /api/v1/groups/:groupId/invite`
+  - `GET /api/v1/invites/:token`
+  - `PATCH /api/v1/groups/:groupId/invite` *(emitted unconditionally for defense-in-depth, and mandatory when regenerating a previously revoked token)*
+  - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `POST /api/v1/groups`, and `POST /api/v1/groups/:groupId/invite/rotate`.
+- **Security Headers on all responses:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
+
+### 1.7 Rate Limiting & Named Bounds
+All numeric bounds are defined as named constants in `@ssanta/shared` or backend config (never magic numbers):
+- `MIN_PARTICIPANTS_FOR_DRAW = 3` (`A-1`), `MAX_GROUP_MEMBERS = 100`, `MAX_EXCLUSIONS_PER_GROUP = 250`, `MAX_BUDGET_AMOUNT = 1_000_000_000`
+- `MAX_WISHLIST_ITEMS = 50`, `MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000`
+- `MAX_QA_MESSAGE_LENGTH = 2000`, `DEFAULT_QA_PAGE_SIZE = 50`, `MAX_QA_PAGE_SIZE = 100`
+- `MAX_INVITE_EMAILS_PER_GROUP = 100` (per-group lifetime cap, `A-18`) and `MAX_INVITE_EMAILS_PER_REQUEST = 20` (per-request batch cap)
+- Sliding-window rate limits enforced on `POST /groups/:groupId/invite/emails`, `GET/POST /invites/:token*`, and `POST /groups/:groupId/qa/threads/:threadId/messages`, returning `429 RATE_LIMITED` with `Retry-After`.
+
+---
+
+## 2. Shared DTO Enums & Primitives (`@ssanta/shared`)
+
+```ts
+type Locale = "en" | "ru";
+type GroupStatus = "OPEN" | "DRAWN" | "REDRAW_REQUIRED" | "ARCHIVED";
+type MemberRole = "ADMIN" | "MEMBER";
+type ExclusionDirection = "BIDIRECTIONAL" | "ONE_WAY";
+type WishlistVisibility = "SANTA_ONLY" | "EVERYONE";
+type QaParticipantRole = "SANTA" | "GIFTEE";
+type QaThreadStatus = "ACTIVE" | "PAUSED" | "ARCHIVED"; // Wire status derived from (group.status, group.preArchiveStatus); persisted doc status is QaThreadDocumentStatus = "ACTIVE" | "ARCHIVED" (data-model.md §4.9)
+
+interface NotificationPrefs {
+  wishlistUpdates: boolean; // default true (A-15)
+  anonymousQa: boolean;     // default true (A-15)
+}
+
+interface FeasibilitySummary {
+  feasible: boolean;
+  participatingCount: number;
+  minRequired: number; // MIN_PARTICIPANTS_FOR_DRAW (3)
+  reasonCode: "MIN_PARTICIPANTS_NOT_MET" | "DRAW_INFEASIBLE" | null;
+}
+
+interface WishlistItem {
+  id: string;
+  title: string;              // trimmed 1..160 chars
+  url: string | null;         // valid http/https URL <= 2048 chars, or null
+  notes: string | null;       // trimmed 1..MAX_WISHLIST_ITEM_NOTES_LENGTH (1000) chars, or null (empty/whitespace-only normalized to null)
+  approxPrice: number | null; // strictly positive (> 0), <= MAX_BUDGET_AMOUNT, max 2 decimal places, or null
+  currency: string | null;    // ISO 4217 uppercase 3-letter code (/^[A-Z]{3}$/), or null
+}
+```
+
+---
+
+## 3. Endpoint Inventory
+
+### 3.1 System / Health (M1)
+
+#### `GET /api/v1/health`
+Public liveness probe for hosting/load-balancer checks.
+- **Auth / Role:** Public (no token required).
+- **Cache-Control:** `no-store`.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "status": "ok",
+    "service": "ssanta-backend",
+    "timestamp": "2026-12-10T20:54:36.000Z"
+  }
+  ```
+- **Status Codes:** `200`.
+- **Secrecy Notes:** Must never expose environment variables, build secrets, dependency versions, Firestore status internals, or user data.
+
+---
+
+### 3.2 Profile & Preferences (`PR-1`, `PR-8`)
+
+#### `GET /api/v1/me`
+Fetch or idempotently bootstrap the authenticated user's profile on first login.
+- **Auth / Role:** Authenticated (`email_verified` NOT required).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "uid": "usr_abc123",
+    "email": "alice@example.com",
+    "emailVerified": true,
+    "displayName": "Alice",
+    "avatarUrl": "https://example.com/avatar.jpg",
+    "locale": "en",
+    "notificationPrefs": {
+      "wishlistUpdates": true,
+      "anonymousQa": true
+    }
+  }
+  ```
+  *(Nullable fields: `avatarUrl: string | null`.)*
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`.
+- **Secrecy Notes:** `uid`, `email`, and `emailVerified` are derived strictly from the verified Firebase ID token. Bootstrapped defaults: `locale` negotiated from `Accept-Language` (fallback `"en"`), `notificationPrefs: { wishlistUpdates: true, anonymousQa: true }` (`A-15`).
+
+#### `PATCH /api/v1/me`
+Update the authenticated user's editable profile settings.
+- **Auth / Role:** Authenticated (`email_verified` NOT required).
+- **Request Body** (at least one field required):
+  ```json
+  {
+    "displayName": "Alice K.",
+    "avatarUrl": null,
+    "locale": "ru",
+    "notificationPrefs": {
+      "wishlistUpdates": true,
+      "anonymousQa": false
+    }
+  }
+  ```
+  - `displayName`: trimmed string (`1..80` chars).
+  - `avatarUrl`: valid `https:` URL (`<= 2048` chars) or `null` (initials fallback).
+  - `locale`: `"en" | "ru"`.
+  - `notificationPrefs`: partial or full `{ wishlistUpdates?: boolean, anonymousQa?: boolean }` (Draw Ready and Re-Draw emails are mandatory per `A-15` and cannot be disabled).
+- **Response (`200 OK`):** Updated profile DTO (same shape as `GET /api/v1/me`).
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`.
+- **Secrecy Notes:** Rejects attempts to overwrite `uid`, `email`, or `emailVerified`.
+
+---
+
+### 3.3 Groups & Lifecycle (`PR-2`, `PR-3`)
+
+#### `GET /api/v1/groups`
+List summary cards for all groups the authenticated user belongs to (as Admin or Member).
+- **Auth / Role:** Authenticated + Email-Verified.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "groups": [
+      {
+        "id": "grp_123",
+        "name": "Winter Office Exchange",
+        "status": "DRAWN",
+        "role": "MEMBER",
+        "isParticipating": true,
+        "memberCount": 8,
+        "exchangeDate": "2026-12-24",
+        "budgetAmount": 50,
+        "budgetCurrency": "USD",
+        "hasActiveAssignment": true
+      }
+    ]
+  }
+  ```
+  *(Nullable fields: `exchangeDate`, `budgetAmount`, `budgetCurrency`. `hasActiveAssignment` is `true` only when `isParticipating === true` and the group is `DRAWN` or `ARCHIVED` from `DRAWN`.)*
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`.
+- **Secrecy Notes:** **NEVER** returns assignments, giftee info, invite tokens, or exclusion counts/rules.
+
+#### `POST /api/v1/groups`
+Create a new Secret Santa group. Creator automatically becomes the single `ADMIN` (`A-8`), defaulting to `isParticipating: true` and `status: "OPEN"`, with an active unguessable invite token generated server-side.
+- **Auth / Role:** Authenticated + Email-Verified.
+- **Cache-Control:** `no-store` (response includes raw invite token/link).
+- **Request Body:**
+  ```json
+  {
+    "name": "Winter Office Exchange",
+    "description": "Handmade or cozy gifts preferred.",
+    "budgetAmount": 50,
+    "budgetCurrency": "USD",
+    "exchangeDate": "2026-12-24",
+    "isParticipating": true
+  }
+  ```
+  - `name`: required trimmed string (`1..100` chars).
+  - `description`: optional trimmed string (`1..2000` chars) or `null` (empty or whitespace-only input is normalized to `null`).
+  - `budgetAmount`: optional strictly positive finite decimal (`> 0`, `<= MAX_BUDGET_AMOUNT`, max 2 decimal places) or `null`.
+  - `budgetCurrency`: optional ISO 4217 uppercase 3-letter code (`/^[A-Z]{3}$/`) or `null`.
+  - **Budget Biconditional:** `(budgetAmount === null) === (budgetCurrency === null)` — both must be provided together or both omitted/`null` (otherwise `400 VALIDATION_ERROR`).
+  - `exchangeDate`: optional `YYYY-MM-DD` or `null`.
+  - `isParticipating`: optional boolean (defaults to `true`).
+- **Response (`201 Created`):** Full `GroupDetail` (see `GET /api/v1/groups/:groupId`) plus initial raw invite credentials for the Admin:
+  ```json
+  {
+    "group": { "...GroupDetail..." },
+    "inviteToken": "opaque_base64url_token",
+    "inviteUrl": "https://example.com/invite/opaque_base64url_token"
+  }
+  ```
+- **Status Codes:** `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`.
+- **Secrecy Notes:** Server persists the invite token hash for O(1) lookup and never logs raw `inviteToken` or `inviteUrl`.
+
+#### `GET /api/v1/groups/:groupId`
+Fetch group metadata, member roster, caller's role/participation status, and (for Admin only) invite management metadata.
+- **Auth / Role:** Authenticated + Email-Verified + Group Member (`ADMIN` or `MEMBER`).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "id": "grp_123",
+    "name": "Winter Office Exchange",
+    "description": "Handmade or cozy gifts preferred.",
+    "status": "OPEN",
+    "preArchiveStatus": null,
+    "budgetAmount": 50,
+    "budgetCurrency": "USD",
+    "exchangeDate": "2026-12-24",
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "updatedAt": "2026-12-02T15:30:00.000Z",
+    "currentUser": {
+      "uid": "usr_admin",
+      "role": "ADMIN",
+      "isParticipating": true
+    },
+    "members": [
+      {
+        "uid": "usr_admin",
+        "displayName": "Alice",
+        "avatarUrl": null,
+        "role": "ADMIN",
+        "isParticipating": true,
+        "joinedAt": "2026-12-01T12:00:00.000Z"
+      }
+    ],
+    "participatingCount": 5,
+    "activeDrawRound": null,
+    "invite": {
+      "inviteEnabled": true,
+      "hasActiveToken": true,
+      "inviteEmailCount": 2,
+      "inviteEmailCap": 100
+    }
+  }
+  ```
+  - `activeDrawRound`: `{ drawId, roundNumber, drawnAt }` when `status === "DRAWN"` (or `ARCHIVED` with `preArchiveStatus === "DRAWN"`), and `null` otherwise (`OPEN`, `REDRAW_REQUIRED`, or `ARCHIVED` from those states) — metadata only; zero pairs.
+  - `invite`: Included **only** when `currentUser.role === "ADMIN"`; omitted/`null` for `MEMBER`. Intentionally excludes raw `inviteToken` / `inviteUrl` (use `GET /api/v1/groups/:groupId/invite` to retrieve active link credentials on demand).
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+- **Secrecy Notes:** **NEVER** includes the full assignment graph, the caller's or other members' assignments, exclusion rules (`A-13`), raw token hashes, or `SANTA_ONLY` wishlists. Non-members receive zero group metadata.
+
+#### `PATCH /api/v1/groups/:groupId`
+Edit group metadata (`name`, `description`, `budgetAmount`, `budgetCurrency`, `exchangeDate`).
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Request Body** (at least one field required; same field bounds as `POST /api/v1/groups`, including empty/whitespace-only `description` normalized to `null` and `budgetAmount` strictly `> 0`, `<= MAX_BUDGET_AMOUNT`, max 2 decimal places):
+  ```json
+  {
+    "name": "Winter Office Exchange 2026",
+    "description": "Updated delivery deadline: Dec 20.",
+    "budgetAmount": 60,
+    "budgetCurrency": "USD",
+    "exchangeDate": "2026-12-24"
+  }
+  ```
+  - **Merged-State Budget Biconditional Validation:** Partial payloads are merged with the group's persisted `budgetAmount` and `budgetCurrency` before enforcing `(budgetAmount === null) === (budgetCurrency === null)`. Updating `budgetAmount` alone succeeds when `budgetCurrency` is already persisted; setting only one of the pair on a budget-less group or clearing only one to `null` fails with `400 VALIDATION_ERROR` (clearing the budget requires `{ "budgetAmount": null, "budgetCurrency": null }`).
+- **Response (`200 OK`):** Updated `GroupDetail`.
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
+- **Secrecy Notes:** Allowed in `OPEN`, `DRAWN`, and `REDRAW_REQUIRED`; rejected in `ARCHIVED` (`A-16`).
+
+#### `POST /api/v1/groups/:groupId/archive`
+Place the group into a reversible read-only `ARCHIVED` state (`A-16`).
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Request Body:** None (or `{}`).
+- **Behavior:** Saves current `status` (`"OPEN" | "DRAWN" | "REDRAW_REQUIRED"`) into `preArchiveStatus`, sets `status = "ARCHIVED"` (disabling joining, edits, new Q&A messages, and draw actions), and if `activeDrawId !== null` atomically cancels **all** `PENDING` `wishlistDigests` for `activeDrawId`.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "id": "grp_123",
+    "status": "ARCHIVED",
+    "preArchiveStatus": "DRAWN",
+    "updatedAt": "2026-12-26T10:00:00.000Z"
+  }
+  ```
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
+- **Secrecy Notes:** Archiving preserves assignment secrecy and `SANTA_ONLY` / Q&A read-only boundaries.
+
+#### `POST /api/v1/groups/:groupId/unarchive`
+Restore an `ARCHIVED` group back to its stored `preArchiveStatus` (`A-16`).
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Request Body:** None (or `{}`).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "id": "grp_123",
+    "status": "DRAWN",
+    "preArchiveStatus": null,
+    "updatedAt": "2026-12-27T10:00:00.000Z"
+  }
+  ```
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT` (if not currently `ARCHIVED`).
+
+#### `DELETE /api/v1/groups/:groupId`
+Permanently and irreversibly delete the group and all associated data (memberships, invite lookups, exclusions, draws, assignments, wishlists, Q&A threads/messages, pending digests, audit logs). Allowed in any status including `ARCHIVED`.
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Request Body (`Content-Type: application/json`):**
+  ```json
+  {
+    "confirmDelete": true
+  }
+  ```
+  *(Omitting `confirmDelete` or passing `false` returns `400 VALIDATION_ERROR`.)*
+- **Response (`204 No Content`):** Empty body.
+- **Status Codes:** `204`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+- **Secrecy Notes:** Deletes all sensitive subcollections atomically/completely so no orphaned assignments or Q&A messages remain.
+
+---
+
+### 3.4 Shareable Invite Links & Invite Emails (`PR-2`, `PR-8`, `A-17`, `A-18`)
+
+#### `GET /api/v1/invites/:token`
+Resolve a shareable invite token into a sanitized group preview prior to joining.
+- **Auth / Role:** **Authenticated + Email-Verified** (`A-17` — unauthenticated callers receive `401 UNAUTHENTICATED` with zero group metadata; `web/` shows only a generic localized sign-in prompt and returns the user to this invite route after sign-in/verification).
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Behavior:** Hashes `:token` (SHA-256) server-side to look up the active invite record. Returns `404 NOT_FOUND` if unknown, rotated, or revoked.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "groupId": "grp_123",
+    "name": "Winter Office Exchange",
+    "organizerDisplayName": "Alice",
+    "budgetAmount": 50,
+    "budgetCurrency": "USD",
+    "exchangeDate": "2026-12-24",
+    "description": "Handmade or cozy gifts preferred.",
+    "status": "OPEN",
+    "inviteEnabled": true,
+    "alreadyMember": false,
+    "canJoin": true
+  }
+  ```
+  - `canJoin`: `true` strictly when `!alreadyMember && inviteEnabled && (status === "OPEN" || status === "REDRAW_REQUIRED") && memberCount < MAX_GROUP_MEMBERS`.
+  - When `alreadyMember === true`, `web/` routes straight to the group page (`PR-2`).
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `404 NOT_FOUND`, `429 RATE_LIMITED`.
+- **Secrecy Notes:** Never exposes member lists, organizer email, exclusions, wishlists, or assignments. Emits `Referrer-Policy: no-referrer`.
+
+#### `POST /api/v1/invites/:token/join`
+Join a group via its active shareable invite token.
+- **Auth / Role:** Authenticated + Email-Verified.
+- **Request Body:** None (or `{}`).
+- **Behavior:**
+  - If caller is already a member: **idempotent** `200 OK` (`{ groupId, joined: false, alreadyMember: true }`, no duplicate membership).
+  - If not yet a member: rejects `ARCHIVED` with `409 GROUP_ARCHIVED`, rejects `inviteEnabled === false` or `status === "DRAWN"` with `409 INVITE_DISABLED` (`A-3`), and rejects when `group.memberCount >= MAX_GROUP_MEMBERS` (`100`, preserving Firestore's single-transaction Re-Draw write budget) with `409 CONFLICT`.
+  - Allowed when `inviteEnabled === true`, `status` is `"OPEN"` or `"REDRAW_REQUIRED"`, and `memberCount < MAX_GROUP_MEMBERS`; adds caller as `{ role: "MEMBER", isParticipating: true }` and increments `group.memberCount` atomically.
+- **Response (`201 Created` on new join / `200 OK` if already member):**
+  ```json
+  {
+    "groupId": "grp_123",
+    "joined": true,
+    "alreadyMember": false
+  }
+  ```
+- **Status Codes:** `200`, `201`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `404 NOT_FOUND`, `409 CONFLICT`, `409 INVITE_DISABLED`, `409 GROUP_ARCHIVED`, `429 RATE_LIMITED`.
+
+#### `GET /api/v1/groups/:groupId/invite`
+Retrieve the group's current invite link credentials and email quota on demand (decrypting `inviteTokenCiphertext` server-side so `GET /api/v1/groups/:groupId` stays credential-free).
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY**.
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "inviteEnabled": true,
+    "hasActiveToken": true,
+    "inviteToken": "opaque_base64url_token",
+    "inviteUrl": "https://example.com/invite/opaque_base64url_token",
+    "inviteEmailCount": 2,
+    "inviteEmailCap": 100
+  }
+  ```
+  *(When the invite link has been revoked, `hasActiveToken` is `false`, `inviteEnabled` is `false`, and `inviteToken` / `inviteUrl` are `null`.)*
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+- **Secrecy Notes:** Decrypts `inviteTokenCiphertext` with `groupId` AAD strictly in memory for the verified Admin. Raw token and URL are never logged.
+
+#### `POST /api/v1/groups/:groupId/invite/rotate`
+Regenerate the group's shareable invite link, immediately invalidating any previous token hash while **preserving `inviteEnabled` unchanged**.
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Cache-Control:** `no-store`.
+- **Request Body:** None (or `{}`).
+- **Behavior:** Atomically deletes `inviteTokens/{oldHash}` (if non-null), creates `inviteTokens/{newHash}`, updates `inviteTokenHash` + `inviteTokenCiphertext` (with `groupId` AAD), and appends `INVITE_LINK_ROTATED`. **Preserves `inviteEnabled` unchanged** — rotating while `status === "DRAWN"` or `inviteEnabled === false` never implicitly re-enables joining.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "inviteToken": "new_opaque_base64url_token",
+    "inviteUrl": "https://example.com/invite/new_opaque_base64url_token",
+    "inviteEnabled": true,
+    "rotatedAt": "2026-12-10T21:00:00.000Z"
+  }
+  ```
+  *(`inviteEnabled` mirrors the group's unchanged current flag — e.g., `false` if rotated while `DRAWN` or disabled, `true` if currently enabled.)*
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
+- **Secrecy Notes:** Previous invite token immediately returns `404 NOT_FOUND` on `/invites/:token` and `/invites/:token/join`. Raw token is never logged.
+
+#### `DELETE /api/v1/groups/:groupId/invite`
+Explicitly revoke the group's shareable invite link and disable joining (`INVITE_LINK_REVOKED`).
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY**.
+- **Request Body:** None (or `{}`).
+- **Behavior:**
+  - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`.
+  - Atomically deletes `inviteTokens/{oldHash}` (if non-null), sets `inviteTokenHash = null`, `inviteTokenCiphertext = null`, and `inviteEnabled = false`, and appends `INVITE_LINK_REVOKED`. Preserves `group.status` unchanged.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "groupId": "grp_123",
+    "inviteEnabled": false,
+    "hasActiveToken": false
+  }
+  ```
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
+- **Secrecy Notes:** Revoked token immediately returns `404 NOT_FOUND` on `/invites/:token` and `/invites/:token/join`.
+
+#### `PATCH /api/v1/groups/:groupId/invite`
+Enable or disable joining via the group's shareable invite link.
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory; response includes newly generated invite credentials whenever re-enabling after revoke).
+- **Request Body:**
+  ```json
+  {
+    "inviteEnabled": true,
+    "confirmRedrawRequired": true
+  }
+  ```
+  - `inviteEnabled`: required boolean.
+  - `confirmRedrawRequired`: required to be `true` when `status === "DRAWN"` and `inviteEnabled === true` (`PR-3`, `A-3`); otherwise returns `409 CONFLICT` (`errors.redrawConfirmationRequired`).
+- **Behavior:**
+  - Disabling joining (`inviteEnabled: false`) requires no confirmation, keeps `status` and any active token unchanged, and sets `inviteEnabled = false`.
+  - Enabling joining (`inviteEnabled: true`) when `inviteTokenHash === null` (previously revoked) atomically generates a fresh invite token, creates `inviteTokens/{newHash}`, stores `inviteTokenHash` + `inviteTokenCiphertext` (with `groupId` AAD), and returns the new invite link metadata (`inviteToken`, `inviteUrl`, `hasActiveToken: true`).
+  - Re-enabling joining on a `DRAWN` group (with `confirmRedrawRequired: true`) atomically sets `inviteEnabled = true` (regenerating a token if previously revoked), transitions `status` to `"REDRAW_REQUIRED"`, marks `draws/{activeDrawId}` `"INVALIDATED"`, cancels **all** `PENDING` `wishlistDigests` for `activeDrawId`, appends `DRAW_INVALIDATED`, and pauses active Q&A threads.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "groupId": "grp_123",
+    "status": "REDRAW_REQUIRED",
+    "inviteEnabled": true,
+    "hasActiveToken": true,
+    "inviteToken": "fresh_token_if_regenerated_else_null",
+    "inviteUrl": "https://example.com/invite/fresh_token_if_regenerated_else_null"
+  }
+  ```
+  *(`inviteToken` and `inviteUrl` are populated when a fresh token is generated from a previously revoked state, and `null` otherwise; use `GET /api/v1/groups/:groupId/invite` to retrieve an existing token on demand.)*
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
+
+#### `POST /api/v1/groups/:groupId/invite/emails`
+Optionally send localized group invitation emails containing the group's shareable invite link (`PR-2`, `PR-8`, `A-18`).
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Request Body:**
+  ```json
+  {
+    "emails": ["bob@example.com", "carol@example.com"]
+  }
+  ```
+  - `emails`: non-empty array of valid email addresses (`1..MAX_INVITE_EMAILS_PER_REQUEST` = `20`, deduplicated case-insensitively server-side).
+- **Behavior:**
+  - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`; rejects `inviteEnabled === false`, `inviteTokenHash === null`, or `status === "DRAWN"` with `409 INVITE_DISABLED`.
+  - Checks `inviteEmailCount + uniqueEmails.length <= MAX_INVITE_EMAILS_PER_GROUP` (`100`); rejects with `409 INVITE_EMAIL_LIMIT_REACHED` if exceeded (`A-18`).
+  - Enforces per-Admin/group rate limit (`429 RATE_LIMITED`).
+  - Atomically increments `inviteEmailCount` and appends `INVITE_EMAILS_SENT`, then decrypts the active invite link in memory and dispatches localized invitation emails via `NotificationSender`.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "sentCount": 2,
+    "inviteEmailCount": 4,
+    "inviteEmailCap": 100
+  }
+  ```
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`, `409 INVITE_DISABLED`, `409 INVITE_EMAIL_LIMIT_REACHED`, `429 RATE_LIMITED`.
+- **Secrecy Notes:** Never logs recipient email addresses (`architecture-guidelines.md` §5.3); records only `{ groupId, sentCount, notificationStatus }`.
+
+---
+
+### 3.5 Members & Admin Participation (`PR-3`, `A-6`, `A-9`)
+
+#### `POST /api/v1/groups/:groupId/leave`
+Participating non-Admin member leaves a group strictly prior to the draw (`A-9`).
+- **Auth / Role:** Authenticated + Email-Verified + Group `MEMBER` (Admin cannot self-leave in v1 per `A-8`; returns `409 CONFLICT` with `errors.adminCannotLeave`).
+- **Request Body:** None (or `{}`).
+- **Behavior:**
+  - Allowed strictly when `status === "OPEN"`. Returns `409 GROUP_ARCHIVED` if `ARCHIVED`, or `409 CONFLICT` if `DRAWN` / `REDRAW_REQUIRED` (instructing the user to contact the Admin).
+  - Atomically deletes the membership, all exclusion rules referencing the caller (`PR-4`, `A-9`), and the caller's per-group wishlist.
+- **Response (`204 No Content`):** Empty body.
+- **Status Codes:** `204`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
+
+#### `DELETE /api/v1/groups/:groupId/members/:memberUid`
+Admin removes a member from the group (`PR-3`, `PR-4`, `A-9`).
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Request Body (`Content-Type: application/json`, required when `status === "DRAWN"`):**
+  ```json
+  {
+    "confirmRedrawRequired": true
+  }
+  ```
+- **Behavior:**
+  - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`.
+  - Rejects self-removal (`memberUid === caller.uid`) with `400 VALIDATION_ERROR`.
+  - When `status === "DRAWN"`: requires `confirmRedrawRequired === true` (otherwise `409 CONFLICT` with `errors.redrawConfirmationRequired`), transitions `status` to `"REDRAW_REQUIRED"`, marks `draws/{activeDrawId}` `"INVALIDATED"`, cancels **all** `PENDING` `wishlistDigests` for `activeDrawId`, appends `DRAW_INVALIDATED`, and pauses active Q&A threads.
+  - Atomically removes `memberUid`, decrements `memberCount`, deletes all exclusions referencing `memberUid` (`PR-4`), and deletes their per-group wishlist.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "groupId": "grp_123",
+    "removedUid": "usr_bob",
+    "status": "REDRAW_REQUIRED",
+    "participatingCount": 4,
+    "removedExclusionsCount": 2
+  }
+  ```
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
+
+#### `PATCH /api/v1/groups/:groupId/admin-participation`
+Toggle whether the group Admin participates in the Secret Santa draw (`PR-3`, `A-6`).
+- **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Request Body:**
+  ```json
+  {
+    "isParticipating": false,
+    "confirmRedrawRequired": true
+  }
+  ```
+  - `isParticipating`: required boolean.
+  - `confirmRedrawRequired`: required `true` when `status === "DRAWN"` and the value changes (otherwise `409 CONFLICT`).
+- **Behavior:**
+  - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`.
+  - Idempotent `200 OK` if `isParticipating` already equals the current setting.
+  - If changing on a `DRAWN` group: atomically transitions `status` to `"REDRAW_REQUIRED"`, marks `draws/{activeDrawId}` `"INVALIDATED"`, cancels **all** `PENDING` `wishlistDigests` for `activeDrawId`, appends `DRAW_INVALIDATED`, and pauses active Q&A threads.
+  - Switching `true -> false`: atomically deletes all exclusion rules referencing the Admin (`PR-4`) and hides the Admin's draft wishlist from all group visibility while preserving it privately if they toggle back to `true` (`A-6`).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "groupId": "grp_123",
+    "status": "OPEN",
+    "isParticipating": false,
+    "participatingCount": 4,
+    "removedExclusionsCount": 1
+  }
+  ```
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
+
+---
+
+### 3.6 Gift Exclusions (`PR-4`, `A-13`)
+
+#### `GET /api/v1/groups/:groupId/exclusions`
+List all group exclusion rules and real-time draw feasibility summary.
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY** (`403 FORBIDDEN` for non-admin members per `A-13`).
+- **Cache-Control:** `no-store`.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "exclusions": [
+      {
+        "id": "exc_001",
+        "sourceUid": "usr_alice",
+        "targetUid": "usr_bob",
+        "direction": "BIDIRECTIONAL",
+        "createdAt": "2026-12-03T10:00:00.000Z"
+      }
+    ],
+    "feasibility": {
+      "feasible": true,
+      "participatingCount": 5,
+      "minRequired": 3,
+      "reasonCode": null
+    }
+  }
+  ```
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+- **Secrecy Notes:** Regular participants can never read group exclusions (`A-13`). Exclusion pairs are never logged.
+
+#### `POST /api/v1/groups/:groupId/exclusions`
+Create a gift exclusion rule between two participating members.
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY**.
+- **Request Body:**
+  ```json
+  {
+    "sourceUid": "usr_alice",
+    "targetUid": "usr_bob",
+    "direction": "BIDIRECTIONAL"
+  }
+  ```
+  - `direction`: optional `"BIDIRECTIONAL" | "ONE_WAY"` (defaults to `"BIDIRECTIONAL"`, `PR-4`).
+- **Validation & Behavior:**
+  - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`.
+  - Rejects self-exclusion (`sourceUid === targetUid`) or non-participating/non-member UIDs with `400 VALIDATION_ERROR`.
+  - Rejects duplicate or already-covered rules (e.g., adding a pair already covered by an existing `BIDIRECTIONAL` rule) and rejects groups that have reached `MAX_EXCLUSIONS_PER_GROUP` (`250`) with `409 CONFLICT`.
+  - Persists the rule and computes real-time `feasibility` via `@ssanta/shared` so the UI displays immediate warnings if the constraint graph becomes infeasible.
+  - **Post-Draw Semantics:** Adding an exclusion while `status === "DRAWN"` does **not** invalidate the active draw or transition the group to `"REDRAW_REQUIRED"`; the new rule takes effect on the next Admin Re-Draw.
+- **Response (`201 Created`):**
+  ```json
+  {
+    "exclusion": {
+      "id": "exc_002",
+      "sourceUid": "usr_alice",
+      "targetUid": "usr_bob",
+      "direction": "BIDIRECTIONAL",
+      "createdAt": "2026-12-03T10:05:00.000Z"
+    },
+    "feasibility": {
+      "feasible": true,
+      "participatingCount": 5,
+      "minRequired": 3,
+      "reasonCode": null
+    }
+  }
+  ```
+- **Status Codes:** `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
+
+#### `DELETE /api/v1/groups/:groupId/exclusions/:exclusionId`
+Delete a group exclusion rule and recompute feasibility.
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY**.
+- **Behavior:** Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`. Deleting an exclusion while `status === "DRAWN"` does **not** invalidate the active draw; the change takes effect on the next Admin Re-Draw.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "deletedId": "exc_002",
+    "feasibility": {
+      "feasible": true,
+      "participatingCount": 5,
+      "minRequired": 3,
+      "reasonCode": null
+    }
+  }
+  ```
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
+
+---
+
+### 3.7 Draw, Re-Draw, My Assignment & Spoiler-Safe Admin Graph (`PR-3`, `PR-5`)
+
+#### `POST /api/v1/groups/:groupId/draw`
+Execute the initial Secret Santa draw for an `OPEN` group.
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY**.
+- **Request Body:** None (or `{}`).
+- **Behavior:**
+  - Strictly requires `status === "OPEN"` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `DRAWN` or `REDRAW_REQUIRED`).
+  - Validates `participatingCount >= MIN_PARTICIPANTS_FOR_DRAW` (`3`, `A-1`) -> else `422 MIN_PARTICIPANTS_NOT_MET`.
+  - Runs `@ssanta/shared` uniform exclusion-aware derangement solver (CSPRNG-backed, zero self-gifts, excluding non-participating Admin, honoring all exclusions) -> else `422 DRAW_INFEASIBLE`.
+  - Atomically persists draw round (`roundNumber: 1`), per-participant assignments, and opaque random-ID Q&A threads; sets `inviteEnabled = false` (`A-3`) and `status = "DRAWN"`; writes privacy-safe `DRAW_EXECUTED` audit event.
+  - Queues mandatory localized **Draw Ready** emails to all participating members (`PR-8`, `A-15`).
+- **Response (`201 Created`):**
+  ```json
+  {
+    "drawId": "drw_001",
+    "roundNumber": 1,
+    "status": "DRAWN",
+    "participatingCount": 5,
+    "inviteEnabled": false,
+    "drawnAt": "2026-12-05T18:00:00.000Z"
+  }
+  ```
+- **Status Codes:** `201`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`, `422 MIN_PARTICIPANTS_NOT_MET`, `422 DRAW_INFEASIBLE`.
+- **Secrecy Notes:** **NEVER** returns any assignments or match pairs in the response.
+
+#### `POST /api/v1/groups/:groupId/redraw`
+Execute an Admin Re-Draw on a `DRAWN` or `REDRAW_REQUIRED` group (`PR-5`).
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY**.
+- **Request Body:**
+  ```json
+  {
+    "confirmRedraw": true
+  }
+  ```
+  *(Omitting `confirmRedraw` or passing `false` returns `400 VALIDATION_ERROR`.)*
+- **Behavior:**
+  - Strictly requires `status === "DRAWN"` or `"REDRAW_REQUIRED"` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `OPEN`).
+  - Validates `participatingCount >= 3` (`422 MIN_PARTICIPANTS_NOT_MET`) and exclusion feasibility (`422 DRAW_INFEASIBLE`).
+  - Samples uniformly and independently without forcing exclusion of prior-round pairings (`A-14`).
+  - Atomically supersedes prior round, creates `roundNumber + 1` assignments and fresh opaque-ID Q&A threads, archives/hides prior-round Q&A threads (`A-4`), cancels pending debounced wishlist digests queued for prior Secret Santas (`A-7`), preserves per-group wishlists while atomically transferring `SANTA_ONLY` visibility to the newly assigned Santas (`PR-5`, `PR-6`), sets `status = "DRAWN"` and `inviteEnabled = false`, and logs privacy-safe `REDRAW_EXECUTED` audit event.
+  - Queues mandatory localized **Re-Draw** emails to all participating members (`PR-8`, `A-15`).
+- **Response (`201 Created`):**
+  ```json
+  {
+    "drawId": "drw_002",
+    "roundNumber": 2,
+    "status": "DRAWN",
+    "participatingCount": 5,
+    "inviteEnabled": false,
+    "drawnAt": "2026-12-06T12:00:00.000Z"
+  }
+  ```
+- **Status Codes:** `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`, `422 MIN_PARTICIPANTS_NOT_MET`, `422 DRAW_INFEASIBLE`.
+- **Secrecy Notes:** **NEVER** returns match pairs or prior-round info.
+
+#### `GET /api/v1/groups/:groupId/my-assignment`
+Fetch strictly the caller's own assigned giftee for the active draw round.
+- **Auth / Role:** Authenticated + Email-Verified + Participating Group Member.
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Behavior:**
+  - Non-participating Admin -> `404 NOT_FOUND` (`A-6`).
+  - Group in `OPEN`, `REDRAW_REQUIRED`, or `ARCHIVED` from non-`DRAWN` -> `409 CONFLICT`.
+  - Group in `DRAWN` (or `ARCHIVED` from `DRAWN` for read-only historical view per `A-16`) -> returns strictly the single assigned giftee.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "drawId": "drw_001",
+    "roundNumber": 1,
+    "giftee": {
+      "uid": "usr_carol",
+      "displayName": "Carol",
+      "avatarUrl": "https://example.com/carol.jpg"
+    },
+    "gifteeWishlistSummary": {
+      "itemCount": 4,
+      "visibility": "SANTA_ONLY",
+      "updatedAt": "2026-12-04T09:15:00.000Z"
+    },
+    "qaThreadId": "thr_9f8a7b6c5d4e"
+  }
+  ```
+  *(`gifteeWishlistSummary` is `null` if the giftee has not created a wishlist yet.)*
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`.
+- **Secrecy Notes:** Never reveals who is buying for the caller, other participants' pairings, or any other thread ID.
+
+#### `POST /api/v1/groups/:groupId/draw/disclose`
+**Admin-only Spoiler-Safe Match Graph Disclosure (`PR-3`, `architecture-guidelines.md` §3.2).**
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY** (`403 FORBIDDEN` for non-admin members).
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Request Body:**
+  ```json
+  {
+    "confirmSpoilSurprise": true
+  }
+  ```
+  - **Mandatory Server-Checked Spoiler Gate:** If `confirmSpoilSurprise` is omitted, `false`, or non-boolean, the server **MUST reject with `400 SPOILER_CONFIRMATION_REQUIRED`** — even for a valid group Admin.
+- **Behavior:**
+  - Requires `status === "DRAWN"` or `ARCHIVED` from `DRAWN` (`409 CONFLICT` otherwise).
+  - Writes a privacy-safe `MATCH_GRAPH_DISCLOSED` audit record (`{ groupId, drawId, actorUid, timestamp }` — **ZERO** assignment pairs).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "drawId": "drw_001",
+    "roundNumber": 1,
+    "pairs": [
+      {
+        "giver": {
+          "uid": "usr_alice",
+          "displayName": "Alice"
+        },
+        "receiver": {
+          "uid": "usr_carol",
+          "displayName": "Carol"
+        }
+      }
+    ]
+  }
+  ```
+- **Status Codes:** `200`, `400 SPOILER_CONFIRMATION_REQUIRED`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`.
+- **Secrecy Notes:** Client (`web/`) keeps this response strictly in transient local view state (cleared on unmount/navigation/reload; never persisted in global store or web storage). Disclosing the match graph NEVER grants the Admin access to `SANTA_ONLY` wishlists (`PR-6`) or other members' anonymous Q&A threads (`PR-7`).
+
+---
+
+### 3.8 Per-Group Wishlists (`PR-6`, `A-2`, `A-6`, `A-7`)
+
+#### `GET /api/v1/groups/:groupId/wishlists`
+Fetch the caller's own per-group wishlist (if participating) and all other members' wishlists the caller is authorized to view.
+- **Auth / Role:** Authenticated + Email-Verified + Group Member (`ADMIN` or `MEMBER`).
+- **Cache-Control:** `no-store`.
+- **Server-Side Authorization Rules (`PR-6`, `A-6`):**
+  - `ownWishlist`: Caller's wishlist if `isParticipating === true`, or `null` if caller has not created one yet or is a non-participating Admin (`A-6`).
+  - `otherWishlists`: Includes only **participating** other members' wishlists that satisfy:
+    - `visibility === "EVERYONE"` -> visible to all group members in every group status.
+    - `visibility === "SANTA_ONLY"` -> visible **STRICTLY ONLY** to the owner's assigned Secret Santa when `status === "DRAWN"` (or `ARCHIVED` from `DRAWN`). Completely omitted for all other members, omitted pre-draw (`OPEN`) and during `REDRAW_REQUIRED`, and omitted for a non-Santa Admin (even after `POST /draw/disclose`).
+    - Non-participating Admin's preserved draft wishlist is **never** returned in `otherWishlists`.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "ownWishlist": {
+      "ownerUid": "usr_alice",
+      "visibility": "SANTA_ONLY",
+      "items": [
+        {
+          "id": "itm_001",
+          "title": "Pour-over coffee kettle",
+          "url": "https://example.com/kettle",
+          "notes": "Matte black preferred",
+          "approxPrice": 45,
+          "currency": "USD"
+        }
+      ],
+      "updatedAt": "2026-12-03T14:20:00.000Z"
+    },
+    "otherWishlists": [
+      {
+        "owner": {
+          "uid": "usr_carol",
+          "displayName": "Carol",
+          "avatarUrl": "https://example.com/carol.jpg"
+        },
+        "visibility": "SANTA_ONLY",
+        "isAssignedGiftee": true,
+        "items": [
+          {
+            "id": "itm_002",
+            "title": "Wool scarf",
+            "url": null,
+            "notes": "Forest green or navy",
+            "approxPrice": 35,
+            "currency": "USD"
+          }
+        ],
+        "updatedAt": "2026-12-04T09:15:00.000Z"
+      }
+    ]
+  }
+  ```
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+- **Secrecy Notes:** Unauthorized `SANTA_ONLY` wishlists are stripped strictly server-side — never returned in the payload to be hidden in UI.
+
+#### `PUT /api/v1/groups/:groupId/wishlists/me`
+Create or replace the caller's own per-group wishlist (`PR-6`, `A-2`).
+- **Auth / Role:** Authenticated + Email-Verified + Participating Group Member (`403 FORBIDDEN` for non-participating Admin per `A-6`).
+- **Request Body:**
+  ```json
+  {
+    "visibility": "SANTA_ONLY",
+    "items": [
+      {
+        "id": "itm_001",
+        "title": "Pour-over coffee kettle",
+        "url": "https://example.com/kettle",
+        "notes": "Matte black preferred",
+        "approxPrice": 45,
+        "currency": "USD"
+      }
+    ]
+  }
+  ```
+  - `visibility`: `"SANTA_ONLY" | "EVERYONE"` (UI defaults new wishlists to `"SANTA_ONLY"`, `A-2`).
+  - `items`: array (`0..MAX_WISHLIST_ITEMS` = `50`):
+    - `title`: required trimmed string (`1..160` chars).
+    - `url`: optional valid `http:`/`https:` URL (`<= 2048` chars) or `null` (rejects `javascript:`, `data:`, etc.).
+    - `notes`: optional trimmed string (`1..MAX_WISHLIST_ITEM_NOTES_LENGTH` = `1000` chars) or `null` (empty or whitespace-only input is normalized to `null`).
+    - `approxPrice`: optional strictly positive finite decimal (`> 0`, `<= MAX_BUDGET_AMOUNT`, max 2 decimal places) or `null`.
+    - `currency`: optional ISO 4217 uppercase 3-letter code (`/^[A-Z]{3}$/`) or `null`.
+    - `id` & Timestamp Preservation: whenever an incoming `item.id` matches an existing item in `wishlists/{uid}.items`, the backend preserves that item's existing `createdAt` and updates its `updatedAt`; for newly added items (omitted `id` or unrecognized entry), the backend generates a fresh opaque UUIDv4 `id` and fresh `createdAt`/`updatedAt` timestamps.
+- **Behavior:**
+  - Rejected with `409 GROUP_ARCHIVED` if `status === "ARCHIVED"`.
+  - Allowed in `OPEN`, `DRAWN`, and `REDRAW_REQUIRED`.
+  - When `status === "DRAWN"`, schedules or extends a debounced **Wishlist Updated** email digest (`A-7`) to the caller's assigned Secret Santa (honoring the Santa's `notificationPrefs.wishlistUpdates`).
+- **Response (`200 OK`):** Updated `ownWishlist` DTO.
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
+- **Secrecy Notes:** Response never indicates who the caller's Secret Santa is or whether an email digest was scheduled.
+
+---
+
+### 3.9 Anonymous Q&A (`PR-7`, `A-4`)
+
+#### Persisted vs. Wire `QaThreadStatus` Derivation
+Firestore persists `qaThreads/{threadId}.status` using `QaThreadDocumentStatus = "ACTIVE" | "ARCHIVED"` (`"ACTIVE"` for the current draw round, atomically marked `"ARCHIVED"` when superseded by a Re-Draw; see [data-model.md](data-model.md) §4.9). The HTTP API exposes a derived wire `QaThreadStatus = "ACTIVE" | "PAUSED" | "ARCHIVED"` computed from `(group.status, group.preArchiveStatus)` for active-round threads (`thread.drawId === group.activeDrawId && thread.status === "ACTIVE"`):
+
+| `group.status` | `group.preArchiveStatus` | Derived Wire `QaThreadStatus` | `GET /qa/threads` | `GET /qa/threads/:threadId/messages` *(active-round participant)* | `POST /qa/threads/:threadId/messages` *(active-round participant)* |
+| --- | --- | --- | --- | --- | --- |
+| `"OPEN"` | `null` | *(no draw)* | `200 OK` `{ asSanta: null, asGiftee: null }` | `404 NOT_FOUND` | `404 NOT_FOUND` |
+| `"DRAWN"` | `null` | `"ACTIVE"` | `200 OK` `{ asSanta, asGiftee }` (`status: "ACTIVE"`) | `200 OK` (`status: "ACTIVE"`) | `201 Created` |
+| `"REDRAW_REQUIRED"` | `null` | `"PAUSED"` | `200 OK` `{ asSanta: null, asGiftee: null }` *(invalidated pairings withheld)* | `200 OK` (`status: "PAUSED"`, read-only transcript) | `409 CONFLICT` |
+| `"ARCHIVED"` | `"OPEN"` | *(no draw)* | `200 OK` `{ asSanta: null, asGiftee: null }` | `404 NOT_FOUND` | `404 NOT_FOUND` |
+| `"ARCHIVED"` | `"DRAWN"` | `"ARCHIVED"` | `200 OK` `{ asSanta, asGiftee }` (`status: "ARCHIVED"`) | `200 OK` (`status: "ARCHIVED"`, read-only) | `409 GROUP_ARCHIVED` |
+| `"ARCHIVED"` | `"REDRAW_REQUIRED"` | `"ARCHIVED"` | `200 OK` `{ asSanta: null, asGiftee: null }` *(invalidated pairings withheld)* | `200 OK` (`status: "ARCHIVED"`, read-only transcript) | `409 GROUP_ARCHIVED` |
+
+> **Prior-Round & Non-Participant Lockout:** On **both** `GET` and `POST /api/v1/groups/:groupId/qa/threads/:threadId/messages`, the backend MUST verify `thread.groupId === groupId`, `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, AND `(caller.uid === thread.santaUid || caller.uid === thread.gifteeUid)` **before** checking `group.status` write gates. Any failure (including any prior-round thread from a superseded draw or any non-participant such as a non-pair group Admin) MUST return **`404 NOT_FOUND`** on every HTTP method so neither thread IDs nor prior rounds can be probed.
+
+#### `GET /api/v1/groups/:groupId/qa/threads`
+Fetch the caller's up-to-2 active-round anonymous Q&A threads, explicitly separated by role (`PR-7`).
+- **Auth / Role:** Authenticated + Email-Verified + Participating Group Member (`403 FORBIDDEN` for non-participating Admin per `A-6` and `PR-7`).
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Behavior:**
+  - In `OPEN`, `REDRAW_REQUIRED`, `ARCHIVED` from `OPEN`, or `ARCHIVED` from `REDRAW_REQUIRED`: returns `200 OK` with `{ asSanta: null, asGiftee: null }` (never exposing invalidated pairings or attempting lookups against deleted `members/{uid}` docs, aligned with `GET /my-assignment`).
+  - In `DRAWN` (wire `status: "ACTIVE"`) or `ARCHIVED` from `DRAWN` (wire `status: "ARCHIVED"`): returns strictly the caller's active-round `asSanta` and `asGiftee` threads. Prior-round threads from superseded draws are never returned (`A-4`).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "asSanta": {
+      "threadId": "thr_9f8a7b6c5d4e",
+      "role": "SANTA",
+      "giftee": {
+        "uid": "usr_carol",
+        "displayName": "Carol",
+        "avatarUrl": "https://example.com/carol.jpg"
+      },
+      "status": "ACTIVE",
+      "lastMessageAt": "2026-12-07T19:30:00.000Z"
+    },
+    "asGiftee": {
+      "threadId": "thr_1a2b3c4d5e6f",
+      "role": "GIFTEE",
+      "counterpartAliasKey": "qa.yourSecretSanta",
+      "status": "ACTIVE",
+      "lastMessageAt": "2026-12-07T20:10:00.000Z"
+    }
+  }
+  ```
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+- **Secrecy Notes:** `asGiftee` MUST contain **ZERO** Santa identity fields (`uid`, `displayName`, `email`, `avatarUrl`). All `threadId` values MUST be opaque random identifiers uncorrelated to `santaUid`, `gifteeUid`, or `assignmentId`.
+
+#### `GET /api/v1/groups/:groupId/qa/threads/:threadId/messages`
+Fetch messages for a specific anonymous Q&A thread.
+- **Auth / Role:** Authenticated + Email-Verified + Group Member + **Strict Active-Round Thread Participant (`thread.drawId === group.activeDrawId && thread.status === "ACTIVE" && (caller.uid === santaUid || caller.uid === gifteeUid)`)**. Every other group member — **including other participants and a non-pair group Admin** — and every prior-round thread request strictly receives **`404 NOT_FOUND`** to prevent thread-ID or prior-round probing.
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Query Params (optional):**
+  - `limit`: integer (`1..MAX_QA_PAGE_SIZE` = `100`, default `DEFAULT_QA_PAGE_SIZE` = `50`).
+  - `cursor`: opaque pagination cursor.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "threadId": "thr_1a2b3c4d5e6f",
+    "viewerRole": "GIFTEE",
+    "status": "ACTIVE",
+    "messages": [
+      {
+        "id": "msg_7e6d5c4b3a21",
+        "senderRole": "SANTA",
+        "isOwnMessage": false,
+        "body": "Do you prefer coffee or tea?",
+        "createdAt": "2026-12-07T20:10:00.000Z"
+      },
+      {
+        "id": "msg_8f7e6d5c4b32",
+        "senderRole": "GIFTEE",
+        "isOwnMessage": true,
+        "body": "Definitely coffee! Dark roast.",
+        "createdAt": "2026-12-07T20:15:00.000Z"
+      }
+    ],
+    "nextCursor": null
+  }
+  ```
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN` *(non-member of group)*, `404 NOT_FOUND` *(unknown thread, prior-round thread, or non-participant including non-pair Admin)*.
+- **Secrecy Notes:** **ZERO** sender UIDs, emails, display names, or avatars in any message DTO. Prior-round threads strictly return `404 NOT_FOUND` (`A-4`).
+
+#### `POST /api/v1/groups/:groupId/qa/threads/:threadId/messages`
+Send an anonymous message or reply within a Q&A thread.
+- **Auth / Role:** Authenticated + Email-Verified + Group Member + **Strict Active-Round Thread Participant (`thread.drawId === group.activeDrawId && thread.status === "ACTIVE" && (caller.uid === santaUid || caller.uid === gifteeUid)`)**.
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Request Body:**
+  ```json
+  {
+    "body": "Do you have any nut allergies?"
+  }
+  ```
+  - `body`: required trimmed non-empty string (`1..MAX_QA_MESSAGE_LENGTH` = `2000` chars).
+  - **NEVER** accepts `santaUid`, `gifteeUid`, `recipientUid`, or `senderRole` from the client.
+- **Behavior:**
+  - Enforces `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, and strict pair participation **first**; any non-participant (including a non-pair group Admin) and any prior-round thread strictly receives **`404 NOT_FOUND`**.
+  - Once active-round participation is verified, allowed strictly when `group.status === "DRAWN"` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `REDRAW_REQUIRED` / wire status `"PAUSED"`).
+  - Enforces per-user Q&A rate limit (`429 RATE_LIMITED`).
+  - Resolves sender role and counterpart strictly server-side, stores message with opaque random `id`, and triggers localized **New Anonymous Q&A Message** email via `NotificationSender` (honoring counterpart's `notificationPrefs.anonymousQa`). When notifying the Giftee, email `From`, `Reply-To`, subject, body, and deep link MUST omit all Santa identity fields (`PR-7`).
+- **Response (`201 Created`):**
+  ```json
+  {
+    "id": "msg_9a8b7c6d5e4f",
+    "senderRole": "SANTA",
+    "isOwnMessage": true,
+    "body": "Do you have any nut allergies?",
+    "createdAt": "2026-12-07T20:20:00.000Z"
+  }
+  ```
+- **Status Codes:** `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN` *(non-member of group)*, `404 NOT_FOUND` *(unknown thread, prior-round thread, or non-participant including non-pair Admin)*, `409 CONFLICT`, `409 GROUP_ARCHIVED`, `429 RATE_LIMITED`.
+- **Secrecy Notes:** Response contains zero UIDs; backend never logs message `body` or `santaUid`.
+
+---
+
+## 4. Mandatory Secrecy & API Contract Test Matrix (M2–M5)
+
+Every endpoint implementation in Milestones `M2`–`M5` **MUST** ship with automated HTTP API contract tests (positive and negative) covering the following non-negotiable invariants before merging:
+
+| ID | Milestone | Scope / Endpoint(s) | Actor & Precondition | Expected Status & Code | Mandatory Security / Contract Assertion |
+| --- | --- | --- | --- | --- | --- |
+| **T-01** | M2 | `GET /api/v1/invites/:token`, `GET /api/v1/groups*` | Unauthenticated caller (missing or invalid token) | `401 UNAUTHENTICATED` | Zero group metadata (name, organizer, budget, dates, rules) in response (`A-17`). |
+| **T-02** | M2 | `POST /groups`, `GET /invites/:token`, `POST /invites/:token/join` vs. `GET/PATCH /me` | Authenticated Email/Password user with `email_verified: false` | `403 EMAIL_NOT_VERIFIED` on group/invite routes; `200` on `/me` | Unverified accounts cannot create/join groups but can read verification state and update locale (`PR-1`, `A-12`). |
+| **T-03** | M2 | `GET /groups/:groupId`, `PATCH /groups/:groupId`, `DELETE /groups/:groupId` | Verified non-member; verified non-Admin `MEMBER` on Admin routes | `403 FORBIDDEN` (or `404 NOT_FOUND` for non-member) | Zero group details leaked to non-members; `MEMBER` cannot edit, archive, delete, rotate/toggle invites, or remove members. |
+| **T-04** | M2 | `GET /groups/:groupId/invite`, `DELETE /groups/:groupId/invite`, `PATCH /groups/:groupId/invite`, `POST /groups/:groupId/invite/rotate`, `POST /invites/:token/join`, `POST /groups/:groupId/invite/emails` | Admin retrieving/revoking/re-enabling/rotating link; existing member re-joining; visitor using rotated/revoked token; Admin exceeding email cap or burst limit | `200` (`Cache-Control: no-store` on `GET /invite` & `GET /invites/:token`); `200` (`alreadyMember: true`); `404 NOT_FOUND`; `409 INVITE_EMAIL_LIMIT_REACHED`; `429 RATE_LIMITED` | Idempotent re-join creates no duplicate membership; rotated/revoked tokens return `404` immediately; rotate preserves `inviteEnabled`; re-enable after revoke generates a fresh token; email cap (`100`) & rate limit enforced (`A-18`) with zero recipient emails in logs. |
+| **T-05** | M3 | `GET/POST/DELETE /groups/:groupId/exclusions` | Verified non-Admin `MEMBER` | `403 FORBIDDEN` | Regular members can never view or mutate exclusion rules (`A-13`). |
+| **T-06** | M3 | `POST /groups/:groupId/draw`, `POST /groups/:groupId/redraw` | Group Admin with `< 3` participating members (e.g., 2 members + 1 non-participating Admin); or over-constrained exclusion graph | `422 MIN_PARTICIPANTS_NOT_MET`; `422 DRAW_INFEASIBLE` | Non-participating Admin excluded from participant count (`A-1`, `A-6`); impossible graphs cleanly blocked without mutating group status. |
+| **T-07** | M3 | `GET /groups`, `GET /groups/:groupId`, `POST /draw`, `POST /redraw` | Group `ADMIN` and `MEMBER` after draw | `200` / `201` | Responses **NEVER** contain `pairs`, `assignments`, `giftee`, `santaUid`, or `exclusions` (non-eager delivery per `PR-3`). |
+| **T-08** | M3 | `POST /groups/:groupId/draw/disclose` | (a) Non-Admin `MEMBER`; (b) Valid `ADMIN` omitting `confirmSpoilSurprise` or passing `false`; (c) Valid `ADMIN` passing `{ confirmSpoilSurprise: true }` | (a) `403 FORBIDDEN`; (b) `400 SPOILER_CONFIRMATION_REQUIRED`; (c) `200 OK` | Confirmed response sets **`Cache-Control: no-store`** and writes privacy-safe `MATCH_GRAPH_DISCLOSED` audit log with zero pair data (`PR-3`, `architecture-guidelines.md` §3.2). |
+| **T-09** | M3 | `GET /groups/:groupId/my-assignment` | (a) Participating member in `DRAWN`; (b) Non-participating Admin; (c) Member in `OPEN` or `REDRAW_REQUIRED` | (a) `200 OK`; (b) `404 NOT_FOUND`; (c) `409 CONFLICT` | `200` response sets **`Cache-Control: no-store`** and contains strictly caller's single giftee (zero Santa identity or other pairs). |
+| **T-10** | M3 | `PATCH /invite` (`inviteEnabled: true`), `DELETE /members/:uid`, `PATCH /admin-participation`, `POST /leave` | (a) Admin mutating `DRAWN` roster without `confirmRedrawRequired: true`; (b) Admin mutating with `true`; (c) Member calling `/leave` in `DRAWN` or Admin calling `/leave` | (a) `409 CONFLICT`; (b) `200` + `status: "REDRAW_REQUIRED"`; (c) `409 CONFLICT` | Post-draw membership edits require confirmation, transition to `REDRAW_REQUIRED`, cancel all `PENDING` `wishlistDigests` for `activeDrawId`, pause Q&A, and atomically clean up orphaned exclusions (`PR-3`, `PR-4`, `A-7`, `A-9`). |
+| **T-11** | M4 | `GET /groups/:groupId/wishlists`, `PUT /groups/:groupId/wishlists/me` | (a) Other member or non-Santa Admin (even post-`disclose`) querying `SANTA_ONLY` wishlist; (b) Non-owner pre-draw or in `REDRAW_REQUIRED`; (c) Assigned Santa in `DRAWN`; (d) Non-participating Admin editing or viewing hidden draft | `SANTA_ONLY` omitted for (a)/(b); returned only for (c); `403 FORBIDDEN` on `PUT` for non-participating Admin | Server strips unauthorized `SANTA_ONLY` wishlists completely; Re-Draw atomically transfers `SANTA_ONLY` access and cancels prior pending debounced digests (`PR-6`, `A-6`, `A-7`). |
+| **T-12** | M4 | `GET /qa/threads`, `GET/POST /qa/threads/:threadId/messages` | (a) Giftee reading `asGiftee` thread & messages; (b) Giftee replying; (c) Third-party member or non-pair group `ADMIN`; (d) `GET` or `POST` on prior-round thread after Re-Draw; (e) `GET /qa/threads` in `REDRAW_REQUIRED` / `POST` in `REDRAW_REQUIRED` or `ARCHIVED` | (a)/(b) `200`/`201`; (c)/(d) strictly `404 NOT_FOUND`; (e) `200` `{ asSanta: null, asGiftee: null }` on `GET /qa/threads`, `409 CONFLICT` / `409 GROUP_ARCHIVED` on `POST` | All Q&A responses set **`Cache-Control: no-store`**; zero `santaUid`/`email`/`displayName`/`avatarUrl` in Giftee DTOs or outbound email payloads; `threadId` & message `id` are opaque (`PR-7`, `A-4`). |
+| **T-13** | M2–M5 | All mutating endpoints when `status === "ARCHIVED"` | Group `ADMIN` and `MEMBER` | `409 GROUP_ARCHIVED` (except `POST /unarchive` & confirmed `DELETE /groups/:groupId`) | Archival enforces strict read-only state reversibly (`A-16`). |
+| **T-14** | M2–M5 | All `4xx` / `5xx` responses & backend logger spy | Invalid payloads, auth failures, simulated internal error | Standardized `{ error: { code, messageKey, details? } }` | Zero stack traces, zero hardcoded user-facing prose, zero PII/emails/tokens/assignments/Q&A bodies in responses or logs (`architecture-guidelines.md` §5.3). |

@@ -18,8 +18,8 @@ docs/features/
 
 ## Feature Index
 
-No numbered features have been created yet — the repository is currently completing **Milestone M0** (foundation documentation). Planned features will follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
+Milestone **M0** (foundation documentation) is complete and **Milestone M1** is underway. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
 
 | ID | Feature | Milestone | Status | Spec | Plan |
 | --- | --- | --- | --- | --- | --- |
-| *(Upcoming)* `001` | Tech Stack Selection, Data Model, API Contract & Monorepo Scaffold | M1 | Planned | — | — |
+| `001` | Monorepo Scaffold, Shared Contracts, Emulator Rules & CI Baseline | M1 | Approved | [spec.md](001-monorepo-scaffold/spec.md) | [plan.md](001-monorepo-scaffold/plan.md) |

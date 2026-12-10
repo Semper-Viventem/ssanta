@@ -6,30 +6,30 @@ This roadmap organizes delivery into incremental, verifiable milestones aligned 
 
 | Milestone | Theme | Primary Goal | Requirements Covered |
 | --- | --- | --- | --- |
-| **M0** | Repository Foundation, Workflow & Product Specs *(Current)* | Establish repository layout, `AGENTS.md`, product vision/requirements/roadmap, architecture guidelines, spec-first workflow, and changelog | Process & Product Foundation |
-| **M1** | Tech Stack Selection, Data Model, API Contract & Monorepo Scaffold | Finalize concrete tech stack, `data-model.md` *(Planned — M1)*, `api-contract.md` *(Planned — M1)*, and compilable monorepo scaffold with Firebase Auth, Firestore Security Rules/Emulator & CI/test harness | Technical Foundation |
-| **M2** | Authentication, Profiles, Groups & Shareable Invite Links | Firebase Auth (Google + Email/Password), user profiles, group creation/editing, Admin participation toggle, shareable invite link flow, and i18n foundation | `PR-1`, `PR-2`, `PR-3` (core), `PR-8` (i18n foundation) |
+| **M0** | Repository Foundation, Workflow & Product Specs *(Complete)* | Establish repository layout, `AGENTS.md`, product vision/requirements/roadmap, architecture guidelines, spec-first workflow, and changelog | Process & Product Foundation |
+| **M1** | Tech Stack Selection, Data Model, API Contract & Monorepo Scaffold *(In Progress)* | Finalize concrete tech stack, [data-model.md](../architecture/data-model.md), [api-contract.md](../architecture/api-contract.md), and compilable monorepo scaffold with `en`/`ru` i18n shell, `/api/v1/health` + `NotificationSender` port, Firebase Emulator Suite (`Auth` + `Firestore`) config & default-deny rules test harness, and CI/test baseline (live Firebase Auth UI & `firebase-admin` token verification wired in M2) | Technical Foundation |
+| **M2** | Authentication, Profiles, Groups & Shareable Invite Links | Firebase Auth (Google + Email/Password), user profiles, group creation/editing, Admin participation toggle, shareable invite link flow, and full localized `en`/`ru` flows | `PR-1`, `PR-2`, `PR-3` (core), `PR-8` (localized flows) |
 | **M3** | Exclusions, Secret Santa Draw, Re-Draw & Spoiler-Safe Admin Graph | Admin exclusion management (bidirectional default + one-way), feasibility validation, atomic randomized draw & re-draw, strict secrecy enforcement, and spoiler-safe graph confirmation | `PR-3`, `PR-4`, `PR-5` |
 | **M4** | Per-Group Wishlists, Privacy Controls & Anonymous Q&A | Per-group wishlists with continuous editability, visibility toggles (Secret Santa only vs. Everyone), and dual-thread anonymous Q&A messaging with zero identity leakage | `PR-6`, `PR-7` |
 | **M5** | Email Notifications, Multi-Language Polish & Production Launch | Transactional email notifications (including debounced wishlist digests), full multi-language UI & email verification, security hardening, and production deployment on custom GoDaddy domain | `PR-8`, Hardening & Launch |
 
 ## Milestone Exit Criteria
 
-### M0 — Repository Foundation, Workflow & Product Specs
+### M0 — Repository Foundation, Workflow & Product Specs *(Complete)*
 - Root documentation (`AGENTS.md`, `README.md`), `.gitignore`, and [docs/changelog/](../changelog/README.md) are in place.
 - Product [vision.md](vision.md), [requirements.md](requirements.md) (including documented product assumptions and v1 out-of-scope boundaries), and [roadmap.md](roadmap.md) are authored and aligned.
 - High-level [architecture overview](../architecture/overview.md), [tech stack](../architecture/tech-stack.md), [architecture guidelines](../architecture/architecture-guidelines.md), [engineering principles](../architecture/engineering-principles.md), and [development workflow](../workflow/development-workflow.md) are established.
 
-### M1 — Tech Stack Selection, Data Model, API Contract & Monorepo Scaffold
+### M1 — Tech Stack Selection, Data Model, API Contract & Monorepo Scaffold *(In Progress)*
 - Concrete shared monorepo language/workspace tooling, frontend, backend, hosting, and transactional email provider choices are finalized in [docs/architecture/tech-stack.md](../architecture/tech-stack.md) (building on the fixed Firebase Auth & Cloud Firestore pillars).
-- Detailed Cloud Firestore document schema, security-rule ownership, and composite indexes (`data-model.md` *(Planned — M1)*) and REST/RPC endpoint & authorization specifications (`api-contract.md` *(Planned — M1)*) are finalized and reviewed.
-- Compilable project scaffold is in place with Firebase Auth integration wiring, Firestore Security Rules & Firebase Emulator Suite test harness, linting/formatting, and passing smoke tests runnable via a single documented command.
+- Detailed Cloud Firestore document schema, security-rule ownership, and composite indexes ([data-model.md](../architecture/data-model.md)) and REST/RPC endpoint & authorization specifications ([api-contract.md](../architecture/api-contract.md)) are finalized and reviewed.
+- Compilable project scaffold is in place with the `en`/`ru` i18n shell, `/api/v1/health` endpoint and `NotificationSender` port, Firebase Emulator Suite (`Auth` + `Firestore`) config and default-deny Firestore Security Rules test harness (with live Firebase Auth UI, React Router v7 multi-screen routing, and `firebase-admin` token verification wired in M2, and Resend email delivery in M5), linting/formatting, and passing smoke tests runnable via a single documented command.
 
 ### M2 — Authentication, Profiles, Groups & Shareable Invite Links
 - Users sign in with Google or Email/Password via Firebase Auth (with email verification for Email/Password accounts and password reset), manage their profile (display name, avatar/initials, preferred language, notification settings), and sign out cleanly (`PR-1`).
 - Users create groups with name, budget/currency, exchange date, and rules; members can freely self-leave before the draw; Admins toggle whether they participate in the draw, edit group settings, remove pre-draw members, manage/revoke shareable invite links, and archive (reversible read-only) or permanently delete groups (`PR-2`, `PR-3`).
 - Shareable invite links show only a generic localized sign-in prompt to unauthenticated visitors (zero private group metadata leaked prior to auth), then display the full group preview and one-click join flow immediately after Firebase Auth sign-in (`PR-2`).
-- Core i18n framework, locale detection, language switcher, and base English (`en`) resource bundle are wired across all `M2` screens (`PR-8`), with target launch locales confirmed.
+- Building on the English (`en`) and Russian (`ru`) launch locales locked in `PR-8`/`A-5` and bootstrapped in M1, full localized Auth, Profile, and Group flows — along with locale detection, language switcher, and persisted preferred language — are wired across all `M2` screens in both `en` and `ru` (`PR-8`).
 
 ### M3 — Exclusions, Secret Santa Draw, Re-Draw & Spoiler-Safe Admin Graph
 - Admins manage bidirectional (default) and optional one-way gift exclusions with atomic cleanup on roster changes and live plus server-side feasibility validation with actionable error explanations (`PR-4`).
