@@ -1,0 +1,77 @@
+# Starter .gitignore for ssanta monorepo.
+# Note: Refine language/framework-specific patterns once the Milestone M1 tech stack is finalized
+# in docs/architecture/tech-stack.md.
+
+# Environment variables & local secrets (NEVER commit secrets or service account keys)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+
+# Firebase Emulators, CLI & Local Cache
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+pubsub-debug.log
+database-debug.log
+auth-debug.log
+emulator-data/
+
+# Node.js / JavaScript / TypeScript / Web Build Artifacts
+node_modules/
+dist/
+build/
+out/
+.next/
+.nuxt/
+.svelte-kit/
+.astro/
+.vite/
+.turbo/
+.cache/
+.parcel-cache/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Python (if selected for backend/tooling in M1)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Go / Rust / JVM (if selected for backend in M1)
+bin/
+target/
+.gradle/
+*.jar
+
+# Docker & Local Data Volumes
+docker-data/
+
+# IDEs & Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.iml
+*.swp
+*.swo
+*~
+
+# OS Artifacts
+.DS_Store
+Thumbs.db
+Desktop.ini

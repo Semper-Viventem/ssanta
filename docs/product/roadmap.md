@@ -1,0 +1,58 @@
+# Product & Engineering Roadmap
+
+This roadmap organizes delivery into incremental, verifiable milestones aligned with our architecture ([docs/architecture/overview.md](../architecture/overview.md)) and engineering principles ([docs/architecture/engineering-principles.md](../architecture/engineering-principles.md)). Each milestone is broken down into feature specifications (`docs/features/<NNN>-<slug>/spec.md`) and technical plans (`docs/features/<NNN>-<slug>/plan.md`) following [docs/workflow/development-workflow.md](../workflow/development-workflow.md).
+
+## Milestone Overview
+
+| Milestone | Theme | Primary Goal | Requirements Covered |
+| --- | --- | --- | --- |
+| **M0** | Repository Foundation, Workflow & Product Specs *(Current)* | Establish repository layout, `AGENTS.md`, product vision/requirements/roadmap, architecture guidelines, spec-first workflow, and changelog | Process & Product Foundation |
+| **M1** | Tech Stack Selection, Data Model, API Contract & Monorepo Scaffold | Finalize concrete tech stack, `data-model.md` *(Planned — M1)*, `api-contract.md` *(Planned — M1)*, and compilable monorepo scaffold with Firebase Auth, Firestore Security Rules/Emulator & CI/test harness | Technical Foundation |
+| **M2** | Authentication, Profiles, Groups & Shareable Invite Links | Firebase Auth (Google + Email/Password), user profiles, group creation/editing, Admin participation toggle, shareable invite link flow, and i18n foundation | `PR-1`, `PR-2`, `PR-3` (core), `PR-8` (i18n foundation) |
+| **M3** | Exclusions, Secret Santa Draw, Re-Draw & Spoiler-Safe Admin Graph | Admin exclusion management (bidirectional default + one-way), feasibility validation, atomic randomized draw & re-draw, strict secrecy enforcement, and spoiler-safe graph confirmation | `PR-3`, `PR-4`, `PR-5` |
+| **M4** | Per-Group Wishlists, Privacy Controls & Anonymous Q&A | Per-group wishlists with continuous editability, visibility toggles (Secret Santa only vs. Everyone), and dual-thread anonymous Q&A messaging with zero identity leakage | `PR-6`, `PR-7` |
+| **M5** | Email Notifications, Multi-Language Polish & Production Launch | Transactional email notifications (including debounced wishlist digests), full multi-language UI & email verification, security hardening, and production deployment on custom GoDaddy domain | `PR-8`, Hardening & Launch |
+
+## Milestone Exit Criteria
+
+### M0 — Repository Foundation, Workflow & Product Specs
+- Root documentation (`AGENTS.md`, `README.md`), `.gitignore`, and [docs/changelog/](../changelog/README.md) are in place.
+- Product [vision.md](vision.md), [requirements.md](requirements.md) (including documented product assumptions and v1 out-of-scope boundaries), and [roadmap.md](roadmap.md) are authored and aligned.
+- High-level [architecture overview](../architecture/overview.md), [tech stack](../architecture/tech-stack.md), [architecture guidelines](../architecture/architecture-guidelines.md), [engineering principles](../architecture/engineering-principles.md), and [development workflow](../workflow/development-workflow.md) are established.
+
+### M1 — Tech Stack Selection, Data Model, API Contract & Monorepo Scaffold
+- Concrete shared monorepo language/workspace tooling, frontend, backend, hosting, and transactional email provider choices are finalized in [docs/architecture/tech-stack.md](../architecture/tech-stack.md) (building on the fixed Firebase Auth & Cloud Firestore pillars).
+- Detailed Cloud Firestore document schema, security-rule ownership, and composite indexes (`data-model.md` *(Planned — M1)*) and REST/RPC endpoint & authorization specifications (`api-contract.md` *(Planned — M1)*) are finalized and reviewed.
+- Compilable project scaffold is in place with Firebase Auth integration wiring, Firestore Security Rules & Firebase Emulator Suite test harness, linting/formatting, and passing smoke tests runnable via a single documented command.
+
+### M2 — Authentication, Profiles, Groups & Shareable Invite Links
+- Users sign in with Google or Email/Password via Firebase Auth (with email verification for Email/Password accounts and password reset), manage their profile (display name, avatar/initials, preferred language, notification settings), and sign out cleanly (`PR-1`).
+- Users create groups with name, budget/currency, exchange date, and rules; members can freely self-leave before the draw; Admins toggle whether they participate in the draw, edit group settings, remove pre-draw members, manage/revoke shareable invite links, and archive (reversible read-only) or permanently delete groups (`PR-2`, `PR-3`).
+- Shareable invite links show only a generic localized sign-in prompt to unauthenticated visitors (zero private group metadata leaked prior to auth), then display the full group preview and one-click join flow immediately after Firebase Auth sign-in (`PR-2`).
+- Core i18n framework, locale detection, language switcher, and base English (`en`) resource bundle are wired across all `M2` screens (`PR-8`), with target launch locales confirmed.
+
+### M3 — Exclusions, Secret Santa Draw, Re-Draw & Spoiler-Safe Admin Graph
+- Admins manage bidirectional (default) and optional one-way gift exclusions with atomic cleanup on roster changes and live plus server-side feasibility validation with actionable error explanations (`PR-4`).
+- Atomic server-side Secret Santa draw assigns a valid, uniformly random no-self-gift permutation respecting all exclusions and excluding non-participating Admins (requiring `>= 3` participating members) (`PR-5`).
+- Backend authorization tests prove regular participants can never retrieve who is buying for them or other group pairs (`PR-5`).
+- Post-draw Admin membership adjustments (re-opening joining, removing a member, or toggling Admin participation) require explicit confirmation and transition a **Drawn** group into **`Re-Draw Required`** (pausing active Q&A and showing pending-re-draw notices until a valid Re-Draw with `>= 3` participating members is executed); Admin Re-Draw executes atomically behind a clear confirmation warning, replacing assignments and scoping a new draw round (`PR-3`, `PR-5`).
+- Admin full match graph is hidden by default (never returned in default group payloads), gated every single time by an explicit **"Spoiling the Surprise"** confirmation dialog via a dedicated admin-only request, and resets automatically upon leaving or reloading the view (`PR-3`).
+
+### M4 — Per-Group Wishlists, Privacy Controls & Anonymous Q&A
+- Participating members create, edit, and delete per-group wishlist items (title, optional URL, notes, approximate price) both before and after the draw (`PR-6`).
+- Per-group wishlist visibility (`Secret Santa only` default — never visible to other members or non-Santa Admins — vs. `Everyone in the group`) is enforced strictly on the backend and reflected clearly in the UI, with wishlists preserved and access atomically transferred on Re-Draw (`PR-6`).
+- Post-draw anonymous Q&A presents two unmistakably separate threads (**Your Giftee** vs. **Your Secret Santa**), with backend tests verifying strict `(Santa, Giftee)` pair isolation (never readable by other members or the group Admin), zero Santa identity leakage in API payloads, and clean archiving across re-draws (`PR-7`).
+
+### M5 — Email Notifications, Multi-Language Polish & Production Launch
+- Localized transactional emails fire reliably across all 4 v1 categories: optional Admin-triggered group invite emails (rate-limited/capped per group), mandatory draw ready and admin re-draw notifications, debounced/batched wishlist updates (cancelling stale pending digests on Re-Draw), and anonymous Q&A messages (preserving anonymity and honoring user notification preferences) (`PR-2`, `PR-8`).
+- All confirmed launch locales are complete across UI strings, date/currency formatting, and email templates, verified on both desktop and mobile browsers (`PR-8`).
+- End-to-end security/secrecy audit, responsive UI QA, monitoring/logging, and production deployment are live on the custom GoDaddy domain with HTTPS and verified email sender records (SPF/DKIM/DMARC).
+
+---
+
+**Related Documentation:**
+- [Product Vision](vision.md)
+- [Core Product Requirements](requirements.md)
+- [Feature Specifications Index](../features/README.md)
+- [Development Workflow](../workflow/development-workflow.md)
+- [Changelog](../changelog/README.md)

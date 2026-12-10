@@ -1,0 +1,17 @@
+# Bootstrap Project Documentation, Workflow, and Product Specifications (M0)
+
+- **Date (UTC):** 2026-12-10 20:39 UTC
+- **Scope:** `product`, `arch`, `workflow`, `changelog`
+- **Related Docs:** [AGENTS.md](../../AGENTS.md) · [docs/README.md](../README.md) · [docs/product/requirements.md](../product/requirements.md) · [docs/product/roadmap.md](../product/roadmap.md) · [docs/architecture/architecture-guidelines.md](../architecture/architecture-guidelines.md)
+
+## What Changed
+- Created repository operating rules and contributor/AI agent guide ([AGENTS.md](../../AGENTS.md)), root overview ([README.md](../../README.md)), starter [.gitignore](../../.gitignore), and root documentation index ([docs/README.md](../README.md)).
+- Established the spec-first development workflow ([docs/workflow/development-workflow.md](../workflow/development-workflow.md)), per-feature specification and technical plan templates ([product-spec.md](../workflow/templates/product-spec.md), [technical-plan.md](../workflow/templates/technical-plan.md)), feature index ([docs/features/README.md](../features/README.md)), and UTC-dated changelog guide ([docs/changelog/README.md](../changelog/README.md)).
+- Authored product specifications covering vision ([docs/product/vision.md](../product/vision.md)), core requirements `PR-1`–`PR-8` with 18 explicitly documented assumptions `A-1`–`A-18` and v1 non-goals ([docs/product/requirements.md](../product/requirements.md)), and phased milestones `M0`–`M5` ([docs/product/roadmap.md](../product/roadmap.md)).
+- Authored stack-agnostic architecture and code-craft guidelines ([docs/architecture/architecture-guidelines.md](../architecture/architecture-guidelines.md), [docs/architecture/engineering-principles.md](../architecture/engineering-principles.md)), conceptual system overview ([docs/architecture/overview.md](../architecture/overview.md)), and the Milestone M1 tech-stack decision framework ([docs/architecture/tech-stack.md](../architecture/tech-stack.md)).
+
+## Why
+- **Spec-First Foundation:** Mirrors proven spec-driven engineering, team-lead `inherit` subagent orchestration, iterative High/Medium review-fix loops, Clean Architecture, code craft, and UTC decision-history conventions while keeping `ssanta` right-sized for a Web + Backend + Firebase monorepo.
+- **Confirmed v1 Product Scope:** Incorporates product decisions confirmed before authoring — Firebase Auth (Google / Email) + shareable invite links (with optional Admin-triggered invite emails), Admin-managed exclusions (bidirectional default + optional one-way), per-group wishlists editable pre/post-draw with `Everyone` vs. `Secret Santa only` visibility (explicitly excluding item claiming from v1), Admin participation toggle + ephemeral "Spoiling the Surprise" match-graph disclosure dialog every time, Re-Draw support, anonymous Q&A between Santa and giftee, email notifications, and multi-language UI (i18n) from v1.
+- **Deferred Tech Stack Decision:** Keeps exact web/backend languages, frameworks, hosting choice (VPS vs. Google Cloud / Firebase), and email provider explicitly `TBD` for Milestone M1 while locking fixed platform pillars (monorepo with shared logic, Firebase Auth + Cloud Firestore + Emulator Suite, and GoDaddy custom domain).
+- **Independent Review Verification:** Passed an independent fresh-context review-and-fix cycle resolving all 2 High and 11 unique Medium findings (plus Low polish items) down to `0 High, 0 Medium` before landing.
