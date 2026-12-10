@@ -1,6 +1,6 @@
 # Technical Plan: 001 — Monorepo Scaffold, Shared Contracts, Emulator Rules & CI Baseline
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web`, `firebase`, `infra`
 
@@ -21,7 +21,7 @@ flowchart TB
         SharedI18n["Typed i18n Keys + en.json / ru.json"]
     end
 
-    subgraph Web["web/ (@ssanta/web — React 19 + Vite 6 + Tailwind v4)"]
+    subgraph Web["web/ (@ssanta/web — React 19 + Vite 7 + Tailwind v4)"]
         WebApp["src/App.tsx (Container Wiring)"]
         WebUI["src/ui/ (BootstrapShellPage, LanguageSwitcher, HealthStatusBadge)"]
         WebState["src/state/ (useHealthCheck)"]
@@ -71,11 +71,11 @@ flowchart TB
 
 Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.md), the following source-of-truth documents must be finalized and pass independent spec/plan review **prior to** writing production code, and each scaffolded package ships with its own package docs in its introducing PR:
 
-- [ ] [docs/architecture/tech-stack.md](../../architecture/tech-stack.md) — Locked M1 full-stack TypeScript monorepo, Firebase Hosting + Cloud Run (VPS-portable), Resend, and testing/linting toolchain decisions.
-- [ ] [docs/architecture/data-model.md](../../architecture/data-model.md) — Authoritative Firestore collections, security-rule default-deny posture, and baseline composite indexes.
-- [ ] [docs/architecture/api-contract.md](../../architecture/api-contract.md) — Versioned `/api/v1/*` HTTP contract including `GET /api/v1/health` and standard `ApiErrorEnvelope`.
-- [ ] [docs/features/001-monorepo-scaffold/spec.md](spec.md) & [plan.md](plan.md) — Reviewed with zero open `High` or `Medium` findings.
-- [ ] Package-level docs created alongside each scaffolded package (per [AGENTS.md](../../../AGENTS.md) §3):
+- [x] [docs/architecture/tech-stack.md](../../architecture/tech-stack.md) — Locked M1 full-stack TypeScript monorepo, Firebase Hosting + Cloud Run (VPS-portable), Resend, and testing/linting toolchain decisions.
+- [x] [docs/architecture/data-model.md](../../architecture/data-model.md) — Authoritative Firestore collections, security-rule default-deny posture, and baseline composite indexes.
+- [x] [docs/architecture/api-contract.md](../../architecture/api-contract.md) — Versioned `/api/v1/*` HTTP contract including `GET /api/v1/health` and standard `ApiErrorEnvelope`.
+- [x] [docs/features/001-monorepo-scaffold/spec.md](spec.md) & [plan.md](plan.md) — Reviewed with zero open `High` or `Medium` findings.
+- [x] Package-level docs created alongside each scaffolded package (per [AGENTS.md](../../../AGENTS.md) §3):
   - `shared/README.md` & `shared/docs/architecture.md`
   - `backend/README.md` & `backend/docs/architecture.md`
   - `web/README.md` & `web/docs/architecture.md`
@@ -96,14 +96,14 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
     - PR 4 & PR 5 (final state): `["shared", "backend", "firebase", "web"]`
   - Unified scripts (final state after PR 4):
     - `build`: builds `@ssanta/shared` first, then `@ssanta/backend` and `@ssanta/web` (explicit topological order so `@ssanta/shared` declarations and ESM output are always up to date).
-    - `typecheck`: runs `npm run build --workspace=@ssanta/shared` followed by `tsc --noEmit` across `shared`, `backend`, `firebase`, and `web`.
-    - `lint`: runs `eslint .` across all workspace source and test files.
+    - `typecheck`: pre-builds `@ssanta/shared` (`npm run build --workspace=@ssanta/shared`) for clean-checkout safety, followed by `tsc --noEmit` across `shared`, `backend`, `firebase`, and `web`.
+    - `lint`: pre-builds `@ssanta/shared` (`npm run build --workspace=@ssanta/shared`) for clean-checkout safety, followed by `eslint .` across all workspace source and test files.
     - `format:check` / `format`: runs `prettier --check .` / `prettier --write .`.
     - `test`: runs Vitest suites in `shared`, `backend`, and `web` (runs fast with zero Java/emulator dependency).
     - `test:rules`: runs `npm run test:rules --workspace=@ssanta/firebase-rules` (executes `firebase emulators:exec --project ssanta-local-dev --only firestore` against `firebase/firestore.rules`).
-- **`tsconfig.base.json`:** TypeScript 5.x strict baseline (`strict: true`, `noUncheckedIndexedAccess: true`, `exactOptionalPropertyTypes: true`, `noImplicitOverride: true`, `noUnusedLocals: true`, `noUnusedParameters: true`, `target: "ES2022"`, `skipLibCheck: true`). Node packages (`shared`, `backend`, `firebase`) use `"module": "NodeNext"` / `"moduleResolution": "NodeNext"`; `web` overrides to `"module": "ESNext"` / `"moduleResolution": "Bundler"` for Vite 6.
+- **`tsconfig.base.json`:** TypeScript 5.x strict baseline (`strict: true`, `noUncheckedIndexedAccess: true`, `exactOptionalPropertyTypes: true`, `noImplicitOverride: true`, `noUnusedLocals: true`, `noUnusedParameters: true`, `target: "ES2023"`, `skipLibCheck: true`). Node packages (`shared`, `backend`, `firebase`) use `"module": "NodeNext"` / `"moduleResolution": "NodeNext"`; `web` overrides to `"module": "ESNext"` / `"moduleResolution": "Bundler"` for Vite 7.
 - **`eslint.config.mjs`:** ESLint v9 flat config with type-checked `typescript-eslint` strict rules explicitly scoped to `files: ['**/*.{ts,tsx}']` (so root JS/MJS config files such as `eslint.config.mjs` lint cleanly), Prettier compatibility (`eslint-config-prettier`), strict physical-line `max-lines-per-function` enforcement (`['error', { max: 100, skipBlankLines: false, skipComments: false }]`), and scoped `no-restricted-imports` blocks enforcing every package and internal layer boundary in §1 (including banning `firebase/firestore` and `firebase/firestore/*` in `web/`, and banning `fastify`, `firebase-admin`, and `resend` in `backend/src/application/**` and `backend/src/ports/**`).
-- **`.prettierrc.json` & `.prettierignore`:** Consistent formatting across `.ts`, `.tsx`, `.json`, `.mjs`, `.md`, and `.yml` (ignoring `dist/`, `node_modules/`, `package-lock.json`, `.firebase/`).
+- **`.prettierrc.json` & `.prettierignore`:** Consistent formatting across `.ts`, `.tsx`, `.json`, `.mjs`, `.css`, and `.yml` (ignoring `dist/`, `node_modules/`, `package-lock.json`, `coverage/`, `.firebase/`, and intentionally excluding `*.md` via `.prettierignore` so documentation prose keeps manual markdown table formatting).
 
 #### Shared Package (`shared/` — `@ssanta/shared`)
 Pure runtime-neutral TypeScript package (only runtime dependency: `zod`):
@@ -136,7 +136,7 @@ Pure runtime-neutral TypeScript package (only runtime dependency: `zod`):
 - **Typed i18n Key Definitions & Bundles:**
   - `src/i18n/locales/en.json` & `src/i18n/locales/ru.json`: Structured nested JSON covering `app.*`, `language.*`, `health.*`, `errors.*` (`errors.validationFailed`, `errors.notFound`, `errors.internalError`), and `common.*` copy for the M1 shell and backend error envelopes.
   - `src/i18n/keys.ts`: Recursive TypeScript dot-key type (`I18nMessageKey`) derived directly from `en.json` plus `I18N_RESOURCES` map and pure `resolveSupportedLocale(input?: string | null): Locale` function.
-- **Package Entrypoint (`package.json`):** Explicit ESM `"exports"` pointing to compiled `./dist/index.js` and `./dist/index.d.ts` so both Node.js 22 (`backend`) and Vite 6 (`web`) resolve `@ssanta/shared` cleanly.
+- **Package Entrypoint (`package.json`):** Explicit ESM `"exports"` pointing to compiled `./dist/index.js` and `./dist/index.d.ts` so both Node.js 22 (`backend`) and Vite 7 (`web`) resolve `@ssanta/shared` cleanly.
 
 ### 3.2 Backend API & Trusted Server Logic (`backend/` — `@ssanta/backend`)
 
@@ -149,9 +149,9 @@ Fastify 5 + TypeScript + Zod + Pino organized into strict inward layers:
     - Configured with `censor: '[REDACTED]'`.
 - **`src/ports/`:**
   - `clock.ts`: `Clock` interface (`now(): Date`) + `SystemClock` implementation.
-  - `notification-sender.ts`: `NotificationSender` interface (`send(payload: NotificationDispatchRequest): Promise<void>`) defining template key, locale, recipient count/target abstraction, and context metadata (keeping concrete Resend SDK decoupled until M5).
+  - `notification-sender.ts`: `NotificationSender` interface (`send(message: NotificationMessage): Promise<void>`) defining `kind`, `recipientEmail`, `locale`, `subjectKey`, and `templateParams` (keeping concrete Resend SDK decoupled until M5).
 - **`src/adapters/`:**
-  - `console-notification-sender.ts`: `ConsoleNotificationSender` implementing `NotificationSender`. Logs strictly privacy-safe operational metadata (`templateKey`, `locale`, `recipientCount`, `transport: 'console-stub'`) via the structured logger — never recipient email addresses or message content.
+  - `console-notification-sender.ts`: `ConsoleNotificationSender` implementing `NotificationSender`. Logs strictly privacy-safe operational metadata (`{ transport: 'console-stub', kind, locale, subjectKey }`) via the structured logger — never recipient email addresses or message content.
 - **`src/application/`:**
   - `get-health-status.ts`: Pure single-purpose use case `buildHealthStatus({ clock }): HealthResponse` returning `{ status: 'ok', service: 'ssanta-backend', timestamp: clock.now().toISOString() }`.
 - **`src/http/`:**
@@ -162,19 +162,19 @@ Fastify 5 + TypeScript + Zod + Pino organized into strict inward layers:
 
 ### 3.3 Web Frontend (`web/` — `@ssanta/web`)
 
-React 19 + Vite 6 + TypeScript + Tailwind CSS v4 + `i18next`/`react-i18next` organized into strict inward layers:
+React 19 + Vite 7 + TypeScript + Tailwind CSS v4 + `i18next`/`react-i18next` organized into strict inward layers:
 - **`src/styles/theme.css`:** Imported in `src/main.tsx`; loads `@import "tailwindcss";` and defines Tailwind CSS v4 `@theme` custom breakpoints and layout tokens matching [architecture-guidelines.md](../../architecture/architecture-guidelines.md) §4:
   - `--breakpoint-medium: 37.5rem;` (`600px`)
   - `--breakpoint-expanded: 52.5rem;` (`840px`)
   - `--container-shell: 40rem;` (named shell max-width token)
 - **`src/adapters/`:**
-  - `i18n.ts`: `initializeWebI18n()` configuring `i18next` + `react-i18next` with `I18N_RESOURCES` from `@ssanta/shared`, initial locale resolved via `resolveSupportedLocale(navigator.language)`, `fallbackLng: DEFAULT_LOCALE`, and listener syncing `document.documentElement.lang` on every locale change.
-  - `health-client.ts`: `fetchBackendHealth(signal?: AbortSignal)` calling `HEALTH_ENDPOINT_PATH` (`/api/v1/health`) with named timeout constant (`HEALTH_REQUEST_TIMEOUT_MS = 5000`), parsing the response through `HealthResponseSchema.safeParse(...)`, and returning a typed discriminated union (`{ ok: true, data }` | `{ ok: false, reason }`).
+  - `i18n.ts`: `createWebI18n()` (and singleton `webI18n`) configuring `i18next` + `react-i18next` with `I18N_RESOURCES` from `@ssanta/shared`, initial locale resolved via `resolveSupportedLocale(navigator.language)`, `fallbackLng: DEFAULT_LOCALE`, and listener syncing `document.documentElement.lang` and `document.title` on every locale change.
+  - `health-client.ts`: `fetchHealthStatus(signal?: AbortSignal, fetcher?: typeof fetch)` calling `HEALTH_ENDPOINT_PATH` (`/api/v1/health`) with named timeout constant (`HEALTH_REQUEST_TIMEOUT_MS = 5000`), parsing the response through `HealthResponseSchema.parse(...)`, and returning `Promise<HealthResponse>` (rejecting on non-2xx status, timeout, abort, or schema failure).
 - **`src/state/`:**
-  - `use-health-check.ts`: Unidirectional state hook managing `{ status: 'loading' | 'healthy' | 'error', data: HealthResponse | null }` and exposing a `refreshHealth()` action. Uses `AbortController` to cancel superseded or unmounted requests cleanly.
+  - `use-health-check.ts`: Unidirectional state hook managing `HealthCheckState` (`loading` | `healthy` | `error`) and exposing `{ state, retry }` (re-exporting `type { HealthFetcher }` so `App.tsx` never imports `src/adapters/` directly). Uses `AbortController` to cancel superseded or unmounted requests cleanly.
 - **`src/ui/`:**
-  - `components/LanguageSwitcher.tsx`: Stateless presentational component (`currentLocale`, `onSelectLocale`) rendering `EN` / `RU` buttons with `min-h-12 min-w-12` (`>= 48px` mobile touch targets), `aria-pressed`, and localized labels.
-  - `components/HealthStatusBadge.tsx`: Stateless presentational component (`status`, `onRefresh`) rendering localized loading / healthy / unreachable badge states inside an `aria-live="polite"` region, with an accessible localized Refresh/Retry button (`min-h-12`).
+  - `LanguageSwitcher.tsx`: Stateless presentational component (`currentLocale`, `onSelectLocale`, `translate`) rendering `EN` / `RU` buttons with `min-h-12 min-w-12` (`>= 48px` mobile touch targets), `aria-pressed`, and localized labels.
+  - `HealthStatusBadge.tsx`: Stateless presentational component (`state`, `locale`, `onRetry`, `translate`) rendering localized loading / healthy / unreachable badge states inside an `aria-live="polite"` region, with an accessible localized Refresh/Retry button (`min-h-12`).
   - `BootstrapShellPage.tsx`: Responsive single-page shell using Tailwind v4 `@theme` utilities (`medium:`, `expanded:`, and `max-w-shell` aligned with Compact `< 600px`, Medium `600px–839px`, Expanded `>= 840px`) displaying localized title, subtitle, `LanguageSwitcher`, `HealthStatusBadge`, and M1 milestone note. Zero hardcoded user-facing prose.
 - **`src/App.tsx` & `src/main.tsx`:** Thin stateful container wiring `useHealthCheck()` + `useTranslation()` into `BootstrapShellPage`, importing `src/styles/theme.css`, initializing i18n, and mounting into `#root`.
 - **`vite.config.ts`:** Configures `@vitejs/plugin-react`, `@tailwindcss/vite`, and local dev proxy forwarding `/api` → `process.env.VITE_API_PROXY_TARGET ?? 'http://127.0.0.1:3001'`.
@@ -205,13 +205,13 @@ React 19 + Vite 6 + TypeScript + Tailwind CSS v4 + `i18next`/`react-i18next` org
 
 ### 3.5 Infrastructure & Deployment (`infra/` + `.github/`)
 
-- **`infra/Dockerfile`:** Multi-stage Node.js 22 (`node:22-slim`) production container for `@ssanta/backend`:
+- **`infra/Dockerfile`:** Multi-stage Node.js 22 (`node:22-alpine`) production container for `@ssanta/backend`:
   - **Builder stage:** Copies root `package.json`, `package-lock.json`, `tsconfig.base.json`, and all four workspace `package.json` manifests (`shared/package.json`, `backend/package.json`, `web/package.json`, `firebase/package.json`); runs `npm ci --workspace=@ssanta/shared --workspace=@ssanta/backend --include-workspace-root`; copies `shared/` and `backend/` sources; builds `@ssanta/shared` then `@ssanta/backend`.
-  - **Production runner stage:** Clean `node:22-slim` image, non-root `node` user; copies root `package.json`, `package-lock.json`, and all four workspace `package.json` manifests (`shared/package.json`, `backend/package.json`, `web/package.json`, `firebase/package.json`); installs production-only workspace dependencies via `npm ci --omit=dev --workspace=@ssanta/shared --workspace=@ssanta/backend`; copies compiled `shared/dist` and `backend/dist` (so Node 22 ESM `"exports"` resolution for `@ssanta/shared` resolves cleanly via the workspace symlink); sets `NODE_ENV=production` and `PORT=8080`, exposes `8080`, and runs `node backend/dist/index.js`. Runs identically on Google Cloud Run and a personal VPS (behind Caddy/Nginx).
+  - **Production runner stage:** Clean `node:22-alpine` image, non-root `node` user; copies root `package.json`, `package-lock.json`, and all four workspace `package.json` manifests (`shared/package.json`, `backend/package.json`, `web/package.json`, `firebase/package.json`); installs production-only workspace dependencies via `npm ci --omit=dev --workspace=@ssanta/shared --workspace=@ssanta/backend`; copies compiled `shared/dist` and `backend/dist` (so Node 22 ESM `"exports"` resolution for `@ssanta/shared` resolves cleanly via the workspace symlink); sets `NODE_ENV=production` and `PORT=8080`, exposes `8080`, and runs `node backend/dist/index.js`. Runs identically on Google Cloud Run and a personal VPS (behind Caddy/Nginx).
 - **`.dockerignore`:** Excludes `.git`, `node_modules`, `dist`, `docs`, `.env*`, and test coverage files, plus excludes `web/*` with `!web/package.json` and `firebase/*` with `!firebase/package.json` so npm workspace manifests remain present for `npm ci` while unrelated source and test trees stay out of the Docker build context.
-- **`.github/workflows/ci.yml`:** Triggered on `pull_request` and `push` to `master`:
+- **`.github/workflows/ci.yml`:** Triggered on `pull_request` (all target branches, including stacked PRs) and `push` to `master`:
   - Checks out repo, sets up Node.js 22 LTS (with `npm` cache) and Java 21 Temurin (required for Firestore Emulator).
-  - Runs in sequence: `npm ci` → `npm run format:check` → `npm run lint` → `npm run typecheck` → `npm run build` → `npm test` → `npm run test:rules` → `docker build -f infra/Dockerfile .` (validating container buildability on every PR).
+  - Runs in sequence: `npm ci` → `npm run format:check` → `npm run build` → `npm run lint` → `npm run typecheck` → `npm test` → `npm run test:rules` → `docker build -f infra/Dockerfile -t ssanta-backend:ci .` (validating container buildability on every PR; root `lint` and `typecheck` also pre-build `@ssanta/shared` for clean-checkout safety).
 - **`infra/README.md` & `infra/docs/architecture.md`:** Documents:
   - Primary deployment architecture (**Firebase Hosting + Cloud Run**) and portable **Personal VPS + Docker + Caddy/Nginx** alternative using `infra/Dockerfile`.
   - GoDaddy custom domain DNS & TLS configuration (`A`/`TXT` verification records for Firebase Hosting; `A`/`AAAA` + automatic Let's Encrypt for VPS).
@@ -302,7 +302,7 @@ To strictly honor the **< 750 hand-written changed lines per PR** limit in [docs
   - *Mitigation:* Pin Temurin Java 21 via `actions/setup-java@v4` in `.github/workflows/ci.yml`, document the local JDK prerequisite in `firebase/README.md`, and keep `npm test` (unit/contract/component tests) separate from `npm run test:rules` so fast unit loops work even on machines without Java installed.
 - **Local Port Coordination (Fastify vs. Firestore Emulator vs. Vite):** By default, both Cloud Run containers and Firebase's Firestore Emulator prefer port `8080`, which causes local conflicts if both run simultaneously.
   - *Mitigation:* Set `@ssanta/backend`'s default local development `PORT` to `3001` (with Vite proxying `/api` → `http://127.0.0.1:3001`), keep Firestore Emulator on its standard `8080` (Auth `9099`, Emulator UI `4000`), and set `ENV PORT=8080` in `infra/Dockerfile` for Cloud Run / VPS production parity.
-- **ESM Module Interop Between `@ssanta/shared`, Node.js 22 (`backend/`), and Vite 6 (`web/`):** Mixing `NodeNext` and Vite `Bundler` TypeScript settings can cause resolution errors if package exports or file extensions are misconfigured.
+- **ESM Module Interop Between `@ssanta/shared`, Node.js 22 (`backend/`), and Vite 7 (`web/`):** Mixing `NodeNext` and Vite `Bundler` TypeScript settings can cause resolution errors if package exports or file extensions are misconfigured.
   - *Mitigation:* Compile `@ssanta/shared` to standard ESM (`dist/*.js` + `dist/*.d.ts`) with explicit `.js` relative import specifiers inside `shared/src/` and clean `"exports"` in `shared/package.json`; run `shared` build first in root `build` and `typecheck` scripts.
 - **Contract & Collection Name Alignment with Sibling M1 Docs:** Because `tech-stack.md`, `data-model.md`, and `api-contract.md` are authored concurrently in this M1 design pass, minor field-name or collection-path adjustments may surface during the Spec & Plan Review gate.
   - *Mitigation:* Reconcile `HealthResponseSchema`, `ApiErrorEnvelopeSchema`, `FIRESTORE_COLLECTIONS`, and `firestore.indexes.json` against the reviewed `data-model.md` and `api-contract.md` before starting PR 1 implementation.

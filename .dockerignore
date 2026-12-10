@@ -1,0 +1,34 @@
+# Version control & editor artifacts
+.git
+.gitignore
+.github
+
+# Dependencies, build outputs, coverage & local emulator state
+node_modules
+**/node_modules
+**/dist
+**/coverage
+.firebase
+
+# Environment secrets
+.env*
+**/.env*
+
+# Documentation & infra manifests not needed inside the backend image
+docs
+**/docs
+infra
+*.md
+**/*.md
+
+# Automated tests
+**/*.test.ts
+**/*.test.tsx
+**/tests
+
+# Exclude unrelated workspace trees while keeping their package.json manifests
+# so npm ci validates the full workspace lockfile cleanly.
+web/*
+!web/package.json
+firebase/*
+!firebase/package.json

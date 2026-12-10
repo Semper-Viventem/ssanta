@@ -22,4 +22,4 @@ Milestone **M0** (foundation documentation) is complete and **Milestone M1** is 
 
 | ID | Feature | Milestone | Status | Spec | Plan |
 | --- | --- | --- | --- | --- | --- |
-| `001` | Monorepo Scaffold, Shared Contracts, Emulator Rules & CI Baseline | M1 | Approved | [spec.md](001-monorepo-scaffold/spec.md) | [plan.md](001-monorepo-scaffold/plan.md) |
+| `001` | Monorepo Scaffold, Shared Contracts, Emulator Rules & CI Baseline | M1 | Implemented | [spec.md](001-monorepo-scaffold/spec.md) | [plan.md](001-monorepo-scaffold/plan.md) |
