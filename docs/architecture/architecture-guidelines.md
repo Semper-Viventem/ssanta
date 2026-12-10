@@ -190,5 +190,5 @@ Every layer has focused, automated verification expectations (concrete test runn
 ## 7. Pull Request Scope, Stacking & Pre-Submission Verification
 
 - **PR Size Limit:** Keep Pull Requests under **750 changed lines** of hand-written source and test code (additions + deletions). Exceptions require explicit rationale and reviewer guidance in the PR description.
-- **Stacked PRs for Large Features:** Break larger milestones into small, reviewable vertical slices stacked cleanly (`main <- PR 1 <- PR 2 <- PR 3`), where every PR compiles and passes all relevant automated checks on its own.
+- **Stacked PRs for Large Features:** Break larger milestones into small, reviewable vertical slices stacked cleanly (`master <- PR 1 <- PR 2 <- PR 3`), where every PR compiles and passes all relevant automated checks on its own.
 - **Pre-Submission Verification:** Every code PR must run and report its build, unit/integration tests, Firestore Security Rules emulator tests (whenever touching rules or Firestore access), static type-check, and linter/formatter results. Documentation-only PRs explicitly declare the doc-only exception and verify relative links, Mermaid diagram syntax, and clean diffs (`git diff --check`).

@@ -77,7 +77,7 @@ Tests are mandatory for every feature and bug fix:
 
 ### Step 7 — Write Changelog & Open Stacked Pull Requests
 - Add a concise, UTC-dated changelog entry under `docs/changelog/YYYY-MM-DD_HHMM-<short-slug>.md` (following [docs/changelog/README.md](../changelog/README.md)) summarizing **what** changed and **why**, and commit it alongside the task's changes.
-- **Branch & PR Policy:** All production and test **code changes** MUST be pushed on feature branches and opened as **stacked Pull Requests** (`main <- PR 1 <- PR 2 ...`) for human review rather than pushed directly to `main`. Direct commits to `main` are permitted only for pure documentation and specification updates.
+- **Branch & PR Policy:** All production and test **code changes** MUST be pushed on feature branches and opened as **stacked Pull Requests** (`master <- PR 1 <- PR 2 ...`) for human review rather than pushed directly to `master`. Direct commits to `master` are permitted only for pure documentation and specification updates.
 - Verify each PR stays under **750 changed lines** of hand-written source + test code (documenting any justified exception).
 - Verify the commit stack is clean, linear, human-readable, and each commit compiles and passes tests independently.
 - Ensure all affected documentation (root `docs/` and package `README.md` / `docs/`) is up to date, linking to the changelog entry where preserving decision history is useful.

@@ -16,7 +16,7 @@ This file defines the non-negotiable engineering rules, workflow, and repository
 4. **Small, Reviewable Commits & Stacked Pull Requests.**
    - Keep commits small, focused, human-readable, self-contained, compilable, and green.
    - Break large features into a logical stack of small commits, each representing one clear change.
-   - **PR Review Policy:** Submit all production and test **code changes** via feature branches and stacked Pull Requests (`main <- PR 1 <- PR 2 ...`) for human review; direct commits to `main` are permitted for documentation and specifications.
+   - **PR Review Policy:** Submit all production and test **code changes** via feature branches and stacked Pull Requests (`master <- PR 1 <- PR 2 ...`) for human review; direct commits to `master` are permitted for documentation and specifications.
 5. **Mandatory Task Changelog (Decision History).**
    - At the end of every task, create a short changelog file in `docs/changelog/YYYY-MM-DD_HHMM-<short-slug>.md` (UTC timestamp, e.g., `date -u +"%Y-%m-%d_%H%M"`) describing **what** changed and **why** (decision context and rationale).
    - Commit the changelog entry alongside the task's changes so decision history stays in Git and can be linked directly from specifications and architecture docs. See [docs/changelog/README.md](docs/changelog/README.md).
@@ -48,7 +48,7 @@ Follow this exact sequence for every feature or non-trivial change (full details
 4. **Tests:** Write automated tests covering happy paths, edge cases, spoiler-safety/security rules, and failure modes, parallelizing test authoring across disjoint `inherit` subagents whenever modules or layers partition cleanly.
 5. **Validation & Subagent Code Review:** Run all relevant builds and tests (including Firebase emulators where applicable), then invoke independent fresh-context `inherit` **review subagent(s)** (parallelized across disjoint modules/scopes for multi-module changes) to audit spec alignment, correctness, privacy/secrecy invariants, edge cases, test coverage, and code quality, classifying findings as `High`, `Medium`, or `Low`.
 6. **Fix Loop (Zero Open High/Medium Gate):** Address **100% of `High` and `Medium` findings** (plus all test failures and valid `Low` improvements), re-running tests and fresh re-review passes until builds/tests are green and a clean re-review confirms **zero open `High` or `Medium` findings**.
-7. **Changelog & Stacked Pull Request Submission:** Write a short dated changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-<short-slug>.md` explaining what changed and why, organize code changes into a clean stack of small, compilable, green branches/Pull Requests (`main <- PR 1 <- PR 2 ...`, each under 750 hand-written lines), and hand the PR stack to the user for review (direct commits to `main` are reserved for documentation and specifications).
+7. **Changelog & Stacked Pull Request Submission:** Write a short dated changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-<short-slug>.md` explaining what changed and why, organize code changes into a clean stack of small, compilable, green branches/Pull Requests (`master <- PR 1 <- PR 2 ...`, each under 750 hand-written lines), and hand the PR stack to the user for review (direct commits to `master` are reserved for documentation and specifications).
 
 ## 3. Architecture & Module Boundaries
 
