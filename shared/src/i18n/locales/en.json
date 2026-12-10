@@ -1,0 +1,31 @@
+{
+  "app": {
+    "title": "Secret Santa",
+    "subtitle": "Organize anonymous gift exchanges with ease",
+    "milestoneNotice": "Platform foundation is live. Sign-in, group exchanges, wishlists, and anonymous Q&A arrive in the next milestones.",
+    "skipToContent": "Skip to main content"
+  },
+  "language": {
+    "label": "Language",
+    "en": "English",
+    "ru": "Русский"
+  },
+  "health": {
+    "sectionTitle": "Service Status",
+    "loading": "Checking service status...",
+    "healthy": "Backend API is reachable",
+    "unreachable": "Backend service is currently unreachable",
+    "serviceLabel": "Service",
+    "checkedAtLabel": "Last checked",
+    "refreshAction": "Refresh",
+    "retryAction": "Retry"
+  },
+  "errors": {
+    "validationFailed": "Some submitted details are invalid. Please review and try again.",
+    "notFound": "The requested resource could not be found.",
+    "internalError": "Something went wrong on our side. Please try again shortly."
+  },
+  "common": {
+    "unexpectedError": "An unexpected error occurred. Please try again."
+  }
+}

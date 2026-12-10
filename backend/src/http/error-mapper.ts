@@ -1,0 +1,61 @@
+import type { ApiErrorEnvelope } from '@ssanta/shared';
+import type { FastifyInstance } from 'fastify';
+import { ZodError } from 'zod';
+
+const HTTP_STATUS_BAD_REQUEST = 400;
+const HTTP_STATUS_NOT_FOUND = 404;
+const HTTP_STATUS_INTERNAL_SERVER_ERROR = 500;
+
+export interface MappedHttpError {
+  readonly statusCode: number;
+  readonly envelope: ApiErrorEnvelope;
+}
+
+function isValidationError(error: unknown): boolean {
+  if (error instanceof ZodError) {
+    return true;
+  }
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const candidate = error as { validation?: unknown; statusCode?: unknown };
+  return Array.isArray(candidate.validation) || candidate.statusCode === HTTP_STATUS_BAD_REQUEST;
+}
+
+export function createNotFoundEnvelope(): ApiErrorEnvelope {
+  return { error: { code: 'NOT_FOUND', messageKey: 'errors.notFound' } };
+}
+
+export function mapErrorToHttpResponse(error: unknown): MappedHttpError {
+  if (isValidationError(error)) {
+    return {
+      statusCode: HTTP_STATUS_BAD_REQUEST,
+      envelope: { error: { code: 'VALIDATION_ERROR', messageKey: 'errors.validationFailed' } },
+    };
+  }
+  return {
+    statusCode: HTTP_STATUS_INTERNAL_SERVER_ERROR,
+    envelope: { error: { code: 'INTERNAL_ERROR', messageKey: 'errors.internalError' } },
+  };
+}
+
+export function registerErrorHandling(server: FastifyInstance): void {
+  server.setNotFoundHandler((_request, reply) =>
+    reply.code(HTTP_STATUS_NOT_FOUND).send(createNotFoundEnvelope()),
+  );
+
+  server.setErrorHandler((error, request, reply) => {
+    const { statusCode, envelope } = mapErrorToHttpResponse(error);
+    if (statusCode >= HTTP_STATUS_INTERNAL_SERVER_ERROR) {
+      request.log.error(
+        {
+          statusCode,
+          errorCode: envelope.error.code,
+          errorName: error instanceof Error ? error.name : 'UnknownError',
+        },
+        'Unhandled backend error',
+      );
+    }
+    return reply.code(statusCode).send(envelope);
+  });
+}

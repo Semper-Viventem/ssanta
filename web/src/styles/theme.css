@@ -1,0 +1,7 @@
+@import 'tailwindcss';
+
+@theme {
+  --breakpoint-medium: 37.5rem;
+  --breakpoint-expanded: 52.5rem;
+  --container-shell: 40rem;
+}

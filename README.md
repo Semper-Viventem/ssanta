@@ -23,7 +23,7 @@ Locked in **Milestone M1** ([docs/architecture/tech-stack.md](docs/architecture/
 | --- | --- |
 | **Monorepo & Toolchain** | Node.js 22 LTS, `npm` (v10+) workspaces (`@ssanta/shared`, `@ssanta/web`, `@ssanta/backend`, `@ssanta/firebase-rules`), TypeScript 5.x strict mode, Vitest, Playwright, ESLint 9 (flat config + boundary rules), Prettier |
 | **Shared Logic (`shared/`)** | Pure TypeScript + `zod` — domain models, exclusion-aware derangement matcher, API contract schemas, typed i18n key registry & launch locale JSON bundles (`en` + `ru`, portable for future mobile clients) |
-| **Web Frontend (`web/`)** | React 19 + Vite 6 + TypeScript + Tailwind CSS v4 + `i18next` / `react-i18next` (`en`/`ru` shell in Feature `001` / M1); React Router v7 multi-screen routing + Firebase Web SDK (`firebase/auth` only; all data via `/api/v1/*`) in M2 |
+| **Web Frontend (`web/`)** | React 19 + Vite 7 + TypeScript + Tailwind CSS v4 + `i18next` / `react-i18next` (`en`/`ru` shell in Feature `001` / M1); React Router v7 multi-screen routing + Firebase Web SDK (`firebase/auth` only; all data via `/api/v1/*`) in M2 |
 | **Backend API (`backend/`)** | Fastify 5 + TypeScript + `zod` + Pino (redacted structured logging) with `/api/v1/health` & `NotificationSender` port in Feature `001` / M1; `firebase-admin` runtime wiring in M2; Resend delivery in M5 |
 | **Firebase (`firebase/`)** | `@ssanta/firebase-rules` — Firebase Auth + Cloud Firestore Emulator Suite config, default-deny `firestore.rules`, `firestore.indexes.json`, and `@firebase/rules-unit-testing` harness in Feature `001` / M1 (live Firebase Auth UI & `firebase-admin` verification in M2) |
 | **Infrastructure (`infra/`)** | Firebase Hosting (static `web/` SPA + `/api/**` rewrite) + Cloud Run (portable `backend/` Docker container) + GoDaddy custom domain DNS/TLS + GitHub Actions CI |
@@ -44,7 +44,7 @@ ssanta/
 │   ├── features/               # Per-feature product specs & technical plans
 │   └── changelog/              # Date-sortable task changelogs & decision history
 ├── shared/                     # (Scaffolded in Feature 001 / M1) Pure TS + Zod domain models, matcher, API contracts, i18n (`en`/`ru`)
-├── web/                        # (Scaffolded in Feature 001 / M1) React 19 + Vite 6 + Tailwind v4 + `en`/`ru` i18n shell (React Router v7 & Firebase Auth UI in M2)
+├── web/                        # (Scaffolded in Feature 001 / M1) React 19 + Vite 7 + Tailwind v4 + `en`/`ru` i18n shell (React Router v7 & Firebase Auth UI in M2)
 ├── backend/                    # (Scaffolded in Feature 001 / M1) Fastify 5 + Zod + Pino `/api/v1/health` & `NotificationSender` port (`firebase-admin` in M2, Resend in M5)
 ├── firebase/                   # (Scaffolded in Feature 001 / M1) `@ssanta/firebase-rules` — default-deny Firestore rules, indexes, Auth+Firestore Emulator Suite config & test harness
 └── infra/                      # (Scaffolded in Feature 001 / M1) Cloud Run Dockerfile, Hosting/GoDaddy DNS docs, GitHub Actions CI

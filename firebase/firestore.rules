@@ -1,0 +1,13 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Defense-in-depth default-deny policy for v1:
+    // All reads and writes are mediated exclusively by @ssanta/backend via the
+    // Firebase Admin SDK after Firebase ID token verification, email
+    // verification checks, and server-side secrecy enforcement.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

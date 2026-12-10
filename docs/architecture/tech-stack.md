@@ -15,7 +15,7 @@ This document records the locked technology stack, package boundaries, hosting t
 | **Package Manager & Workspaces** | **`npm` (v10+) Workspaces** | Native workspaces (`@ssanta/shared`, `@ssanta/web`, `@ssanta/backend`, `@ssanta/firebase-rules`) with zero extra package-manager ceremony. |
 | **Language** | **TypeScript 5.x (Strict Mode, ESM)** | `strict: true`, `noUncheckedIndexedAccess`, native ESM across all workspace packages; eliminates runtime/language translation overhead between `shared/`, `web/`, and `backend/`. |
 | **Linting** | **ESLint 9 (Flat Config)** | Strict TypeScript rules plus automated import-boundary rules enforcing [architecture-guidelines.md](architecture-guidelines.md) §1 (e.g., `shared/` zero framework/IO imports; `web/` never imports `firebase/firestore` or `backend/`). |
-| **Formatting** | **Prettier** | Canonical formatting enforced in CI across `.ts`, `.tsx`, `.json`, `.css`, and `.md` files. |
+| **Formatting** | **Prettier** | Canonical formatting enforced in CI across `.ts`, `.tsx`, `.json`, `.mjs`, `.css`, and `.yml` files (`.md` files are intentionally excluded via `.prettierignore` so documentation prose keeps manual markdown table formatting). |
 
 ---
 
@@ -34,7 +34,7 @@ This document records the locked technology stack, package boundaries, hosting t
 
 | Concern | Locked Choice | Responsibility |
 | --- | --- | --- |
-| **UI Framework & Build** | **React 19 + Vite 6 + TypeScript** | Fast SPA dev server, lean production static bundle, and clean container/presentational component split (`ui → state/use-cases → data adapters → shared`). |
+| **UI Framework & Build** | **React 19 + Vite 7 + TypeScript** | Fast SPA dev server, lean production static bundle, and clean container/presentational component split (`ui → state/use-cases → data adapters → shared`). |
 | **Styling & Responsive Layout** | **Tailwind CSS v4** | Utility-first styling with named design tokens and responsive Compact (`< 600px`), Medium (`600px–839px`), and Expanded (`>= 840px`) breakpoints; accessible dialogs for the Admin spoiler-warning gate (`PR-3`). |
 | **Routing** | **React Router v7** | Client-side routing for authenticated dashboard, invite links (`/invite/:token`), group views, wishlists, and dual anonymous Q&A threads. |
 | **Internationalization** | **`i18next` + `react-i18next`** | Loads `@ssanta/shared` typed locale bundles (`en` + `ru` at launch), auto-detects browser locale on first visit, supports instant UI locale switching, and formats locale-aware dates/currencies (`Intl`). |
@@ -95,7 +95,7 @@ This document records the locked technology stack, package boundaries, hosting t
 1. **Single-Language TypeScript Monorepo (`npm` Workspaces + `zod`):**
    - *Why:* Sharing pure domain models, the exclusion-aware derangement solver, `zod` validation schemas, API DTOs, and typed i18n key registries directly from `@ssanta/shared` into both `@ssanta/web` and `@ssanta/backend` eliminates cross-language schema drift and codegen ceremony while staying light enough for fast local dev and CI.
    - *Trade-off:* Slightly higher Node memory footprint than a Go binary; acceptable for stateless Cloud Run / VPS seasonal workloads and outweighed by zero-duplication contract safety.
-2. **React 19 + Vite 6 SPA (vs. Next.js SSR):**
+2. **React 19 + Vite 7 SPA (vs. Next.js SSR):**
    - *Why:* Every authenticated screen is private and user-specific (`PR-1`, `A-17`), so public SEO/SSR adds complexity without product value. A pure static Vite SPA deploys trivially to Firebase Hosting CDN (or any VPS reverse proxy) with zero SSR server surface.
    - *Trade-off:* No server-rendered marketing pages; mitigated because all group/invite routes intentionally render only a generic sign-in prompt when unauthenticated (`A-17`).
 3. **Fastify 5 Stateless HTTP Container on Cloud Run (vs. Firebase Cloud Functions or VPS-first):**

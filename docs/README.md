@@ -11,7 +11,7 @@
 
 ### Architecture (`docs/architecture/`)
 - [overview.md](architecture/overview.md) — High-level system architecture, trust boundaries, secrecy-by-design flow, and monorepo topology
-- [tech-stack.md](architecture/tech-stack.md) — Locked M1 TypeScript + Firebase stack (Node.js 22 LTS + `npm` workspaces, React 19 + Vite 6 + Tailwind v4, Fastify 5 + `zod` + `firebase-admin` + Resend, Firebase Hosting + Cloud Run + GoDaddy DNS, Vitest + Playwright)
+- [tech-stack.md](architecture/tech-stack.md) — Locked M1 TypeScript + Firebase stack (Node.js 22 LTS + `npm` workspaces, React 19 + Vite 7 + Tailwind v4, Fastify 5 + `zod` + `firebase-admin` + Resend, Firebase Hosting + Cloud Run + GoDaddy DNS, Vitest + Playwright)
 - [architecture-guidelines.md](architecture/architecture-guidelines.md) — Authoritative clean architecture boundaries, secrecy & spoiler-safety rules, i18n-first discipline, logging/PII rules, and sizing limits
 - [engineering-principles.md](architecture/engineering-principles.md) — Code craft principles: pragmatic DRY, single-responsibility functions/pipelines, pragmatic SOLID, avoiding God Objects, and accurate single-action naming
 - [data-model.md](architecture/data-model.md) — Firestore collections, document schemas, security-rule ownership, and indexing strategy
@@ -28,15 +28,15 @@
 ### Changelog & Decision History (`docs/changelog/`)
 - [changelog/README.md](changelog/README.md) — Chronological, date-sortable (`YYYY-MM-DD_HHMM-<slug>.md`) task changelogs recording what changed and why
 
-## Package-Level Documentation (Scaffolded in Feature 001)
+## Package-Level Documentation
 
-Once Feature `001` lands, each package will own its focused `README.md` and `docs/architecture.md` (links will be enabled once the Feature 001 code PR merges):
+Each scaffolded package owns its focused `README.md` and `docs/architecture.md`:
 
-- **Shared Domain & Matching Layer (`shared/README.md`):** *(Scaffolded in Feature 001)* Pure TypeScript + `zod` domain models, exclusion-aware derangement algorithm, validation rules, API contracts, i18n key registry & `en`/`ru` bundles
-- **Responsive Web Frontend (`web/README.md`):** *(Scaffolded in Feature 001)* React 19 + Vite 6 + Tailwind v4 architecture, `firebase/auth` integration, `i18next` setup, responsive desktop/mobile UX
-- **Trusted Backend API (`backend/README.md`):** *(Scaffolded in Feature 001)* Fastify 5 + `firebase-admin` wiring, atomic draw/re-draw service, spoiler-safe authorization, anonymous Q&A relay, Resend email notifications
-- **Firebase Configuration (`firebase/README.md`):** *(Scaffolded in Feature 001)* Default-deny Firestore security rules, composite indexes, Firebase Emulator Suite & rules test guide
-- **Infrastructure & Deployment (`infra/README.md`):** *(Scaffolded in Feature 001)* Firebase Hosting + Cloud Run topology (with VPS container portability), GoDaddy DNS/TLS runbook, GitHub Actions CI pipelines
+- **Shared Domain & Matching Layer (`@ssanta/shared`):** [shared/README.md](../shared/README.md) · [shared/docs/architecture.md](../shared/docs/architecture.md)
+- **Responsive Web Frontend (`@ssanta/web`):** [web/README.md](../web/README.md) · [web/docs/architecture.md](../web/docs/architecture.md)
+- **Trusted Backend API (`@ssanta/backend`):** [backend/README.md](../backend/README.md) · [backend/docs/architecture.md](../backend/docs/architecture.md)
+- **Firebase Configuration (`@ssanta/firebase-rules`):** [firebase/README.md](../firebase/README.md) · [firebase/docs/architecture.md](../firebase/docs/architecture.md)
+- **Infrastructure & Deployment (`infra/`):** [infra/README.md](../infra/README.md) · [infra/docs/architecture.md](../infra/docs/architecture.md)
 
 ## Source-of-Truth Policy
 
