@@ -18,12 +18,12 @@ docs/features/
 
 ## Feature Index
 
-Milestones **M0** (foundation documentation) and **M1** (tech stack, contracts & monorepo scaffold) are complete; **M2** core flows (`002`, `003`) are implemented with Feature `004` (`004-invite-codes`) finishing M2 invite UX, and **Milestone M3** (`005-exclusions-and-draw`) is next. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
+Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & monorepo scaffold), and **M2** (authentication, profiles, groups, shareable invite links & short invite codes across `002`, `003`, and `004`) are complete; **Milestone M3** (`005-exclusions-and-draw`) is next. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
 
 | ID | Feature | Milestone | Status | Spec | Plan |
 | --- | --- | --- | --- | --- | --- |
 | `001` | Monorepo Scaffold, Shared Contracts, Emulator Rules & CI Baseline | M1 | Implemented | [spec.md](001-monorepo-scaffold/spec.md) | [plan.md](001-monorepo-scaffold/plan.md) |
 | `002` | Authentication, User Profiles & Firebase Runtime Wiring | M2 | Implemented | [spec.md](002-auth-and-profiles/spec.md) | [plan.md](002-auth-and-profiles/plan.md) |
 | `003` | Groups, Member Controls & Shareable Invite Links | M2 | Implemented | [spec.md](003-groups-and-invites/spec.md) | [plan.md](003-groups-and-invites/plan.md) |
-| `004` | Invite Codes & Join-by-Code Flow | M2 | Approved | [spec.md](004-invite-codes/spec.md) | [plan.md](004-invite-codes/plan.md) |
+| `004` | Invite Codes & Join-by-Code Flow | M2 | Implemented | [spec.md](004-invite-codes/spec.md) | [plan.md](004-invite-codes/plan.md) |
 | *(Upcoming)* 005 | Exclusions, Draw & Re-Draw | M3 | Planned | — | — |

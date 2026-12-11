@@ -41,7 +41,7 @@ const makeSnapshot = (
 
 const IDLE_SNAPSHOT = makeSnapshot('idle');
 
-function extractRetryAfterSeconds(error: ApiClientError): number | null {
+export function extractRetryAfterSeconds(error: ApiClientError): number | null {
   if (typeof error.retryAfterSeconds === 'number' && error.retryAfterSeconds > 0) {
     return error.retryAfterSeconds;
   }
@@ -49,7 +49,7 @@ function extractRetryAfterSeconds(error: ApiClientError): number | null {
   return typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.ceil(val) : null;
 }
 
-const isRateLimitedError = (error: unknown): error is ApiClientError =>
+export const isRateLimitedError = (error: unknown): error is ApiClientError =>
   error instanceof ApiClientError &&
   (error.statusCode === HTTP_RATE_LIMITED || error.code === 'RATE_LIMITED');
 

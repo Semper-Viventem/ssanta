@@ -16,6 +16,7 @@ import {
   DashboardRoute,
   GroupDetailRoute,
   InviteRoute,
+  JoinByCodeRoute,
 } from './routes/group-routes';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { resolveAuthErrorMessageKey } from './state/auth-error-keys';
@@ -111,7 +112,7 @@ function ShellRoutes({
   ) : (
     <AuthPage actions={buildAuthActions(auth)} t={t} />
   );
-  const detailEl = verified(<GroupDetailRoute locale={locale} groupsApiClient={groups} t={t} />);
+  const rp = { locale, groupsApiClient: groups, t };
   const body = busy ? (
     <AuthStatusFeedback kind="loading" t={t} />
   ) : auth.status === 'profile-error' ? (
@@ -130,15 +131,13 @@ function ShellRoutes({
         element={!u ? nav('/auth') : u.emailVerified ? nav(ret) : verify}
       />
       <Route path="/" element={verified(dash)} />
+      <Route path="/join" element={verified(<JoinByCodeRoute {...rp} />)} />
       <Route
         path="/groups/new"
         element={verified(<CreateGroupRoute groupsApiClient={groups} t={t} />)}
       />
-      <Route path="/groups/:groupId" element={detailEl} />
-      <Route
-        path="/invite/:token"
-        element={<InviteRoute locale={locale} groupsApiClient={groups} t={t} />}
-      />
+      <Route path="/groups/:groupId" element={verified(<GroupDetailRoute {...rp} />)} />
+      <Route path="/invite/:token" element={<InviteRoute {...rp} />} />
       <Route path="/profile" element={profEl} />
       <Route path="*" element={nav('/')} />
     </Routes>

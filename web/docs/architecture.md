@@ -15,39 +15,44 @@ web/
 │   │   ├── firebase-auth.ts          # firebase/app + firebase/auth ONLY (+ HMR-safe emulator connect)
 │   │   ├── http-client.ts            # Shared authenticated JSON/204 client, timeout & Retry-After parsing
 │   │   ├── api-client.ts             # GET/PATCH /api/v1/me typed adapter
-│   │   ├── groups-client.ts          # All 16 /api/v1/groups* & /api/v1/invites* Zod-validated adapters
+│   │   ├── groups-client.ts          # All 18 /api/v1/groups* & /api/v1/invites* Zod-validated adapters
 │   │   ├── health-client.ts          # GET /api/v1/health Zod HTTP adapter
 │   │   └── i18n.ts                   # i18next setup & <html lang> / document.title sync
 │   ├── routes/
-│   │   └── group-routes.tsx          # Route wrappers (Dashboard, CreateGroup, GroupDetail, Invite)
+│   │   └── group-routes.tsx          # Route wrappers (Dashboard, CreateGroup, GroupDetail, Invite, JoinByCode)
 │   ├── state/
 │   │   ├── AuthContext.tsx           # 5-state AuthStatus, registration displayName & locale sync
 │   │   ├── auth-error-keys.ts        # Maps AuthClientError & ApiClientError -> I18nMessageKey
 │   │   ├── formatters.ts             # Locale currency, UTC-safe ISO calendar date & timestamp formatters
+│   │   ├── invite-input-parser.ts    # Strict pasted-link extractor & short invite-code parser
 │   │   ├── return-to.ts              # Open-redirect & auth-loop safe returnTo sanitizer
 │   │   ├── use-profile-editor.ts     # Profile draft, client validation, external sync & minimal PATCH
 │   │   ├── use-groups-list.ts        # Dashboard GET /api/v1/groups hook with AbortController guard
 │   │   ├── use-create-group-form.ts  # Create Group state, shared validation & initialInvite handoff
 │   │   ├── use-group-detail.ts       # Group detail, Admin invite fetch, history.state scrub & mutations
 │   │   ├── use-invite-preview.ts     # Verified-only invite preview/join hook (0 API calls unauth, A-17)
+│   │   ├── use-join-by-code.ts       # Join-by-Code lookup, pasted-link detection & join state hook
 │   │   └── use-health-check.ts       # Unidirectional health hook + AbortController lifecycle
 │   ├── ui/                           # Stateless components (zero adapters/ imports, <100 lines/fn)
 │   │   ├── AppShellLayout.tsx        # Responsive header, nav links, LanguageSwitcher & main landmark
 │   │   ├── AuthPage.tsx / EmailAuthForm.tsx / PasswordResetForm.tsx
 │   │   ├── VerifyEmailPage.tsx / EmailVerificationBanner.tsx / AuthStatusFeedback.tsx
 │   │   ├── DashboardPage.tsx / GroupSummaryCard.tsx / CreateGroupPage.tsx
-│   │   ├── GroupDetailPage.tsx       # Composes GroupHeaderCard, GroupMemberList, GroupInviteCard,
-│   │   │                             #   GroupAdminSettingsPanel, GroupDangerZoneCard, ConfirmActionDialog
-│   │   ├── InvitePage.tsx            # A-17 generic unauth prompt, verified preview/join & 4-branch !canJoin
+│   │   ├── GroupDetailPage.tsx       # Composes GroupHeaderCard, GroupMemberList, GroupInviteCard
+│   │   │                             #   (with CopyableCredentialRow for link + code), GroupAdminSettingsPanel,
+│   │   │                             #   GroupDangerZoneCard, ConfirmActionDialog
+│   │   ├── InvitePreviewCard.tsx     # Shared stateless preview card + 4-branch !canJoin notices
+│   │   ├── InvitePage.tsx            # A-17 generic unauth prompt & verified link preview/join
+│   │   ├── JoinByCodePage.tsx        # Verified /join code entry form + InvitePreviewCard delegation
 │   │   ├── ProfilePage.tsx / ProfileAvatarPreview.tsx / ProfileNotificationSection.tsx
 │   │   └── LanguageSwitcher.tsx / HealthStatusBadge.tsx / types.ts
-│   └── App.tsx / main.tsx            # React Router v8 routes (/, /groups/new, /groups/:groupId, /invite/:token, /profile, /auth, /verify-email)
-└── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail & InvitePage A-17 tests
+│   └── App.tsx / main.tsx            # React Router v8 routes (/, /join, /groups/new, /groups/:groupId, /invite/:token, /profile, /auth, /verify-email)
+└── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, InvitePage & JoinByCodePage tests
 ```
 
 ## Key Design Invariants
 
 - **Strict Inward Layering:** `src/App.tsx` and `src/routes/group-routes.tsx` compose `src/ui/` and `src/state/`; `src/state/` calls `src/adapters/`; `src/adapters/` depends on `@ssanta/shared`. Root `eslint.config.mjs` blocks `src/ui/` from importing `src/adapters/` and permanently bans `@ssanta/backend`, `firebase-admin`, `firebase/firestore`, and `firebase/analytics` across `web/src/`.
-- **Firebase Auth-Only Browser Perimeter & Invite Privacy (`A-17`):** Firebase Client SDK usage is strictly limited to `firebase/app` and `firebase/auth`. All persistent profile, group, member, and invite reads/writes go through `@ssanta/backend` (`/api/v1/me`, `/api/v1/groups*`, `/api/v1/invites*`). On `/invite/:token`, unauthenticated visitors see only a generic localized sign-in prompt with zero API calls, and unverified visitors redirect to `/verify-email?returnTo=...` before any invite metadata is fetched.
+- **Firebase Auth-Only Browser Perimeter & Invite Privacy (`A-17`):** Firebase Client SDK usage is strictly limited to `firebase/app` and `firebase/auth`. All persistent profile, group, member, and invite reads/writes go through `@ssanta/backend` (`/api/v1/me`, `/api/v1/groups*`, `/api/v1/invites*`). On `/invite/:token`, unauthenticated visitors see only a generic localized sign-in prompt with zero API calls, and unverified visitors redirect to `/verify-email?returnTo=...` before any invite metadata is fetched; `/join` is strictly gated behind verified authentication (`/auth?returnTo=%2Fjoin` and `/verify-email?returnTo=%2Fjoin`) and submits short invite codes exclusively via `POST` JSON bodies.
 - **CSS-Only Responsive Tokens:** `src/styles/theme.css` defines `--breakpoint-medium: 37.5rem` (`600px`), `--breakpoint-expanded: 52.5rem` (`840px`), and `--container-shell: 40rem` (`640px`), with `>= 48px` (`min-h-12`) interactive touch targets.
 - **Typed Localization:** UI components accept `TranslateFn = (key: I18nMessageKey, params?: Readonly<Record<string, string | number>>) => string`, preventing key typos and hardcoded copy while updating synchronously on locale changes.

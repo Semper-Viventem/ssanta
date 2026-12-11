@@ -1,6 +1,6 @@
 # Technical Plan: 004 — Short Human-Typeable Invite Codes & Join-by-Code Flow
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `firebase`, `backend`, `web` *(plus source-of-truth doc updates in `docs/product/`, `docs/architecture/`, and `docs/features/`)*
 
@@ -69,16 +69,16 @@ flowchart TB
 
 Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflow.md](../../workflow/development-workflow.md), all source-of-truth documentation updates land prior to (or in PR 1 alongside) implementation, and package docs stay synchronized within their owning PRs:
 
-- [ ] [docs/product/requirements.md](../../product/requirements.md) & [docs/product/roadmap.md](../../product/roadmap.md): Document short human-typeable invite codes and Join-by-Code under `PR-2` / `M2` *(updated alongside Feature `004` spec approval)*.
-- [ ] [docs/architecture/data-model.md](../../architecture/data-model.md) §3, §4.2, §4.3a, §6.3, §7: Add `INVITE_CODE_*` constants, `groups/{groupId}.inviteCodeHash` / `inviteCodeCiphertext`, `inviteCodes/{codeHash}` collection, rules coverage matrix, and atomic transaction rows *(updated alongside Feature `004` spec approval)*.
-- [ ] [docs/architecture/api-contract.md](../../architecture/api-contract.md) §1.6, §1.7, §3.3, §3.4: Add `POST /api/v1/invites/code/preview` and `POST /api/v1/invites/code/join`, stricter 10-min rate limits, `Cache-Control: no-store`, and `inviteCode` fields on Admin invite/group DTOs *(updated alongside Feature `004` spec approval)*.
-- [ ] [docs/features/README.md](../README.md): Track Feature `004` (`004-invite-codes`) status transitions (`Draft -> Approved -> Implemented`).
-- [ ] Package-level docs updated in their owning PRs:
+- [x] [docs/product/requirements.md](../../product/requirements.md) & [docs/product/roadmap.md](../../product/roadmap.md): Document short human-typeable invite codes and Join-by-Code under `PR-2` / `M2` *(updated alongside Feature `004` spec approval)*.
+- [x] [docs/architecture/data-model.md](../../architecture/data-model.md) §3, §4.2, §4.3a, §6.3, §7: Add `INVITE_CODE_*` constants, `groups/{groupId}.inviteCodeHash` / `inviteCodeCiphertext`, `inviteCodes/{codeHash}` collection, rules coverage matrix, and atomic transaction rows *(updated alongside Feature `004` spec approval)*.
+- [x] [docs/architecture/api-contract.md](../../architecture/api-contract.md) §1.6, §1.7, §3.3, §3.4: Add `POST /api/v1/invites/code/preview` and `POST /api/v1/invites/code/join`, stricter 10-min rate limits, `Cache-Control: no-store`, and `inviteCode` fields on Admin invite/group DTOs *(updated alongside Feature `004` spec approval)*.
+- [x] [docs/features/README.md](../README.md): Track Feature `004` (`004-invite-codes`) status transitions (`Draft -> Approved -> Implemented`).
+- [x] Package-level docs updated in their owning PRs:
   - `shared/README.md` & `shared/docs/architecture.md` (PR 1)
   - `firebase/README.md` (if collection count is referenced — PR 1)
   - `backend/README.md` & `backend/docs/architecture.md` (PR 3)
   - `web/README.md` & `web/docs/architecture.md` (PR 5)
-- [ ] Completion changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-implement-feature-004-invite-codes.md` and Feature `004` `Implemented` status updates (PR 5).
+- [x] Completion changelog entry in `docs/changelog/2026-12-11_0636-implement-feature-004-invite-codes.md` and Feature `004` `Implemented` status updates (PR 5).
 
 ## 3. Detailed Design by Module
 
@@ -286,7 +286,7 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
 
 ## 5. Planned Commit Stack
 
-All 5 PRs are stacked sequentially on top of `feat/003-pr15-web-invite-flow-and-docs` — every PR stays strictly under `750` hand-written changed lines and leaves the entire monorepo 100% compilable and green on all unit, contract, rules, and UI tests:
+All 6 stacked PRs (`pr01`, `pr02a`, `pr02b`, `pr03`, `pr04`, `pr05`) landed sequentially on top of `feat/003-pr15-web-invite-flow-and-docs` (splitting PR 2 into `pr02a` cipher/logger/ports + `pr02b` Firestore storage to keep every PR strictly under `750` hand-written changed lines and 100% compilable/green across all unit, contract, rules, and UI tests):
 
 1. **PR 1 (`feat/004-pr01-invite-codes-spec-and-shared`, ~400 code+test lines):** Approved Feature `004` specs/docs + **purely additive** `@ssanta/shared` additions (`INVITE_CODE_*` constants, `FIRESTORE_COLLECTIONS.inviteCodes`, `shared/src/contracts/invite-code.ts` with `normalizeInviteCode`, `formatInviteCode`, `InviteCodeSchema`, `InviteCodeRequestSchema`, re-exported from `index.ts`, synchronized `en`/`ru` i18n keys including refreshed link+code copy, unit tests in `shared/tests/invite-code.test.ts`, `shared/` docs) + `firebase/tests/firestore.rules.test.ts` `inviteCodes` default-deny coverage. *(Does NOT mutate the 4 existing DTO schemas yet, so `backend/` and `web/` stay 100% green.)*
 2. **PR 2 (`feat/004-pr02-backend-invite-codes-storage`, ~580 code+test lines):** `backend/` `logger.ts` (`inviteCode`/`inviteCodeHash`/`inviteCodeCiphertext` redaction + negative lookahead `(?!code(?:\/|$))` on `API_INVITE_URL_PATTERN`), `InviteTokenCipher` & `AesGcmInviteTokenCipher` (`generateInviteCode`, `encryptInviteCode`, `decryptInviteCode` with `${groupId}:invite-code` AAD), `GroupRepository` port + `UNCONFIGURED_GROUP_REPOSITORY` (`build-server.ts`) + `InMemoryGroupRepository` + `FirestoreGroupRepository` (`firestore-group-mappers.ts`, `firestore-group-repository.ts`, `firestore-group-invite-member-ops.ts` with collision-retry helper up to `MAX_INVITE_CODE_GENERATION_ATTEMPTS = 5`, same-code rejection on rotate, legacy `null` fallback, `deleteGroup` Phase 1 cleanup, `group.inviteCodeHash === codeHash` cross-check, parameterized `notFoundKey`), minimal call-site adaptation in `group-lifecycle-use-cases.ts` & `invite-use-cases.ts` (so existing routes compile & pass), plus cipher, logger, and Firestore transaction tests.

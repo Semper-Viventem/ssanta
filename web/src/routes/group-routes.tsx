@@ -9,10 +9,12 @@ import { useGroupDetail, type InitialInviteCredentials } from '../state/use-grou
 import { useGroupsList } from '../state/use-groups-list';
 import { useHealthCheck, type HealthFetcher } from '../state/use-health-check';
 import { useInvitePreview } from '../state/use-invite-preview';
+import { useJoinByCode } from '../state/use-join-by-code';
 import { CreateGroupPage } from '../ui/CreateGroupPage';
 import { DashboardPage } from '../ui/DashboardPage';
 import { GroupDetailPage } from '../ui/GroupDetailPage';
 import { InvitePage, type InvitePageAuthMode } from '../ui/InvitePage';
+import { JoinByCodePage } from '../ui/JoinByCodePage';
 import type { TranslateFn } from '../ui/types';
 
 export interface InitialInviteNavState {
@@ -125,4 +127,27 @@ export function InviteRoute(p: {
       signInUrl={buildAuthRedirectUrl(invitePath)}
     />
   );
+}
+
+export function JoinByCodeRoute(p: {
+  readonly locale: Locale;
+  readonly groupsApiClient: GroupsApiClient;
+  readonly t: TranslateFn;
+}): ReactElement {
+  const nav = useNavigate();
+  const onLinkToken = useCallback(
+    (tok: string) => void nav(`/invite/${encodeURIComponent(tok)}`),
+    [nav],
+  );
+  const toGroup = useCallback(
+    (gid: string) => void nav(`/groups/${encodeURIComponent(gid)}`, { replace: true }),
+    [nav],
+  );
+  const state = useJoinByCode({
+    groupsApiClient: p.groupsApiClient,
+    onLinkToken,
+    onAlreadyMember: toGroup,
+    onJoined: toGroup,
+  });
+  return <JoinByCodePage state={state} locale={p.locale} t={p.t} />;
 }
