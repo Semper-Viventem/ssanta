@@ -7,6 +7,12 @@ export const MAX_QA_MESSAGE_LENGTH = 2000;
 export const DEFAULT_QA_PAGE_SIZE = 50;
 export const MAX_QA_PAGE_SIZE = 100;
 export const INVITE_TOKEN_BYTES = 32;
+export const INVITE_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const INVITE_CODE_LENGTH = 8;
+export const INVITE_CODE_SEGMENT_LENGTH = 4;
+export const INVITE_CODE_SEPARATOR = '-';
+export const MAX_INVITE_CODE_INPUT_LENGTH = 32;
+export const MAX_INVITE_CODE_GENERATION_ATTEMPTS = 5;
 export const MAX_INVITE_EMAILS_PER_GROUP = 100;
 export const MAX_INVITE_EMAILS_PER_REQUEST = 20;
 export const WISHLIST_DIGEST_DEBOUNCE_MINUTES = 15;
@@ -26,6 +32,10 @@ export const INVITE_PREVIEW_RATE_LIMIT_MAX = 30;
 export const INVITE_PREVIEW_RATE_LIMIT_WINDOW_MS = 60_000;
 export const INVITE_JOIN_RATE_LIMIT_MAX = 20;
 export const INVITE_JOIN_RATE_LIMIT_WINDOW_MS = 60_000;
+export const INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10;
+export const INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000;
+export const INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5;
+export const INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000;
 
 const ASCII_CONTROL_MIN_CODE = 0x00;
 const ASCII_CONTROL_MAX_CODE = 0x1f;
@@ -44,12 +54,15 @@ export const HEALTH_ENDPOINT_PATH = '/api/v1/health';
 export const ME_ENDPOINT_PATH = '/api/v1/me';
 export const GROUPS_ENDPOINT_PATH = '/api/v1/groups';
 export const INVITES_ENDPOINT_PATH = '/api/v1/invites';
+export const INVITES_CODE_PREVIEW_ENDPOINT_PATH = '/api/v1/invites/code/preview';
+export const INVITES_CODE_JOIN_ENDPOINT_PATH = '/api/v1/invites/code/join';
 export const BACKEND_SERVICE_NAME = 'ssanta-backend';
 
 export const FIRESTORE_COLLECTIONS = {
   users: 'users',
   groups: 'groups',
   inviteTokens: 'inviteTokens',
+  inviteCodes: 'inviteCodes',
   members: 'members',
   exclusions: 'exclusions',
   wishlists: 'wishlists',

@@ -108,7 +108,7 @@ describe('Domain constants, enums, and Firestore collections', () => {
     });
   });
 
-  it('exposes canonical domain enums and all 12 Firestore collection names', () => {
+  it('exposes canonical domain enums and all 13 Firestore collection names', () => {
     expect(shared.GROUP_STATUSES).toEqual(['OPEN', 'DRAWN', 'REDRAW_REQUIRED', 'ARCHIVED']);
     expect(shared.WISHLIST_VISIBILITIES).toEqual(['SANTA_ONLY', 'EVERYONE']);
     expect(shared.EXCLUSION_DIRECTIONS).toEqual(['BIDIRECTIONAL', 'ONE_WAY']);
@@ -122,6 +122,7 @@ describe('Domain constants, enums, and Firestore collections', () => {
       'users',
       'groups',
       'inviteTokens',
+      'inviteCodes',
       'members',
       'exclusions',
       'wishlists',

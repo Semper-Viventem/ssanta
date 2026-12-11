@@ -69,6 +69,12 @@ const COLLECTION_FIXTURES: readonly CollectionFixture[] = [
     seedData: { groupId: GROUP_ID, active: true },
   },
   {
+    collectionName: FIRESTORE_COLLECTIONS.inviteCodes,
+    collectionPath: FIRESTORE_COLLECTIONS.inviteCodes,
+    existingDocId: 'code-hash-1',
+    seedData: { groupId: GROUP_ID },
+  },
+  {
     collectionName: FIRESTORE_COLLECTIONS.members,
     collectionPath: `${FIRESTORE_COLLECTIONS.groups}/${GROUP_ID}/${FIRESTORE_COLLECTIONS.members}`,
     existingDocId: ADMIN_UID,
@@ -245,7 +251,7 @@ describe('Firestore default-deny security rules', () => {
     await testEnv?.cleanup();
   });
 
-  it('covers all 12 canonical Firestore collections from @ssanta/shared', () => {
+  it('covers all 13 canonical Firestore collections from @ssanta/shared', () => {
     const testedCollections = new Set(COLLECTION_FIXTURES.map((fixture) => fixture.collectionName));
     expect(testedCollections).toEqual(new Set(Object.values(FIRESTORE_COLLECTIONS)));
   });

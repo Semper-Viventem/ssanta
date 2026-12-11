@@ -16,7 +16,7 @@ firebase/
 ├── tsconfig.json                 # Extends root strict NodeNext config (noEmit: true)
 ├── vitest.config.ts              # Vitest config with emulator-safe test/hook timeouts
 ├── tests/
-│   └── firestore.rules.test.ts   # 4-actor x 5-op x 12-collection + collectionGroup deny tests
+│   └── firestore.rules.test.ts   # 4-actor x 5-op x 13-collection + collectionGroup deny tests
 ├── README.md
 └── docs/
     └── architecture.md
@@ -26,7 +26,7 @@ firebase/
 
 - **Zero Client Firestore Surface:** `firestore.rules` denies every `read` and `write` under `match /{document=**}`. Even an authenticated Group Admin (`uid === group.adminUid`) cannot bypass server-side checks for `SANTA_ONLY` wishlists, admin-only exclusions, opt-in admin match-graph disclosure, or anonymous Q&A sender masking.
 - **Admin SDK Exclusivity:** `@ssanta/backend` authenticates to Cloud Firestore using IAM/service-account credentials via `firebase-admin`, which bypasses client rules after verifying Firebase ID tokens, email verification status, and domain secrecy invariants.
-- **Static & Runtime Enforcement:** Root ESLint rules forbid `web/src/` from importing `firebase/firestore`, while `tests/firestore.rules.test.ts` continuously verifies runtime denial against seeded documents across all 12 canonical `FIRESTORE_COLLECTIONS` from `@ssanta/shared` plus `collectionGroup` queries on `members` and `wishlistDigests`.
+- **Static & Runtime Enforcement:** Root ESLint rules forbid `web/src/` from importing `firebase/firestore`, while `tests/firestore.rules.test.ts` continuously verifies runtime denial against seeded documents across all 13 canonical `FIRESTORE_COLLECTIONS` from `@ssanta/shared` plus `collectionGroup` queries on `members` and `wishlistDigests`.
 
 ## Indexes & Hosting Alignment
 
