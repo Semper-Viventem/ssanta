@@ -17,10 +17,10 @@ This document is the single source of truth for the Cloud Firestore collection h
 2. **Strict Subcollection Separation for Secret Data:**
    - Sensitive data — draw assignments, admin-only exclusions, `SANTA_ONLY` wishlists, anonymous Q&A threads/identity maps, pending wishlist digests, and audit records — is stored in dedicated subcollections rather than embedded maps on `groups/{groupId}`.
    - Default group queries read only `groups/{groupId}` and `groups/{groupId}/members`, making it structurally impossible to accidentally serialize match graphs, exclusions, or `santaUid` fields into standard group responses (`PR-3`).
-3. **Opaque Random Identifiers & Hashed Invite Tokens:**
+3. **Opaque Random Identifiers, Hashed Invite Tokens & Short Invite Codes:**
    - All entity IDs (`groupId`, `exclusionId`, `drawId`, `qaThreadId`, `messageId`, `auditEventId`, and wishlist `item.id`) are opaque random UUIDv4 identifiers (`crypto.randomUUID()`).
    - `qaThreadId` and `messageId` are **never** derived from, hashed from, or deterministically correlated with `santaUid`, `gifteeUid`, or `assignmentId` (`architecture-guidelines.md` §3.3).
-   - Raw shareable invite tokens (`INVITE_TOKEN_BYTES = 32`, URL-safe base64url) are **never stored in plaintext in Firestore**. Incoming tokens are hashed with SHA-256 (`inviteTokens/{tokenHash}`) for O(1) lookup, while an authenticated server-side ciphertext (`groups/{groupId}.inviteTokenCiphertext`, AES-256-GCM with `groupId` bound as Additional Authenticated Data) enables the verified group Admin to retrieve the active link on demand or send invite emails (`PR-2`, `PR-3`, `PR-8`).
+   - Raw shareable invite tokens (`INVITE_TOKEN_BYTES = 32`, URL-safe base64url) and short human-typeable invite codes (`XXXX-XXXX`, 8 unambiguous chars from `INVITE_CODE_ALPHABET`) are **never stored in plaintext in Firestore**. Incoming tokens are hashed with SHA-256 (`inviteTokens/{tokenHash}`) and canonical uppercase 8-char invite codes are hashed with SHA-256 (`inviteCodes/{codeHash}`, a top-level O(1) lookup collection mapping `SHA-256(canonicalInviteCode)` → `{ groupId, createdAt }`, default-deny in Firestore security rules, bringing the schema to **13 collections total**). Authenticated server-side ciphertexts on `groups/{groupId}` (`inviteTokenCiphertext` with `groupId` AAD, and `inviteCodeCiphertext` with domain-separated `${groupId}:invite-code` AAD, both AES-256-GCM) enable the verified group Admin to retrieve active invite credentials on demand or send invite emails (`PR-2`, `PR-3`, `PR-8`).
 4. **Atomic Transactions & Bounded Fan-Out:**
    - All multi-document lifecycle transitions run inside Cloud Firestore `runTransaction(...)` blocks so a group can never enter a half-drawn state, retain orphaned exclusions, or deliver stale wishlist digests after a Re-Draw.
    - Named capacity bounds (notably `MAX_GROUP_MEMBERS = 100`) guarantee that the largest atomic transaction — an Admin Re-Draw (`4 + 4N <= 404` writes) — stays comfortably under Cloud Firestore's 500-write transaction limit.
@@ -39,6 +39,7 @@ erDiagram
     USERS ||--o{ MEMBERS : "joins as"
     USERS ||--o{ GROUPS : "administers"
     GROUPS ||--o| INVITE_TOKENS : "indexed by active hash"
+    GROUPS ||--o| INVITE_CODES : "indexed by code hash"
     GROUPS ||--|{ MEMBERS : "contains"
     GROUPS ||--o{ EXCLUSIONS : "restricts pairings"
     GROUPS ||--o{ WISHLISTS : "scopes per member"
@@ -65,11 +66,17 @@ erDiagram
         int memberCount
         string activeDrawId FK
         string inviteTokenHash
+        string inviteCodeHash
     }
     INVITE_TOKENS {
         string tokenHash PK
         string groupId FK
         boolean active
+    }
+    INVITE_CODES {
+        string codeHash PK
+        string groupId FK
+        timestamp createdAt
     }
     MEMBERS {
         string uid PK
@@ -129,7 +136,7 @@ erDiagram
 
 ## 3. Domain Limits & Named Constants (`@ssanta/shared`)
 
-All numeric limits below are defined as named constants in `@ssanta/shared` (never magic numbers, per [architecture-guidelines.md](architecture-guidelines.md) §5.2):
+All domain limits and invite-code constants below are defined as named constants in `@ssanta/shared` (never magic numbers, per [architecture-guidelines.md](architecture-guidelines.md) §5.2):
 
 | Constant Name | Value | Scope & Rationale |
 | --- | --- | --- |
@@ -142,6 +149,16 @@ All numeric limits below are defined as named constants in `@ssanta/shared` (nev
 | `DEFAULT_QA_PAGE_SIZE` | `50` | Default message count returned per page by `GET /qa/threads/:threadId/messages`. |
 | `MAX_QA_PAGE_SIZE` | `100` | Maximum `limit` query parameter accepted by `GET /qa/threads/:threadId/messages`. |
 | `INVITE_TOKEN_BYTES` | `32` | 256 bits of CSPRNG entropy for unguessable shareable invite tokens. |
+| `INVITE_CODE_LENGTH` | `8` | Canonical unformatted length of a short human-typeable invite code (`XXXX-XXXX`). |
+| `INVITE_CODE_SEGMENT_LENGTH` | `4` | Character count per formatted display segment (`XXXX-XXXX`). |
+| `INVITE_CODE_SEPARATOR` | `'-'` | Hyphen separator inserted between display segments (`XXXX-XXXX`). |
+| `INVITE_CODE_ALPHABET` | `'23456789ABCDEFGHJKMNPQRSTVWXYZ'` | 30 unambiguous uppercase alphanumeric characters excluding `0`, `1`, `I`, `L`, `O`, and `U` (`30^8 ≈ 6.56 × 10^11` codes). |
+| `MAX_INVITE_CODE_INPUT_LENGTH` | `32` | Maximum raw input length accepted for `code` before normalization (rejects oversized payloads prior to stripping separators/whitespace). |
+| `MAX_INVITE_CODE_GENERATION_ATTEMPTS` | `5` | Maximum CSPRNG retry attempts if an `inviteCodes/{codeHash}` collision occurs during creation, rotation, or regeneration. |
+| `INVITE_CODE_PREVIEW_RATE_LIMIT_MAX` | `10` | Per-UID maximum `POST /api/v1/invites/code/preview` requests per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS` sliding window (`A-17`). |
+| `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS` | `600_000` | Sliding rate-limit window duration in milliseconds (10 minutes) for `POST /api/v1/invites/code/preview` (`A-17`). |
+| `INVITE_CODE_JOIN_RATE_LIMIT_MAX` | `5` | Per-UID maximum `POST /api/v1/invites/code/join` requests per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS` sliding window (`A-17`). |
+| `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS` | `600_000` | Sliding rate-limit window duration in milliseconds (10 minutes) for `POST /api/v1/invites/code/join` (`A-17`). |
 | `MAX_INVITE_EMAILS_PER_GROUP` | `100` | Cumulative per-group Admin invite-email cap (`A-18`). |
 | `MAX_INVITE_EMAILS_PER_REQUEST` | `20` | Maximum recipient email addresses accepted in a single `POST /invite/emails` request. |
 | `WISHLIST_DIGEST_DEBOUNCE_MINUTES` | `15` | Quiet window for batching post-draw wishlist edit emails (`A-7`). |
@@ -194,9 +211,11 @@ Stores group configuration, lifecycle state, active draw pointer, and invite met
 | `memberCount` | `number` | Required; integer starting at `1` on creation, atomically incremented (`+1`) on Join and decremented (`-1`) on Leave/Remove inside the same Firestore transaction (`1..MAX_GROUP_MEMBERS`). Enables O(1) dashboard summaries and `MAX_GROUP_MEMBERS` checks without subcollection scans. |
 | `status` | `"OPEN" \| "DRAWN" \| "REDRAW_REQUIRED" \| "ARCHIVED"` | Required; starts as `"OPEN"`. |
 | `preArchiveStatus` | `"OPEN" \| "DRAWN" \| "REDRAW_REQUIRED" \| null` | Required; strictly `null` when `status !== "ARCHIVED"`, and non-null prior status when `status === "ARCHIVED"` (`A-16`). |
-| `inviteEnabled` | `boolean` | Required; `true` on creation; atomically set `false` on Draw/Re-Draw completion (`A-3`). Joining requires `status in ["OPEN", "REDRAW_REQUIRED"] && inviteEnabled && inviteTokenHash !== null`. |
+| `inviteEnabled` | `boolean` | Required; `true` on creation; atomically set `false` on Draw/Re-Draw completion (`A-3`). Joining requires `status in ["OPEN", "REDRAW_REQUIRED"] && inviteEnabled && inviteTokenHash !== null` (and `inviteCodeHash !== null` for invite-code joins). |
 | `inviteTokenHash` | `string \| null` | **Server-Only.** 64-char lowercase hex `SHA-256(rawToken)` of active invite link, or `null` when revoked. |
 | `inviteTokenCiphertext` | `string \| null` | **Server-Only.** Versioned AES-256-GCM ciphertext (`v1.<ivB64>.<tagB64>.<ctB64>`) with a 12-byte random IV encrypting the active raw invite token under server key (`INVITE_TOKEN_ENCRYPTION_KEY`) and binding `groupId` as Additional Authenticated Data (AAD) to prevent cross-group ciphertext transplant. Enables the verified Admin to retrieve the active link on demand or send invite emails without storing plaintext tokens. `null` iff `inviteTokenHash === null`. |
+| `inviteCodeHash` | `string \| null` | **Server-Only.** 64-char lowercase hex `SHA-256(canonicalInviteCode)` of the canonical 8-char uppercase invite code (dashes/whitespace stripped), or `null` when revoked or for legacy pre-Feature-004 groups until rotated/regenerated. |
+| `inviteCodeCiphertext` | `string \| null` | **Server-Only.** Versioned AES-256-GCM ciphertext (`v1.<ivB64>.<tagB64>.<ctB64>`) with a 12-byte random IV encrypting the canonical 8-char uppercase invite code under server key (`INVITE_TOKEN_ENCRYPTION_KEY`) and binding domain-separated AAD `${groupId}:invite-code` to prevent cross-group or cross-credential ciphertext transplant. Defaults to `null` for legacy pre-Feature-004 groups until rotated/regenerated; `null` iff `inviteCodeHash === null`. |
 | `inviteEmailCount` | `number` | Required; integer starting at `0`, capped at `MAX_INVITE_EMAILS_PER_GROUP` (`100`, `A-18`). |
 | `activeDrawId` | `string \| null` | Required; `null` while `"OPEN"`, opaque `drawId` once drawn (points to `ACTIVE` or `INVALIDATED` draw). |
 | `drawCount` | `number` | Required; integer starting at `0`, incremented by `1` per Draw / Re-Draw. |
@@ -207,7 +226,8 @@ Stores group configuration, lifecycle state, active draw pointer, and invite met
   - `1 <= memberCount <= MAX_GROUP_MEMBERS` and `memberCount` equals the exact document count of `groups/{groupId}/members`.
   - `(budgetAmount === null) === (budgetCurrency === null)` (budget amount and currency are configured together or both omitted).
   - `(inviteTokenHash === null) === (inviteTokenCiphertext === null)`.
-  - `inviteTokenHash === null => inviteEnabled === false`.
+  - `(inviteCodeHash === null) === (inviteCodeCiphertext === null)`.
+  - `inviteTokenHash === null => inviteCodeHash === null && inviteEnabled === false` (legacy pre-Feature-004 groups may have `inviteTokenHash !== null && inviteCodeHash === null` until rotated or regenerated).
   - `(status === "ARCHIVED") === (preArchiveStatus !== null)`.
   - `status === "OPEN" => activeDrawId === null && drawCount === 0`.
 
@@ -227,6 +247,24 @@ O(1) lookup index resolving hashed invite tokens to their group without scanning
 - **Invariants:**
   - At most one `inviteTokens` document exists per group, and its document ID equals `groups/{groupId}.inviteTokenHash`.
   - Revoked or rotated tokens are deleted atomically and fail join/preview requests with `404 NOT_FOUND` (generic localized invalid/revoked invite error) without exposing group metadata.
+
+---
+
+### 4.3a `inviteCodes/{codeHash}`
+Top-level O(1) lookup collection mapping hashed canonical short human-typeable invite codes (`XXXX-XXXX`) to their group without scanning `groups` or persisting plaintext codes (`PR-2`, `A-17`).
+- **Document Path:** `inviteCodes/{codeHash}` (Document ID = 64-char lowercase hex `SHA-256(canonicalInviteCode)`, where `canonicalInviteCode` is the normalized 8-char uppercase code with dashes and whitespace stripped)
+- **Secrecy Level:** **Server-Only.** Protected by default-deny Firestore security rules; never readable by clients. All preview and join requests require Firebase Auth + verified email (`A-17`) and stricter per-UID rate limits.
+
+| Field | Firestore / TS Type | Constraints & Defaults |
+| --- | --- | --- |
+| `groupId` | `string` | Required; target `groups/{groupId}` ID. |
+| `createdAt` | `Timestamp` | Required; immutable server timestamp. |
+
+- **Invariants:**
+  - At most one `inviteCodes` document exists per group, and every lookup MUST cross-check `groups/{groupId}.inviteCodeHash === codeHash` before honoring a preview or join request (stale or mismatched index entries return `404 NOT_FOUND`).
+  - Created, rotated, revoked, and permanently deleted **atomically alongside `inviteTokens/{tokenHash}`** inside the same Firestore transaction so invite links and short invite codes share an identical lifecycle.
+  - Collision resistance on generation is enforced transactionally before write, retrying up to `MAX_INVITE_CODE_GENERATION_ATTEMPTS` (`5`) times. On rotation (`POST /invite/rotate`), the newly generated code MUST also be strictly distinct from the previous code (`next.codeHash !== g.inviteCodeHash`), retrying within the same `MAX_INVITE_CODE_GENERATION_ATTEMPTS` budget if equal.
+  - Legacy pre-Feature-004 groups have `inviteCodeHash === null`, `inviteCodeCiphertext === null`, and no `inviteCodes` document until the Admin rotates invites (`POST /invite/rotate`) or revokes and re-enables invites (`PATCH /invite`).
 
 ---
 
@@ -435,7 +473,7 @@ Append-only operational and security audit log (`PR-3`, `architecture-guidelines
 | `createdAt` | `Timestamp` | Required; immutable server timestamp. |
 | `metadata` | `map` | Required; strictly privacy-safe scalar operational metadata only (e.g., `{ roundNumber: 2, participantCount: 8 }`, `{ recipientCount: 3 }`). |
 
-- **Zero-PII / Zero-Secret Invariant:** `auditEvents` documents MUST NEVER store email addresses, display names, invite tokens, `Santa -> Giftee` assignment pairs, exclusion pairs, wishlist items, or Q&A message contents.
+- **Zero-PII / Zero-Secret Invariant:** `auditEvents` documents MUST NEVER store email addresses, display names, invite tokens, invite codes, `Santa -> Giftee` assignment pairs, exclusion pairs, wishlist items, or Q&A message contents.
 
 ---
 
@@ -550,7 +588,7 @@ service cloud.firestore {
 Every CI run and rules change MUST execute automated tests against the local **Firebase Emulator Suite** verifying that **100% of direct client SDK operations fail with `PERMISSION_DENIED`**:
 - **Actor Matrix:** Unauthenticated client (`null`), Authenticated Non-Member, Authenticated Participating Member, and Authenticated Group Admin (`uid === group.adminUid`).
 - **Operation Matrix:** `get`, `list`, `create`, `update`, `delete`, plus `collectionGroup` queries on `members` and `wishlistDigests`.
-- **Collection Coverage:** Every collection in §4 (`users`, `groups`, `inviteTokens`, `members`, `exclusions`, `wishlists`, `draws`, `assignments`, `qaThreads`, `messages`, `wishlistDigests`, `auditEvents`).
+- **Collection Coverage:** Every collection in §4 (**13 collections total**: `users`, `groups`, `inviteTokens`, `inviteCodes`, `members`, `exclusions`, `wishlists`, `draws`, `assignments`, `qaThreads`, `messages`, `wishlistDigests`, `auditEvents`).
 
 ---
 
@@ -560,14 +598,14 @@ Every critical lifecycle mutation executes inside a single Cloud Firestore `runT
 
 | Action | Preconditions | Atomic Firestore Writes (Single Transaction) | Post-Commit Side Effects |
 | --- | --- | --- | --- |
-| **Create Group** | Caller authenticated & verified (`A-12`). | Create `groups/{groupId}` (`status: "OPEN"`, `memberCount: 1`, `inviteEnabled: true`, `inviteTokenHash`, `inviteTokenCiphertext` encrypted with `groupId` AAD, `inviteEmailCount: 0`, `drawCount: 0`, `activeDrawId: null`); create `inviteTokens/{tokenHash}` (`active: true`); create `members/{adminUid}` (`role: "ADMIN"`, `isParticipating: input.isParticipating ?? true`); append `GROUP_CREATED` audit event. | None. |
-| **Join Group (Invite Link)** | Caller authenticated & verified (`A-12`); `inviteTokens/{tokenHash}` exists and `active === true`. If already in `members/{uid}`: **idempotent no-op** (`PR-2`). Otherwise: `group.status in ["OPEN", "REDRAW_REQUIRED"]`, `group.inviteEnabled === true`, `group.memberCount < MAX_GROUP_MEMBERS`. | Create `members/{uid}` (`role: "MEMBER"`, `isParticipating: true`, profile snapshots); update `groups/{groupId}` (`memberCount: memberCount + 1`, `updatedAt: now`); append `MEMBER_JOINED` audit event. | None. |
-| **Rotate / Revoke Invite Link** | Caller is Admin; `group.status !== "ARCHIVED"`. | If existing `inviteTokenHash !== null`, delete `inviteTokens/{oldHash}`. On **Rotate** (`POST /invite/rotate`): create `inviteTokens/{newHash}` (`active: true`), update `groups/{groupId}` (`inviteTokenHash: newHash`, `inviteTokenCiphertext: newCt`; leaves `inviteEnabled` unchanged so rotating in `"DRAWN"` or disabled state never silently re-opens joining), append `INVITE_LINK_ROTATED`. On **Revoke** (`DELETE /invite`): update `groups/{groupId}` (`inviteEnabled: false`, `inviteTokenHash: null`, `inviteTokenCiphertext: null`), append `INVITE_LINK_REVOKED`. | None. |
-| **Toggle Invite Enabled (`PATCH /invite`) / Re-Open Post-Draw** | Caller is Admin; `group.status !== "ARCHIVED"`. If `group.status === "DRAWN"` and `inviteEnabled === true`: explicit `confirmRedrawRequired: true` required. | On **Disable (`inviteEnabled: false`)**: update `groups/{groupId}` (`inviteEnabled: false`, preserving `status` and any active token). On **Enable (`inviteEnabled: true`)**: if `inviteTokenHash === null` (previously revoked), atomically generate a fresh invite token, create `inviteTokens/{newHash}` (`active: true`), and store `inviteTokenHash` + `inviteTokenCiphertext` (with `groupId` AAD); update `groups/{groupId}.inviteEnabled = true`. If `group.status === "DRAWN"`: also update `groups/{groupId}.status = "REDRAW_REQUIRED"`, update `draws/{activeDrawId}` (`status: "INVALIDATED"`, `invalidatedAt: now`), update all `PENDING` `wishlistDigests` for `activeDrawId` to `"CANCELLED"`, and append `DRAW_INVALIDATED` audit event. | If transitioned from `DRAWN` -> `REDRAW_REQUIRED`: active Q&A paused; UI displays pending-re-draw notice (`PR-3`). |
+| **Create Group** | Caller authenticated & verified (`A-12`). | Create `groups/{groupId}` (`status: "OPEN"`, `memberCount: 1`, `inviteEnabled: true`, `inviteTokenHash`, `inviteTokenCiphertext` encrypted with `groupId` AAD, `inviteCodeHash`, `inviteCodeCiphertext` encrypted with `${groupId}:invite-code` AAD, `inviteEmailCount: 0`, `drawCount: 0`, `activeDrawId: null`); create `inviteTokens/{tokenHash}` (`active: true`); create `inviteCodes/{codeHash}` (`groupId`, `createdAt`, checking uniqueness up to `MAX_INVITE_CODE_GENERATION_ATTEMPTS`); create `members/{adminUid}` (`role: "ADMIN"`, `isParticipating: input.isParticipating ?? true`); append `GROUP_CREATED` audit event. | None. |
+| **Join Group (Invite Link or Code)** | Caller authenticated & verified (`A-12`); either `inviteTokens/{tokenHash}` exists with `active === true`, or `inviteCodes/{codeHash}` exists and `groups/{groupId}.inviteCodeHash === codeHash`. If already in `members/{uid}`: **idempotent no-op** (`PR-2`). Otherwise: `group.status in ["OPEN", "REDRAW_REQUIRED"]`, `group.inviteEnabled === true`, `group.memberCount < MAX_GROUP_MEMBERS`. | Create `members/{uid}` (`role: "MEMBER"`, `isParticipating: true`, profile snapshots); update `groups/{groupId}` (`memberCount: memberCount + 1`, `updatedAt: now`); append `MEMBER_JOINED` audit event. | None. |
+| **Rotate / Revoke Invite Link & Code** | Caller is Admin; `group.status !== "ARCHIVED"`. | If existing `inviteTokenHash !== null`, delete `inviteTokens/{oldHash}`; if existing `inviteCodeHash !== null`, delete `inviteCodes/{oldCodeHash}`. On **Rotate** (`POST /invite/rotate`): create `inviteTokens/{newHash}` (`active: true`) and `inviteCodes/{newCodeHash}` (with uniqueness retry enforcing both no existing `inviteCodes/{newCodeHash}` collision and strict distinctness from the previous code, `next.codeHash !== g.inviteCodeHash`), update `groups/{groupId}` (`inviteTokenHash: newHash`, `inviteTokenCiphertext: newCt`, `inviteCodeHash: newCodeHash`, `inviteCodeCiphertext: newCodeCt`; leaves `inviteEnabled` unchanged so rotating in `"DRAWN"` or disabled state never silently re-opens joining), append `INVITE_LINK_ROTATED`. On **Revoke** (`DELETE /invite`): update `groups/{groupId}` (`inviteEnabled: false`, `inviteTokenHash: null`, `inviteTokenCiphertext: null`, `inviteCodeHash: null`, `inviteCodeCiphertext: null`), append `INVITE_LINK_REVOKED`. | None. |
+| **Toggle Invite Enabled (`PATCH /invite`) / Re-Open Post-Draw** | Caller is Admin; `group.status !== "ARCHIVED"`. If `group.status === "DRAWN"` and `inviteEnabled === true`: explicit `confirmRedrawRequired: true` required. | On **Disable (`inviteEnabled: false`)**: update `groups/{groupId}` (`inviteEnabled: false`, preserving `status` and any active token/code). On **Enable (`inviteEnabled: true`)**: if `inviteTokenHash === null` (previously revoked), atomically generate a fresh invite token and short invite code, create `inviteTokens/{newHash}` (`active: true`) and `inviteCodes/{newCodeHash}` (with uniqueness retry), and store `inviteTokenHash` + `inviteTokenCiphertext` (`groupId` AAD) and `inviteCodeHash` + `inviteCodeCiphertext` (`${groupId}:invite-code` AAD); update `groups/{groupId}.inviteEnabled = true`. If `group.status === "DRAWN"`: also update `groups/{groupId}.status = "REDRAW_REQUIRED"`, update `draws/{activeDrawId}` (`status: "INVALIDATED"`, `invalidatedAt: now`), update all `PENDING` `wishlistDigests` for `activeDrawId` to `"CANCELLED"`, and append `DRAW_INVALIDATED` audit event. | If transitioned from `DRAWN` -> `REDRAW_REQUIRED`: active Q&A paused; UI displays pending-re-draw notice (`PR-3`). |
 | **Send Invite Emails** | Caller is Admin; `group.status in ["OPEN", "REDRAW_REQUIRED"]`; `group.inviteEnabled === true`; `group.inviteTokenHash !== null`; deduplicated `emails` (`1..MAX_INVITE_EMAILS_PER_REQUEST`); `group.inviteEmailCount + uniqueEmails.length <= MAX_INVITE_EMAILS_PER_GROUP` (`A-18`); rate limit satisfied. | Verify cap and increment `groups/{groupId}.inviteEmailCount` by `uniqueEmails.length` (`updatedAt: now`); append `INVITE_EMAILS_SENT` audit event (`metadata: { recipientCount }` — zero emails). | Decrypt `inviteTokenCiphertext` (with `groupId` AAD) in memory and dispatch localized invitation emails via `NotificationSender` (`PR-8`). |
 | **Remove Member (Admin) / Self-Leave (Member)** | **Self-Leave:** `callerRole === "MEMBER"` and `group.status === "OPEN"` only (`A-9`). **Admin Remove:** Caller is Admin, `targetUid !== adminUid`, `group.status in ["OPEN", "DRAWN", "REDRAW_REQUIRED"]` (explicit confirmation required if `"DRAWN"`). | Delete `members/{targetUid}`; delete `wishlists/{targetUid}` (if exists); query and delete all `exclusions` where `participantUids array-contains targetUid` (`PR-4`); decrement `groups/{groupId}.memberCount` (`-1`, `updatedAt: now`). If `group.status === "DRAWN"`: update `groups/{groupId}` (`status: "REDRAW_REQUIRED"`), update `draws/{activeDrawId}` (`status: "INVALIDATED"`, `invalidatedAt: now`), cancel all `PENDING` `wishlistDigests` for `activeDrawId`, append `DRAW_INVALIDATED`. Append `MEMBER_LEFT` or `MEMBER_REMOVED` audit event. | None. |
 | **Toggle Admin Participation** | Caller is Admin; `group.status in ["OPEN", "DRAWN", "REDRAW_REQUIRED"]` (explicit confirmation required if `"DRAWN"`). | Update `members/{adminUid}.isParticipating`. If toggling `true -> false`: query and delete all `exclusions` where `participantUids array-contains adminUid` (`PR-4`); **preserve** `wishlists/{adminUid}` privately in Firestore (withheld from `GET /wishlists` and `PUT /wishlists/me` until toggled back to `true`, `A-6`). If `group.status === "DRAWN"`: update `groups/{groupId}` (`status: "REDRAW_REQUIRED"`), mark `draws/{activeDrawId}` `"INVALIDATED"`, cancel all `PENDING` `wishlistDigests` for `activeDrawId`, append `DRAW_INVALIDATED`. Append `ADMIN_PARTICIPATION_TOGGLED` audit event. | None. |
 | **Execute Initial Draw** | Caller is Admin; `group.status === "OPEN"`; participating members `N >= 3` (`A-1`); `@ssanta/shared` solver succeeds against current `exclusions`. | Create `draws/{drawId}` (`roundNumber: 1`, `status: "ACTIVE"`, `participantCount: N`); create `N` `assignments/{giverUid}`; create `N` `qaThreads/{threadId}` (`status: "ACTIVE"`); update `groups/{groupId}` (`status: "DRAWN"`, `inviteEnabled: false`, `activeDrawId: drawId`, `drawCount: 1`); append `DRAW_EXECUTED` audit event. | Dispatch mandatory localized Draw Ready emails (`PR-8`, `A-15`). |
 | **Execute Re-Draw** | Caller is Admin; `group.status in ["DRAWN", "REDRAW_REQUIRED"]`; explicit Admin confirmation; participating members `N >= 3`; `@ssanta/shared` solver succeeds (uniform independent sampling, `A-14`). | Mark prior `draws/{oldDrawId}` `"SUPERSEDED"` (`supersededAt: now`); mark all prior `ACTIVE` `qaThreads` for `oldDrawId` `"ARCHIVED"` (`A-4`); mark all prior `PENDING` `wishlistDigests` for `oldDrawId` `"CANCELLED"` (`A-7`, `PR-5`); create `draws/{newDrawId}` (`roundNumber: drawCount + 1`, `status: "ACTIVE"`, `participantCount: N`); create `N` new `assignments/{giverUid}`; create `N` new `qaThreads/{newThreadId}` (`status: "ACTIVE"`); preserve all `wishlists` (transferring `SANTA_ONLY` access via `activeDrawId`); update `groups/{groupId}` (`status: "DRAWN"`, `inviteEnabled: false`, `activeDrawId: newDrawId`, `drawCount: drawCount + 1`); append `REDRAW_EXECUTED` audit event. *(Max `4 + 4N <= 404` writes.)* | Dispatch mandatory localized Re-Draw emails (`PR-8`, `A-15`). |
 | **Archive / Unarchive Group** | Caller is Admin. **Archive:** `status in ["OPEN", "DRAWN", "REDRAW_REQUIRED"]`. **Unarchive:** `status === "ARCHIVED"`. | **Archive:** Update `groups/{groupId}` (`preArchiveStatus: status`, `status: "ARCHIVED"`); if `activeDrawId !== null`, cancel all `PENDING` `wishlistDigests` for `activeDrawId`; append `GROUP_ARCHIVED`. **Unarchive:** Update `groups/{groupId}` (`status: preArchiveStatus`, `preArchiveStatus: null`); append `GROUP_UNARCHIVED` (`A-16`). | None. |
-| **Permanent Delete Group** | Caller is Admin; explicit confirmation (`PR-3`). | **Phase 1 (Atomic Transaction, `<= 102` writes):** Delete `inviteTokens/{inviteTokenHash}` (if non-null); delete all `groups/{groupId}/members/*` docs (immediately removing group from every member dashboard); delete `groups/{groupId}` (immediately returning `404` on all API routes). | **Phase 2 (Idempotent Background/Post-Commit Purge):** Execute `firestore.recursiveDelete(groupRef)` to purge remaining subcollections (`exclusions`, `wishlists`, `draws`, `assignments`, `qaThreads`, `messages`, `wishlistDigests`, `auditEvents`). |
+| **Permanent Delete Group** | Caller is Admin; explicit confirmation (`PR-3`). | **Phase 1 (Atomic Transaction, `<= 103` writes):** Delete `inviteTokens/{inviteTokenHash}` (if non-null) and `inviteCodes/{inviteCodeHash}` (if non-null); delete all `groups/{groupId}/members/*` docs (immediately removing group from every member dashboard); delete `groups/{groupId}` (immediately returning `404` on all API routes). | **Phase 2 (Idempotent Background/Post-Commit Purge):** Execute `firestore.recursiveDelete(groupRef)` to purge remaining subcollections (`exclusions`, `wishlists`, `draws`, `assignments`, `qaThreads`, `messages`, `wishlistDigests`, `auditEvents`). |

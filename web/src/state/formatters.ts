@@ -2,6 +2,32 @@ import { isValidIsoCalendarDate, type Locale } from '@ssanta/shared';
 
 const UTC_TIME_ZONE = 'UTC';
 const UTC_MIDNIGHT_SUFFIX = 'T00:00:00.000Z';
+const SAMPLE_CURRENCY_AMOUNT = 0;
+const CURRENCY_PART_TYPE = 'currency';
+const CURRENCY_LABEL_SEPARATOR = ' — ';
+
+export function formatCurrencyOptionLabel(code: string, locale: Locale): string {
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) return code;
+  try {
+    const displayNames = new Intl.DisplayNames([locale], { type: 'currency' });
+    const name = displayNames.of(normalized);
+    const parts = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: normalized,
+      currencyDisplay: 'narrowSymbol',
+    }).formatToParts(SAMPLE_CURRENCY_AMOUNT);
+    const symbol = parts.find((part) => part.type === CURRENCY_PART_TYPE)?.value;
+    if (name && name !== normalized) {
+      return symbol && symbol !== normalized
+        ? `${symbol}${CURRENCY_LABEL_SEPARATOR}${name} (${normalized})`
+        : `${name} (${normalized})`;
+    }
+    return normalized;
+  } catch {
+    return normalized;
+  }
+}
 
 export function formatBudget(
   amount: number | null,

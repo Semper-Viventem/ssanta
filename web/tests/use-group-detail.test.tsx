@@ -59,7 +59,12 @@ const err = (st: number, c: S.ApiErrorCode, k: S.I18nMessageKey) => new ApiClien
 const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
   ({
     getGroupDetail: ok(BASE),
-    getGroupInvite: ok({ ...META, inviteToken: 'srv', inviteUrl: `${U}srv` }),
+    getGroupInvite: ok({
+      ...META,
+      inviteToken: 'srv',
+      inviteUrl: `${U}srv`,
+      inviteCode: 'K9M4-X7P2',
+    }),
     archiveGroup: ok({ id: 'g1', status: 'ARCHIVED', preArchiveStatus: 'OPEN', updatedAt: TS }),
     unarchiveGroup: ok({ id: 'g1', status: 'OPEN', preArchiveStatus: null, updatedAt: TS }),
     removeMember: ok({
@@ -72,6 +77,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
     rotateGroupInvite: ok({
       inviteToken: 'rot',
       inviteUrl: `${U}rot`,
+      inviteCode: 'W8N3-Y6Q4',
       inviteEnabled: true,
       rotatedAt: TS,
     }),
@@ -85,7 +91,11 @@ const mount = (o: Partial<H.UseGroupDetailOptions>) =>
 describe('useGroupDetail', () => {
   it('hydrates initialInvite, scrubs history once, fetches ADMIN invite, skips MEMBER, maps 403/404', async () => {
     const [cSeed, onClear] = [mk(), vi.fn()];
-    const seed: H.InitialInviteCredentials | null = { inviteToken: 'seed', inviteUrl: `${U}seed` };
+    const seed: H.InitialInviteCredentials | null = {
+      inviteToken: 'seed',
+      inviteUrl: `${U}seed`,
+      inviteCode: 'K9M4-X7P2',
+    };
     const hSeed = renderHook(
       (p: { inv: H.InitialInviteCredentials | null }) =>
         H.useGroupDetail({
@@ -100,6 +110,7 @@ describe('useGroupDetail', () => {
     hSeed.rerender({ inv: null });
     await waitFor(() => expect(hSeed.result.current.status).toBe('ready'));
     expect(hSeed.result.current.inviteCredentials?.inviteToken).toBe('seed');
+    expect(hSeed.result.current.inviteCredentials?.inviteCode).toBe('K9M4-X7P2');
     expect(cSeed.getGroupInvite).not.toHaveBeenCalled();
     expect(onClear).toHaveBeenCalledTimes(1);
 
@@ -107,6 +118,7 @@ describe('useGroupDetail', () => {
     const [hAdm, hMem] = [mount({ groupsApiClient: cAdm }), mount({ groupsApiClient: cMem })];
     await waitFor(() => expect(hAdm.result.current.inviteStatus).toBe('ready'));
     expect(hAdm.result.current.inviteCredentials?.inviteToken).toBe('srv');
+    expect(hAdm.result.current.inviteCredentials?.inviteCode).toBe('K9M4-X7P2');
     expect(cAdm.getGroupInvite).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(hMem.result.current.status).toBe('ready'));
     expect(hMem.result.current.inviteStatus).toBe('idle');
@@ -133,11 +145,19 @@ describe('useGroupDetail', () => {
       await r.current.archiveGroup();
       await r.current.unarchiveGroup();
       await r.current.rotateInvite();
+    });
+    expect(r.current.inviteCredentials).toMatchObject({
+      inviteToken: 'rot',
+      inviteUrl: `${U}rot`,
+      inviteCode: 'W8N3-Y6Q4',
+    });
+    await act(async () => {
       await r.current.revokeInvite();
       await r.current.leaveGroup();
     });
     expect(r.current.group?.status).toBe('OPEN');
     expect(r.current.inviteCredentials?.hasActiveToken).toBe(false);
+    expect(r.current.inviteCredentials?.inviteCode).toBeNull();
     expect(onExit).toHaveBeenCalledTimes(1);
     const rej = vi.fn().mockRejectedValue(err(409, 'GROUP_ARCHIVED', 'errors.groupArchived'));
     const hErr = mount({ groupsApiClient: mk({ archiveGroup: rej }) });
@@ -157,6 +177,7 @@ describe('useGroupDetail isolation, busy guard & invite credential preservation'
       hasActiveToken: true,
       inviteToken: null,
       inviteUrl: null,
+      inviteCode: null,
     }));
     const c1 = mk({ updateGroupInviteSettings: toggle });
     const h1 = mount({ groupsApiClient: c1 });
@@ -167,8 +188,39 @@ describe('useGroupDetail isolation, busy guard & invite credential preservation'
       hasActiveToken: true,
       inviteToken: 'srv',
       inviteUrl: `${U}srv`,
+      inviteCode: 'K9M4-X7P2',
+    });
+    await act(() => h1.result.current.updateInviteSettings({ inviteEnabled: true }));
+    expect(h1.result.current.inviteCredentials).toMatchObject({
+      inviteEnabled: true,
+      hasActiveToken: true,
+      inviteToken: 'srv',
+      inviteUrl: `${U}srv`,
+      inviteCode: 'K9M4-X7P2',
     });
     expect(c1.getGroupInvite).toHaveBeenCalledTimes(1);
+
+    const regen = vi.fn(async () => ({
+      groupId: 'g1',
+      status: 'OPEN' as const,
+      inviteEnabled: true,
+      hasActiveToken: true,
+      inviteToken: 'reg',
+      inviteUrl: `${U}reg`,
+      inviteCode: 'R4T7-Z2V5',
+    }));
+    const hReg = mount({ groupsApiClient: mk({ updateGroupInviteSettings: regen }) });
+    await waitFor(() => expect(hReg.result.current.inviteStatus).toBe('ready'));
+    await act(() => hReg.result.current.revokeInvite());
+    expect(hReg.result.current.inviteCredentials?.inviteCode).toBeNull();
+    await act(() => hReg.result.current.updateInviteSettings({ inviteEnabled: true }));
+    expect(hReg.result.current.inviteCredentials).toMatchObject({
+      inviteEnabled: true,
+      hasActiveToken: true,
+      inviteToken: 'reg',
+      inviteUrl: `${U}reg`,
+      inviteCode: 'R4T7-Z2V5',
+    });
 
     const getInv = vi
       .fn()
@@ -178,15 +230,19 @@ describe('useGroupDetail isolation, busy guard & invite credential preservation'
         inviteEnabled: false,
         inviteToken: 'rec',
         inviteUrl: `${U}rec`,
+        inviteCode: 'K9M4-X7P2',
       });
     const c2 = mk({ getGroupInvite: getInv, updateGroupInviteSettings: toggle });
     const h2 = mount({ groupsApiClient: c2 });
     await waitFor(() => expect(h2.result.current.inviteStatus).toBe('error'));
     await act(() => h2.result.current.updateInviteSettings({ inviteEnabled: false }));
     await waitFor(() => expect(h2.result.current.inviteCredentials?.inviteUrl).toBe(`${U}rec`));
+    expect(h2.result.current.inviteCredentials?.inviteCode).toBe('K9M4-X7P2');
     expect(getInv).toHaveBeenCalledTimes(2);
   });
+});
 
+describe('useGroupDetail isolation & busy guard', () => {
   it('isolates groupId switches, ignores stale mutations, and blocks synchronous double-submit', async () => {
     let resolveDelete: (() => void) | undefined;
     let resolveArchive: ((v: S.ArchiveGroupResponse) => void) | undefined;

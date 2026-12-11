@@ -14,6 +14,8 @@ const T2 = '2026-12-10T21:00:00.000Z';
 const BASE = 'https://santa.example.com';
 const G = S.GROUPS_ENDPOINT_PATH;
 const INV = S.INVITES_ENDPOINT_PATH;
+const CODE_PREV = S.INVITES_CODE_PREVIEW_ENDPOINT_PATH;
+const CODE_JOIN = S.INVITES_CODE_JOIN_ENDPOINT_PATH;
 const REDRAW = 'errors.redrawConfirmationRequired';
 const CFG = loadServerConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent', APP_BASE_URL: BASE });
 const mk = (uid: string, name: string, emailVerified = true): VerifiedAuthUser => ({
@@ -38,6 +40,7 @@ const err = (r: Res, st: number, code: string, key?: string) => {
   const e = S.ApiErrorEnvelopeSchema.parse(r.json()).error;
   expect([r.statusCode, e.code]).toEqual([st, code]);
   if (key) expect(e.messageKey).toBe(key);
+  return e;
 };
 const hdr = (r: Res, st: number, cc: string) =>
   expect([r.statusCode, r.headers['cache-control']]).toEqual([st, cc]);
@@ -80,9 +83,11 @@ afterEach(async () => {
 });
 
 describe('Auth, verification, and path-param guards', () => {
-  it('enforces 401/403 across all 9 routes and rejects bad path params before repo', async () => {
+  it('enforces 401/403 across all 11 routes and rejects bad path params before repo', async () => {
     const { repo, req } = setup();
     const routes: Array<readonly [M, string, string, object?]> = [
+      ['POST', CODE_PREV, 'member', { code: 'K9M4-X7P2' }],
+      ['POST', CODE_JOIN, 'member', { code: 'K9M4-X7P2' }],
       ['GET', `${INV}/t`, 'member'],
       ['POST', `${INV}/t/join`, 'member'],
       ['GET', `${G}/g/invite`, 'admin'],
@@ -93,12 +98,12 @@ describe('Auth, verification, and path-param guards', () => {
       ['DELETE', `${G}/g/members/u1`, 'admin'],
       ['PATCH', `${G}/g/admin-participation`, 'admin', { isParticipating: false }],
     ];
-    for (const [m, url] of routes) {
-      err(await req(m, url), 401, 'UNAUTHENTICATED');
-      err(await req(m, url, 'unv'), 403, 'EMAIL_NOT_VERIFIED');
+    for (const [m, url, , body] of routes) {
+      err(await req(m, url, undefined, body), 401, 'UNAUTHENTICATED');
+      err(await req(m, url, 'unv', body), 403, 'EMAIL_NOT_VERIFIED');
     }
     for (const id of ['foo%2Fbar', '.%20', '..%20', '__reserved__', 'bad%00id', 'bad%7Fid']) {
-      for (const [m, url, tok, body] of routes.slice(2))
+      for (const [m, url, tok, body] of routes.slice(4))
         err(await req(m, url.replace('/g/', `/${id}/`), tok, body), 400, 'VALIDATION_ERROR');
       err(await req('DELETE', `${G}/g1/members/${id}`, 'admin'), 400, 'VALIDATION_ERROR');
     }
@@ -111,30 +116,61 @@ describe('Auth, verification, and path-param guards', () => {
 });
 
 describe('Admin invite management', () => {
-  it('supports GET, rotate, revoke, and PATCH including DRAWN confirmation gate', async () => {
+  it('supports GET, rotate, revoke, and PATCH including inviteCode and DRAWN gate', async () => {
     const { repo, req, create } = setup();
-    const { group, inviteToken } = await create();
+    const { group, inviteToken, inviteCode } = await create();
     const url = `${G}/${group.id}/invite`;
     const creds = await req('GET', url, 'admin');
     hdr(creds, 200, 'no-store');
     const c = S.InviteCredentialsSchema.parse(creds.json());
-    expect([c.inviteToken, c.inviteUrl]).toEqual([inviteToken, `${BASE}/invite/${inviteToken}`]);
+    expect([c.inviteToken, c.inviteUrl, c.inviteCode]).toEqual([
+      inviteToken,
+      `${BASE}/invite/${inviteToken}`,
+      inviteCode,
+    ]);
     err(await req('GET', url, 'member'), 403, 'FORBIDDEN');
     const dis = await req('PATCH', url, 'admin', { inviteEnabled: false });
     hdr(dis, 200, 'no-store');
-    expect(S.UpdateInviteSettingsResponseSchema.parse(dis.json()).inviteToken).toBeNull();
+    const dRes = S.UpdateInviteSettingsResponseSchema.parse(dis.json());
+    expect([dRes.inviteToken, dRes.inviteCode]).toEqual([null, null]);
+    const resOn = S.UpdateInviteSettingsResponseSchema.parse(
+      (await req('PATCH', url, 'admin', { inviteEnabled: true })).json(),
+    );
+    expect([resOn.hasActiveToken, resOn.inviteToken, resOn.inviteCode]).toEqual([true, null, null]);
+    await req('PATCH', url, 'admin', { inviteEnabled: false });
     nowIso = T2;
     const rot = await req('POST', `${url}/rotate`, 'admin');
     hdr(rot, 200, 'no-store');
     const rd = S.RotateInviteResponseSchema.parse(rot.json());
-    expect([rd.inviteEnabled, rd.inviteToken !== inviteToken]).toEqual([false, true]);
+    expect([
+      rd.inviteEnabled,
+      rd.inviteToken !== inviteToken,
+      rd.inviteCode !== inviteCode,
+    ]).toEqual([false, true, true]);
     expect((await req('GET', `${INV}/${inviteToken}`, 'member')).statusCode).toBe(404);
+    err(
+      await req('POST', CODE_PREV, 'member', { code: inviteCode }),
+      404,
+      'NOT_FOUND',
+      'errors.invalidInvite',
+    );
     const rev = await req('DELETE', url, 'admin');
     hdr(rev, 200, 'private, no-cache');
     expect(S.RevokeInviteResponseSchema.parse(rev.json()).hasActiveToken).toBe(false);
     const nul = S.InviteCredentialsSchema.parse((await req('GET', url, 'admin')).json());
-    expect([nul.hasActiveToken, nul.inviteToken, nul.inviteUrl]).toEqual([false, null, null]);
+    expect([nul.hasActiveToken, nul.inviteToken, nul.inviteUrl, nul.inviteCode]).toEqual([
+      false,
+      null,
+      null,
+      null,
+    ]);
     expect((await req('GET', `${INV}/${rd.inviteToken}`, 'member')).statusCode).toBe(404);
+    err(
+      await req('POST', CODE_PREV, 'member', { code: rd.inviteCode }),
+      404,
+      'NOT_FOUND',
+      'errors.invalidInvite',
+    );
     repo.seedDrawRound(group.id, { drawId: 'drw-1', roundNumber: 1, drawnAt: T2 });
     err(await req('PATCH', url, 'admin', { inviteEnabled: true }), 409, 'CONFLICT', REDRAW);
     const ok = await req('PATCH', url, 'admin', {
@@ -142,10 +178,15 @@ describe('Admin invite management', () => {
       confirmRedrawRequired: true,
     });
     const re = S.UpdateInviteSettingsResponseSchema.parse(ok.json());
-    expect([re.status, re.inviteUrl]).toEqual([
+    expect([re.status, re.inviteUrl, re.inviteCode !== null]).toEqual([
       'REDRAW_REQUIRED',
       `${BASE}/invite/${re.inviteToken}`,
+      true,
     ]);
+    const rec = repo.groups.get(group.id)!;
+    rec.inviteCodeCiphertext = null;
+    const legacy = S.InviteCredentialsSchema.parse((await req('GET', url, 'admin')).json());
+    expect([legacy.hasActiveToken, legacy.inviteCode]).toEqual([true, null]);
   });
 });
 
@@ -193,6 +234,123 @@ describe('Invite preview, join, and rate limiting', () => {
   });
 });
 
+describe('Invite code preview, join, validation, and conflicts', () => {
+  it('validates code bodies, previews/joins case-insensitively, and enforces conflicts', async () => {
+    const { profiles, repo, req, create } = setup();
+    const { group, inviteCode } = await create();
+    const badCodeBodies: object[] = [{}, { code: 123 }, { code: '0000-0000' }, { code: 'BAD' }];
+    for (const body of badCodeBodies) {
+      const e = err(
+        await req('POST', CODE_PREV, 'member', body),
+        400,
+        'VALIDATION_ERROR',
+        'errors.invalidInviteCode',
+      );
+      expect(e.details).toEqual({
+        fields: [{ path: 'code', messageKey: 'errors.invalidInviteCode' }],
+      });
+    }
+    const jBad = err(
+      await req('POST', CODE_JOIN, 'member', { code: '' }),
+      400,
+      'VALIDATION_ERROR',
+      'errors.invalidInviteCode',
+    );
+    expect(jBad.details).toEqual({
+      fields: [{ path: 'code', messageKey: 'errors.invalidInviteCode' }],
+    });
+    err(
+      await req('POST', CODE_PREV, 'member', { code: inviteCode, extra: true }),
+      400,
+      'VALIDATION_ERROR',
+      'errors.validationFailed',
+    );
+    err(
+      await req('POST', CODE_JOIN, 'member', { code: inviteCode, extra: true }),
+      400,
+      'VALIDATION_ERROR',
+      'errors.validationFailed',
+    );
+    const unknown = inviteCode === 'K9M4-X7P2' ? 'W8N3-Y6Q4' : 'K9M4-X7P2';
+    err(
+      await req('POST', CODE_PREV, 'member', { code: unknown }),
+      404,
+      'NOT_FOUND',
+      'errors.invalidInvite',
+    );
+    err(
+      await req('POST', CODE_JOIN, 'member', { code: unknown }),
+      404,
+      'NOT_FOUND',
+      'errors.invalidInvite',
+    );
+
+    const messy = `  ${inviteCode.toLowerCase().replace('-', ' ')}  `;
+    const prev = await req('POST', CODE_PREV, 'member', { code: messy });
+    hdr(prev, 200, 'no-store');
+    const p = S.InvitePreviewSchema.parse(prev.json());
+    expect([p.groupId, p.organizerDisplayName, p.canJoin]).toEqual([group.id, 'Alice', true]);
+    expect(prev.body).not.toContain(ADMIN.email);
+
+    const compact = inviteCode.toLowerCase().replace('-', '');
+    const joined = await req('POST', CODE_JOIN, 'member', { code: compact });
+    hdr(joined, 201, 'private, no-cache');
+    expect(profiles.has(MEMBER.uid)).toBe(true);
+    expect(S.JoinGroupResponseSchema.parse(joined.json())).toEqual({
+      groupId: group.id,
+      joined: true,
+      alreadyMember: false,
+    });
+    const idem = await req('POST', CODE_JOIN, 'member', { code: inviteCode });
+    hdr(idem, 200, 'private, no-cache');
+    expect(S.JoinGroupResponseSchema.parse(idem.json())).toEqual({
+      groupId: group.id,
+      joined: false,
+      alreadyMember: true,
+    });
+
+    await req('PATCH', `${G}/${group.id}/invite`, 'admin', { inviteEnabled: false });
+    err(await req('POST', CODE_JOIN, 'carol', { code: inviteCode }), 409, 'INVITE_DISABLED');
+    await req('PATCH', `${G}/${group.id}/invite`, 'admin', { inviteEnabled: true });
+    const f = {
+      displayName: 'F',
+      avatarUrl: null,
+      role: 'MEMBER' as const,
+      isParticipating: true,
+      joinedAt: T1,
+    };
+    for (let i = 0; i < S.MAX_GROUP_MEMBERS - 2; i += 1)
+      repo.seedMember(group.id, { ...f, uid: `c-${i}` });
+    err(
+      await req('POST', CODE_JOIN, 'carol', { code: inviteCode }),
+      409,
+      'CONFLICT',
+      'errors.groupFull',
+    );
+    await req('POST', `${G}/${group.id}/archive`, 'admin');
+    err(await req('POST', CODE_JOIN, 'carol', { code: inviteCode }), 409, 'GROUP_ARCHIVED');
+  });
+});
+
+describe('Invite code 10-minute sliding-window rate limits', () => {
+  it('enforces 429 + Retry-After at 11th code preview and 6th code join', async () => {
+    const { req, create } = setup();
+    const { inviteCode } = await create();
+    for (let i = 0; i < S.INVITE_CODE_PREVIEW_RATE_LIMIT_MAX; i += 1) {
+      expect((await req('POST', CODE_PREV, 'carol', { code: inviteCode })).statusCode).toBe(200);
+    }
+    const prevLim = await req('POST', CODE_PREV, 'carol', { code: inviteCode });
+    err(prevLim, 429, 'RATE_LIMITED');
+    expect(Number(prevLim.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < S.INVITE_CODE_JOIN_RATE_LIMIT_MAX; i += 1) {
+      expect((await req('POST', CODE_JOIN, 'admin', { code: inviteCode })).statusCode).toBe(200);
+    }
+    const joinLim = await req('POST', CODE_JOIN, 'admin', { code: inviteCode });
+    err(joinLim, 429, 'RATE_LIMITED');
+    expect(Number(joinLim.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('Member controls and live Pino log redaction', () => {
   it('enforces leave, admin remove, and admin participation toggle across lifecycle', async () => {
     const { repo, req, create } = setup();
@@ -232,21 +390,34 @@ describe('Member controls and live Pino log redaction', () => {
     ]);
   });
 
-  it('redacts raw invite tokens, invite URLs, referers, and emails in live Fastify Pino logs', async () => {
+  it('redacts raw invite tokens, invite codes, URLs, referers, and emails in live Pino logs', async () => {
     const chunks: string[] = [];
     const stream = new Writable({ write: (c, _e, cb) => (chunks.push(String(c)), cb()) });
     const { req, create } = setup(stream);
-    const { group, inviteToken, inviteUrl } = await create('Secret Log Check');
+    const { group, inviteToken, inviteUrl, inviteCode } = await create('Secret Log Check');
     const referer = `https://app.example/invite/${inviteToken}`;
     await req('GET', `${INV}/${inviteToken}`, 'member', undefined, { referer });
     await req('POST', `${INV}/${inviteToken}/join`, 'member', {}, { referer });
+    await req('POST', CODE_PREV, 'carol', { code: inviteCode });
+    await req('POST', CODE_JOIN, 'carol', { code: inviteCode });
     await req('GET', `${G}/${group.id}/invite`, 'admin');
     const rotRes = await req('POST', `${G}/${group.id}/invite/rotate`, 'admin');
     const rot = S.RotateInviteResponseSchema.parse(rotRes.json());
     const logs = chunks.join('');
     expect(logs).toContain('/api/v1/invites/[REDACTED]');
-    for (const s of [inviteToken, inviteUrl, rot.inviteToken, rot.inviteUrl])
-      expect(logs).not.toContain(s);
+    expect(logs).toContain(CODE_PREV);
+    expect(logs).toContain(CODE_JOIN);
+    const secrets = [
+      inviteToken,
+      inviteUrl,
+      inviteCode,
+      S.normalizeInviteCode(inviteCode)!,
+      rot.inviteToken,
+      rot.inviteUrl,
+      rot.inviteCode,
+      S.normalizeInviteCode(rot.inviteCode)!,
+    ];
+    for (const s of secrets) expect(logs).not.toContain(s);
     for (const email of [ADMIN.email, MEMBER.email]) expect(logs).not.toContain(email);
   });
 });

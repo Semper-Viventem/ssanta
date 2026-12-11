@@ -9,6 +9,7 @@ const [HTTP_FORBIDDEN, HTTP_NOT_FOUND] = [403, 404] as const;
 export type InitialInviteCredentials = {
   readonly inviteToken: string;
   readonly inviteUrl: string;
+  readonly inviteCode: string | null;
 };
 export type GroupDetailStatus = 'loading' | 'ready' | 'not-found' | 'forbidden' | 'error';
 export type InviteLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -32,7 +33,7 @@ interface Snap {
 }
 type InvFields = Pick<
   S.InviteCredentials,
-  'inviteEnabled' | 'hasActiveToken' | 'inviteToken' | 'inviteUrl'
+  'inviteEnabled' | 'hasActiveToken' | 'inviteToken' | 'inviteUrl' | 'inviteCode'
 >;
 type Updater = (prev: Snap) => Snap;
 interface TaskOutcome {
@@ -64,7 +65,12 @@ const REVOKED: InvFields = {
   hasActiveToken: false,
   inviteToken: null,
   inviteUrl: null,
+  inviteCode: null,
 };
+const seedCreds = (inv: S.GroupAdminMeta, seed: InitialInviteCredentials): S.InviteCredentials => ({
+  ...inv,
+  ...seed,
+});
 const rnd = (g: S.GroupDetail, st: S.GroupStatus) => (st === 'DRAWN' ? g.activeDrawRound : null);
 function loadFailure(e: unknown): Pick<Snap, 'status' | 'errorKey'> {
   const errorKey = resolveAuthErrorMessageKey(e, 'common.unexpectedError');
@@ -79,16 +85,19 @@ function loadFailure(e: unknown): Pick<Snap, 'status' | 'errorKey'> {
 function patchInv(prev: Snap, p: InvFields, nextSt?: S.GroupStatus): Snap {
   const g = prev.group;
   const b = prev.inviteCredentials ?? g?.invite;
-  const keep = p.hasActiveToken && p.inviteToken === null && p.inviteUrl === null;
+  const keep =
+    p.hasActiveToken && p.inviteToken === null && p.inviteUrl === null && p.inviteCode === null;
   const inviteToken = keep ? (prev.inviteCredentials?.inviteToken ?? null) : p.inviteToken;
   const inviteUrl = keep ? (prev.inviteCredentials?.inviteUrl ?? null) : p.inviteUrl;
-  const inviteCredentials = {
+  const inviteCode = keep ? (prev.inviteCredentials?.inviteCode ?? null) : p.inviteCode;
+  const inviteCredentials: S.InviteCredentials = {
     inviteEmailCount: b?.inviteEmailCount ?? 0,
     inviteEmailCap: b?.inviteEmailCap ?? 1,
     inviteEnabled: p.inviteEnabled,
     hasActiveToken: p.hasActiveToken,
     inviteToken,
     inviteUrl,
+    inviteCode,
   };
   const st = nextSt ?? g?.status;
   const inv = g?.invite
@@ -301,7 +310,7 @@ export function useGroupDetail(o: UseGroupDetailOptions): GroupDetailState {
           const [isAdmin, seed] = [group.currentUser.role === 'ADMIN', refs.current.seed];
           const okSeed =
             useSeed && isAdmin && seed?.groupId === gid && group.invite?.hasActiveToken;
-          const creds = okSeed && group.invite ? { ...group.invite, ...seed.invite } : null;
+          const creds = okSeed && group.invite ? seedCreds(group.invite, seed.invite) : null;
           const inviteStatus: InviteLoadStatus = creds ? 'ready' : isAdmin ? 'loading' : 'idle';
           refs.current.inviteUrl = creds?.inviteUrl ?? null;
           setSnap({ ...INIT, status: 'ready', group, inviteStatus, inviteCredentials: creds });

@@ -69,25 +69,25 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
 - `error.code`: Canonical machine-readable error code from `@ssanta/shared` (see §1.5).
 - `error.messageKey`: Typed i18n message key from `@ssanta/shared` (zero hardcoded English prose; `web/` resolves localized copy).
 - `error.details`: Optional structured, privacy-safe metadata (e.g., validation field paths + i18n keys, `minRequired`, `participatingCount`, `cap`, `sentCount`, `retryAfterSeconds`).
-- **Zero-Leak Invariant (`architecture-guidelines.md` §5.3):** Error payloads and backend logs MUST NEVER contain raw stack traces, Firestore document paths, user emails, ID tokens, invite tokens, exclusion pairs, `SANTA_ONLY` wishlist items, Q&A message content, or Secret Santa assignment pairs.
+- **Zero-Leak Invariant (`architecture-guidelines.md` §5.3):** Error payloads and backend logs MUST NEVER contain raw stack traces, Firestore document paths, user emails, ID tokens, invite tokens, invite codes, exclusion pairs, `SANTA_ONLY` wishlist items, Q&A message content, or Secret Santa assignment pairs.
 
 ### 1.5 Canonical Error Codes
 
 | Code | HTTP Status | Description & Typical Triggers |
 | --- | --- | --- |
-| `UNAUTHENTICATED` | `401` | Missing, malformed, expired, or invalid Firebase ID token (including unauthenticated `GET /invites/:token` per `A-17`). |
+| `UNAUTHENTICATED` | `401` | Missing, malformed, expired, or invalid Firebase ID token (including unauthenticated `GET /invites/:token` and `POST /invites/code/*` per `A-17`). |
 | `EMAIL_NOT_VERIFIED` | `403` | Valid Firebase ID token, but `email_verified !== true` on an endpoint requiring email verification (`PR-1`, `A-12`). |
 | `FORBIDDEN` | `403` | Verified caller lacks required group membership, `ADMIN` role, participation eligibility, or thread/wishlist ownership. |
-| `NOT_FOUND` | `404` | Group, member, exclusion, invite token, active assignment (e.g., non-participating Admin), or authorized Q&A thread not found. |
+| `NOT_FOUND` | `404` | Group, member, exclusion, invite token, invite code, active assignment (e.g., non-participating Admin), or authorized Q&A thread not found. |
 | `VALIDATION_ERROR` | `400` | Request body, path, or query failed Zod schema validation (invalid URL scheme, missing `confirmDelete`/`confirmRedraw`, self-exclusion, non-participating member in exclusion, etc.). |
 | `CONFLICT` | `409` | Lifecycle state or uniqueness conflict (e.g., `/draw` on `DRAWN` group, `/redraw` on `OPEN` group, `/leave` post-draw or by Admin, duplicate exclusion, missing `confirmRedrawRequired: true` on post-draw adjustment, `GET /my-assignment` when not `DRAWN`/`ARCHIVED`-from-`DRAWN`, or `POST /qa/threads/:threadId/messages` when `group.status === "REDRAW_REQUIRED"`). |
 | `DRAW_INFEASIBLE` | `422` | Participating roster size meets minimum, but configured exclusion rules leave zero valid derangements (`PR-4`, `PR-5`). |
 | `MIN_PARTICIPANTS_NOT_MET` | `422` | Fewer than `MIN_PARTICIPANTS_FOR_DRAW` (`3`) participating members exist when running draw or re-draw (`A-1`). |
 | `SPOILER_CONFIRMATION_REQUIRED` | `400` | `POST /api/v1/groups/:groupId/draw/disclose` invoked without `{ "confirmSpoilSurprise": true }` — rejected even for a valid group Admin (`PR-3`). |
-| `INVITE_DISABLED` | `409` | Invite link joining or invite email sending attempted while `inviteEnabled === false` or group is `DRAWN` (`A-3`). |
+| `INVITE_DISABLED` | `409` | Invite link/code joining or invite email sending attempted while `inviteEnabled === false` or group is `DRAWN` (`A-3`). |
 | `INVITE_EMAIL_LIMIT_REACHED` | `409` | Requested Admin invite email batch would exceed `MAX_INVITE_EMAILS_PER_GROUP` (`A-18`). Includes `details: { cap, sentCount, requestedCount }`. |
 | `GROUP_ARCHIVED` | `409` | Mutation attempted on a group in read-only `ARCHIVED` state (`A-16`). |
-| `RATE_LIMITED` | `429` | Caller exceeded sliding-window rate limit (invite emails, invite token lookup/join, Q&A messaging, or API burst). Includes `Retry-After` header. |
+| `RATE_LIMITED` | `429` | Caller exceeded sliding-window rate limit (invite emails, invite token/code lookup or join, Q&A messaging, or API burst). Includes `Retry-After` header. |
 | `INTERNAL_ERROR` | `500` | Unexpected server failure (sanitized; zero internal details or PII). |
 
 ### 1.6 Caching & Security Headers
@@ -100,7 +100,8 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
   - `POST /api/v1/groups/:groupId/qa/threads/:threadId/messages`
   - `GET /api/v1/groups/:groupId/invite`
   - `GET /api/v1/invites/:token`
-  - `PATCH /api/v1/groups/:groupId/invite` *(emitted unconditionally for defense-in-depth, and mandatory when regenerating a previously revoked token)*
+  - `POST /api/v1/invites/code/preview`
+  - `PATCH /api/v1/groups/:groupId/invite` *(emitted unconditionally for defense-in-depth, and mandatory when regenerating a previously revoked token and code)*
   - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `POST /api/v1/groups`, and `POST /api/v1/groups/:groupId/invite/rotate`.
 - **Security Headers on all responses:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
 
@@ -109,8 +110,9 @@ All numeric bounds are defined as named constants in `@ssanta/shared` or backend
 - `MIN_PARTICIPANTS_FOR_DRAW = 3` (`A-1`), `MAX_GROUP_MEMBERS = 100`, `MAX_EXCLUSIONS_PER_GROUP = 250`, `MAX_BUDGET_AMOUNT = 1_000_000_000`
 - `MAX_WISHLIST_ITEMS = 50`, `MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000`
 - `MAX_QA_MESSAGE_LENGTH = 2000`, `DEFAULT_QA_PAGE_SIZE = 50`, `MAX_QA_PAGE_SIZE = 100`
+- `INVITE_CODE_LENGTH = 8`, `INVITE_CODE_SEGMENT_LENGTH = 4`, `INVITE_CODE_SEPARATOR = '-'`, `INVITE_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ'`, `MAX_INVITE_CODE_INPUT_LENGTH = 32`, `MAX_INVITE_CODE_GENERATION_ATTEMPTS = 5`
 - `MAX_INVITE_EMAILS_PER_GROUP = 100` (per-group lifetime cap, `A-18`) and `MAX_INVITE_EMAILS_PER_REQUEST = 20` (per-request batch cap)
-- Sliding-window rate limits enforced on `POST /groups/:groupId/invite/emails`, `GET/POST /invites/:token*`, and `POST /groups/:groupId/qa/threads/:threadId/messages`, returning `429 RATE_LIMITED` with `Retry-After`.
+- Sliding-window rate limits enforced on `POST /groups/:groupId/invite/emails`, `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages`, returning `429 RATE_LIMITED` with `Retry-After`.
 
 ---
 
@@ -267,12 +269,12 @@ List summary cards for all groups the authenticated user belongs to (as Admin or
   ```
   *(Nullable fields: `exchangeDate`, `budgetAmount`, `budgetCurrency`. `hasActiveAssignment` is `true` only when `isParticipating === true` and the group is `DRAWN` or `ARCHIVED` from `DRAWN`.)*
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`.
-- **Secrecy Notes:** **NEVER** returns assignments, giftee info, invite tokens, or exclusion counts/rules.
+- **Secrecy Notes:** **NEVER** returns assignments, giftee info, invite tokens, invite codes, or exclusion counts/rules.
 
 #### `POST /api/v1/groups`
-Create a new Secret Santa group. Creator automatically becomes the single `ADMIN` (`A-8`), defaulting to `isParticipating: true` and `status: "OPEN"`, with an active unguessable invite token generated server-side.
+Create a new Secret Santa group. Creator automatically becomes the single `ADMIN` (`A-8`), defaulting to `isParticipating: true` and `status: "OPEN"`, with an active unguessable invite token and paired short human-typeable invite code (`XXXX-XXXX`) generated server-side.
 - **Auth / Role:** Authenticated + Email-Verified.
-- **Cache-Control:** `no-store` (response includes raw invite token/link).
+- **Cache-Control:** `no-store` (response includes raw invite token, URL, and short invite code).
 - **Request Body:**
   ```json
   {
@@ -296,11 +298,13 @@ Create a new Secret Santa group. Creator automatically becomes the single `ADMIN
   {
     "group": { "...GroupDetail..." },
     "inviteToken": "opaque_base64url_token",
-    "inviteUrl": "https://example.com/invite/opaque_base64url_token"
+    "inviteUrl": "https://example.com/invite/opaque_base64url_token",
+    "inviteCode": "ABCD-2345"
   }
   ```
+  *(`inviteCode` is a non-null `string` formatted as `XXXX-XXXX` using `INVITE_CODE_ALPHABET`.)*
 - **Status Codes:** `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`.
-- **Secrecy Notes:** Server persists the invite token hash for O(1) lookup and never logs raw `inviteToken` or `inviteUrl`.
+- **Secrecy Notes:** Server persists the invite token hash and invite code hash for O(1) lookup and never logs raw `inviteToken`, `inviteUrl`, or `inviteCode`.
 
 #### `GET /api/v1/groups/:groupId`
 Fetch group metadata, member roster, caller's role/participation status, and (for Admin only) invite management metadata.
@@ -344,9 +348,9 @@ Fetch group metadata, member roster, caller's role/participation status, and (fo
   }
   ```
   - `activeDrawRound`: `{ drawId, roundNumber, drawnAt }` when `status === "DRAWN"` (or `ARCHIVED` with `preArchiveStatus === "DRAWN"`), and `null` otherwise (`OPEN`, `REDRAW_REQUIRED`, or `ARCHIVED` from those states) — metadata only; zero pairs.
-  - `invite`: Included **only** when `currentUser.role === "ADMIN"`; omitted/`null` for `MEMBER`. Intentionally excludes raw `inviteToken` / `inviteUrl` (use `GET /api/v1/groups/:groupId/invite` to retrieve active link credentials on demand).
+  - `invite`: Included **only** when `currentUser.role === "ADMIN"`; omitted/`null` for `MEMBER`. Intentionally excludes raw `inviteToken` / `inviteUrl` / `inviteCode` (use `GET /api/v1/groups/:groupId/invite` to retrieve active link and code credentials on demand).
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
-- **Secrecy Notes:** **NEVER** includes the full assignment graph, the caller's or other members' assignments, exclusion rules (`A-13`), raw token hashes, or `SANTA_ONLY` wishlists. Non-members receive zero group metadata.
+- **Secrecy Notes:** **NEVER** includes the full assignment graph, the caller's or other members' assignments, exclusion rules (`A-13`), raw token or code hashes, or `SANTA_ONLY` wishlists. Non-members receive zero group metadata.
 
 #### `PATCH /api/v1/groups/:groupId`
 Edit group metadata (`name`, `description`, `budgetAmount`, `budgetCurrency`, `exchangeDate`).
@@ -414,7 +418,7 @@ Permanently and irreversibly delete the group and all associated data (membershi
 
 ---
 
-### 3.4 Shareable Invite Links & Invite Emails (`PR-2`, `PR-8`, `A-17`, `A-18`)
+### 3.4 Shareable Invite Links, Invite Codes & Invite Emails (`PR-2`, `PR-8`, `A-17`, `A-18`)
 
 #### `GET /api/v1/invites/:token`
 Resolve a shareable invite token into a sanitized group preview prior to joining.
@@ -460,8 +464,69 @@ Join a group via its active shareable invite token.
   ```
 - **Status Codes:** `200`, `201`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `404 NOT_FOUND`, `409 CONFLICT`, `409 INVITE_DISABLED`, `409 GROUP_ARCHIVED`, `429 RATE_LIMITED`.
 
+#### `POST /api/v1/invites/code/preview`
+Resolve a short human-typeable invite code (`XXXX-XXXX`) into a sanitized group preview prior to joining (`PR-2`, `A-17`).
+- **Auth / Role:** **Authenticated + Email-Verified** (`A-17` — unauthenticated callers receive `401 UNAUTHENTICATED` and unverified callers receive `403 EMAIL_NOT_VERIFIED` with zero group metadata).
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Rate Limit:** Stricter per-UID sliding window of **`10` requests / `10` minutes** (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms); exceeding the limit returns `429 RATE_LIMITED` with `Retry-After`.
+- **Request Body:**
+  ```json
+  {
+    "code": "ABCD-2345"
+  }
+  ```
+  - `code`: required trimmed string (`1..MAX_INVITE_CODE_INPUT_LENGTH` = `32` chars) with zero ASCII control characters (`\u0000–\u001F`, `\u007F`). Server normalizes by stripping hyphens (`INVITE_CODE_SEPARATOR`, `'-'`) and whitespace, uppercasing, and validating exactly `INVITE_CODE_LENGTH` (`8`) characters from `INVITE_CODE_ALPHABET` (`23456789ABCDEFGHJKMNPQRSTVWXYZ`).
+  - **Validation Errors (`400 VALIDATION_ERROR`):** Missing or malformed `code` returns top-level `messageKey: "errors.invalidInviteCode"` (and `details.fields[0]` with `path: "code"`, `messageKey: "errors.invalidInviteCode"`); `.strict()` unrecognized extra body keys return top-level `messageKey: "errors.validationFailed"`.
+- **Behavior:** Hashes the normalized canonical 8-char uppercase code with SHA-256 to look up `inviteCodes/{codeHash}`, then cross-checks `groups/{groupId}.inviteCodeHash === codeHash`. Returns `404 NOT_FOUND` with `messageKey: "errors.invalidInvite"` on unknown, revoked, rotated, or mismatched invite codes *(note: existing token endpoints `GET /api/v1/invites/:token` and `POST /api/v1/invites/:token/join` remain on `"errors.notFound"`)*.
+- **Response (`200 OK`):** Returns `InvitePreview` (identical shape to `GET /api/v1/invites/:token`):
+  ```json
+  {
+    "groupId": "grp_123",
+    "name": "Winter Office Exchange",
+    "organizerDisplayName": "Alice",
+    "budgetAmount": 50,
+    "budgetCurrency": "USD",
+    "exchangeDate": "2026-12-24",
+    "description": "Handmade or cozy gifts preferred.",
+    "status": "OPEN",
+    "inviteEnabled": true,
+    "alreadyMember": false,
+    "canJoin": true
+  }
+  ```
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `404 NOT_FOUND`, `429 RATE_LIMITED`.
+- **Design & Secrecy Notes:** Uses **`POST` with a JSON body** (instead of `GET /invites/code/:code`) specifically to keep short invite codes out of URL paths, proxy/access logs, browser history, and `Referer` headers. Never exposes member lists, organizer email, exclusions, wishlists, or assignments, and never logs raw `code`.
+
+#### `POST /api/v1/invites/code/join`
+Join a group via its active short human-typeable invite code (`XXXX-XXXX`) (`PR-2`, `A-3`, `A-17`).
+- **Auth / Role:** Authenticated + Email-Verified.
+- **Cache-Control:** `Cache-Control: private, no-cache`.
+- **Rate Limit:** Stricter per-UID sliding window of **`5` requests / `10` minutes** (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms); exceeding the limit returns `429 RATE_LIMITED` with `Retry-After`.
+- **Request Body:**
+  ```json
+  {
+    "code": "ABCD-2345"
+  }
+  ```
+  - Same strict input rules as `POST /api/v1/invites/code/preview`: `code` is trimmed `1..MAX_INVITE_CODE_INPUT_LENGTH` (`32` chars) with zero ASCII control characters, normalized by stripping hyphens/whitespace and uppercasing into `INVITE_CODE_LENGTH` (`8`) characters from `INVITE_CODE_ALPHABET`. Missing or malformed `code` returns `400 VALIDATION_ERROR` with top-level `messageKey: "errors.invalidInviteCode"` (and `details.fields[0]`); `.strict()` unrecognized extra body keys return `400 VALIDATION_ERROR` with `messageKey: "errors.validationFailed"`.
+- **Behavior:**
+  - Looks up `inviteCodes/{codeHash}` and cross-checks `groups/{groupId}.inviteCodeHash === codeHash`; returns `404 NOT_FOUND` with `messageKey: "errors.invalidInvite"` on unknown, revoked, rotated, or mismatched invite codes *(existing token endpoints remain on `"errors.notFound"`)*.
+  - If caller is already a member: **idempotent** `200 OK` (`{ groupId, joined: false, alreadyMember: true }`, no duplicate membership).
+  - If not yet a member: rejects `ARCHIVED` with `409 GROUP_ARCHIVED`, rejects `inviteEnabled === false` or `status === "DRAWN"` with `409 INVITE_DISABLED` (`A-3`), and rejects when `group.memberCount >= MAX_GROUP_MEMBERS` (`100`) with `409 CONFLICT`.
+  - Allowed when `inviteEnabled === true`, `status` is `"OPEN"` or `"REDRAW_REQUIRED"`, and `memberCount < MAX_GROUP_MEMBERS`; adds caller as `{ role: "MEMBER", isParticipating: true }` and increments `group.memberCount` atomically.
+- **Response (`201 Created` on new join / `200 OK` on idempotent already-member):** Returns `JoinGroupResponse`:
+  ```json
+  {
+    "groupId": "grp_123",
+    "joined": true,
+    "alreadyMember": false
+  }
+  ```
+- **Status Codes:** `200`, `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `404 NOT_FOUND`, `409 CONFLICT`, `409 INVITE_DISABLED`, `409 GROUP_ARCHIVED`, `429 RATE_LIMITED`.
+- **Design & Secrecy Notes:** Uses **`POST` with a JSON body** to keep short invite codes out of URL paths, browser history, and `Referer` headers. Raw `code` is never logged.
+
 #### `GET /api/v1/groups/:groupId/invite`
-Retrieve the group's current invite link credentials and email quota on demand (decrypting `inviteTokenCiphertext` server-side so `GET /api/v1/groups/:groupId` stays credential-free).
+Retrieve the group's current invite link, short invite code, and email quota on demand (decrypting `inviteTokenCiphertext` and `inviteCodeCiphertext` server-side so `GET /api/v1/groups/:groupId` stays credential-free).
 - **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY**.
 - **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
 - **Response (`200 OK`):**
@@ -471,40 +536,43 @@ Retrieve the group's current invite link credentials and email quota on demand (
     "hasActiveToken": true,
     "inviteToken": "opaque_base64url_token",
     "inviteUrl": "https://example.com/invite/opaque_base64url_token",
+    "inviteCode": "ABCD-2345",
     "inviteEmailCount": 2,
     "inviteEmailCap": 100
   }
   ```
-  *(When the invite link has been revoked, `hasActiveToken` is `false`, `inviteEnabled` is `false`, and `inviteToken` / `inviteUrl` are `null`.)*
+  - `inviteCode` (`string | null`): formatted `XXXX-XXXX` string when active, or `null` if invites have been revoked or for a legacy pre-Feature-004 group that has not yet been rotated/regenerated.
+  - *(When invites have been revoked, `hasActiveToken` is `false`, `inviteEnabled` is `false`, and `inviteToken`, `inviteUrl`, and `inviteCode` are `null`.)*
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
-- **Secrecy Notes:** Decrypts `inviteTokenCiphertext` with `groupId` AAD strictly in memory for the verified Admin. Raw token and URL are never logged.
+- **Secrecy Notes:** Decrypts `inviteTokenCiphertext` (`groupId` AAD) and `inviteCodeCiphertext` (`${groupId}:invite-code` AAD) strictly in memory for the verified Admin. Raw token, URL, and invite code are never logged.
 
 #### `POST /api/v1/groups/:groupId/invite/rotate`
-Regenerate the group's shareable invite link, immediately invalidating any previous token hash while **preserving `inviteEnabled` unchanged**.
+Regenerate the group's shareable invite link and paired short invite code atomically, immediately invalidating both the previous link token and the previous invite code while **preserving `inviteEnabled` unchanged**.
 - **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
 - **Cache-Control:** `no-store`.
 - **Request Body:** None (or `{}`).
-- **Behavior:** Atomically deletes `inviteTokens/{oldHash}` (if non-null), creates `inviteTokens/{newHash}`, updates `inviteTokenHash` + `inviteTokenCiphertext` (with `groupId` AAD), and appends `INVITE_LINK_ROTATED`. **Preserves `inviteEnabled` unchanged** — rotating while `status === "DRAWN"` or `inviteEnabled === false` never implicitly re-enables joining.
+- **Behavior:** Atomically deletes `inviteTokens/{oldHash}` (if non-null) and `inviteCodes/{oldCodeHash}` (if non-null), creates `inviteTokens/{newHash}` and `inviteCodes/{newCodeHash}` (with uniqueness retry), updates `inviteTokenHash` + `inviteTokenCiphertext` (`groupId` AAD) and `inviteCodeHash` + `inviteCodeCiphertext` (`${groupId}:invite-code` AAD), and appends `INVITE_LINK_ROTATED`. **Preserves `inviteEnabled` unchanged** — rotating while `status === "DRAWN"` or `inviteEnabled === false` never implicitly re-enables joining.
 - **Response (`200 OK`):**
   ```json
   {
     "inviteToken": "new_opaque_base64url_token",
     "inviteUrl": "https://example.com/invite/new_opaque_base64url_token",
+    "inviteCode": "WXYZ-6789",
     "inviteEnabled": true,
     "rotatedAt": "2026-12-10T21:00:00.000Z"
   }
   ```
-  *(`inviteEnabled` mirrors the group's unchanged current flag — e.g., `false` if rotated while `DRAWN` or disabled, `true` if currently enabled.)*
+  *(`inviteCode` is a non-null `string` containing the newly generated `XXXX-XXXX` code, strictly distinct from the previous code. `inviteEnabled` mirrors the group's unchanged current flag — e.g., `false` if rotated while `DRAWN` or disabled, `true` if currently enabled.)*
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
-- **Secrecy Notes:** Previous invite token immediately returns `404 NOT_FOUND` on `/invites/:token` and `/invites/:token/join`. Raw token is never logged.
+- **Secrecy Notes:** Previous invite token immediately returns `404 NOT_FOUND` on `/invites/:token` and `/invites/:token/join`, and previous invite code immediately returns `404 NOT_FOUND` on `/invites/code/preview` and `/invites/code/join`. Raw token and code are never logged.
 
 #### `DELETE /api/v1/groups/:groupId/invite`
-Explicitly revoke the group's shareable invite link and disable joining (`INVITE_LINK_REVOKED`).
+Explicitly revoke the group's shareable invite link and short invite code and disable joining (`INVITE_LINK_REVOKED`).
 - **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY**.
 - **Request Body:** None (or `{}`).
 - **Behavior:**
   - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`.
-  - Atomically deletes `inviteTokens/{oldHash}` (if non-null), sets `inviteTokenHash = null`, `inviteTokenCiphertext = null`, and `inviteEnabled = false`, and appends `INVITE_LINK_REVOKED`. Preserves `group.status` unchanged.
+  - Atomically deletes `inviteTokens/{oldHash}` (if non-null) and `inviteCodes/{oldCodeHash}` (if non-null), sets `inviteTokenHash = null`, `inviteTokenCiphertext = null`, `inviteCodeHash = null`, `inviteCodeCiphertext = null`, and `inviteEnabled = false`, and appends `INVITE_LINK_REVOKED`. Preserves `group.status` unchanged.
 - **Response (`200 OK`):**
   ```json
   {
@@ -514,10 +582,10 @@ Explicitly revoke the group's shareable invite link and disable joining (`INVITE
   }
   ```
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
-- **Secrecy Notes:** Revoked token immediately returns `404 NOT_FOUND` on `/invites/:token` and `/invites/:token/join`.
+- **Secrecy Notes:** Revoked token immediately returns `404 NOT_FOUND` on `/invites/:token` and `/invites/:token/join`, and revoked invite code immediately returns `404 NOT_FOUND` on `/invites/code/preview` and `/invites/code/join`.
 
 #### `PATCH /api/v1/groups/:groupId/invite`
-Enable or disable joining via the group's shareable invite link.
+Enable or disable joining via the group's shareable invite link and paired short invite code.
 - **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
 - **Cache-Control:** **`Cache-Control: no-store`** (mandatory; response includes newly generated invite credentials whenever re-enabling after revoke).
 - **Request Body:**
@@ -530,9 +598,9 @@ Enable or disable joining via the group's shareable invite link.
   - `inviteEnabled`: required boolean.
   - `confirmRedrawRequired`: required to be `true` when `status === "DRAWN"` and `inviteEnabled === true` (`PR-3`, `A-3`); otherwise returns `409 CONFLICT` (`errors.redrawConfirmationRequired`).
 - **Behavior:**
-  - Disabling joining (`inviteEnabled: false`) requires no confirmation, keeps `status` and any active token unchanged, and sets `inviteEnabled = false`.
-  - Enabling joining (`inviteEnabled: true`) when `inviteTokenHash === null` (previously revoked) atomically generates a fresh invite token, creates `inviteTokens/{newHash}`, stores `inviteTokenHash` + `inviteTokenCiphertext` (with `groupId` AAD), and returns the new invite link metadata (`inviteToken`, `inviteUrl`, `hasActiveToken: true`).
-  - Re-enabling joining on a `DRAWN` group (with `confirmRedrawRequired: true`) atomically sets `inviteEnabled = true` (regenerating a token if previously revoked), transitions `status` to `"REDRAW_REQUIRED"`, marks `draws/{activeDrawId}` `"INVALIDATED"`, cancels **all** `PENDING` `wishlistDigests` for `activeDrawId`, appends `DRAW_INVALIDATED`, and pauses active Q&A threads.
+  - Disabling joining (`inviteEnabled: false`) requires no confirmation, keeps `status` and any active token/code unchanged, and sets `inviteEnabled = false`.
+  - Enabling joining (`inviteEnabled: true`) when `inviteTokenHash === null` (previously revoked) atomically generates a fresh invite token and short invite code, creates `inviteTokens/{newHash}` and `inviteCodes/{newCodeHash}`, stores `inviteTokenHash` + `inviteTokenCiphertext` (`groupId` AAD) and `inviteCodeHash` + `inviteCodeCiphertext` (`${groupId}:invite-code` AAD), and returns the new invite credentials (`inviteToken`, `inviteUrl`, `inviteCode`, `hasActiveToken: true`).
+  - Re-enabling joining on a `DRAWN` group (with `confirmRedrawRequired: true`) atomically sets `inviteEnabled = true` (regenerating token + code if previously revoked), transitions `status` to `"REDRAW_REQUIRED"`, marks `draws/{activeDrawId}` `"INVALIDATED"`, cancels **all** `PENDING` `wishlistDigests` for `activeDrawId`, appends `DRAW_INVALIDATED`, and pauses active Q&A threads.
 - **Response (`200 OK`):**
   ```json
   {
@@ -541,10 +609,11 @@ Enable or disable joining via the group's shareable invite link.
     "inviteEnabled": true,
     "hasActiveToken": true,
     "inviteToken": "fresh_token_if_regenerated_else_null",
-    "inviteUrl": "https://example.com/invite/fresh_token_if_regenerated_else_null"
+    "inviteUrl": "https://example.com/invite/fresh_token_if_regenerated_else_null",
+    "inviteCode": "ABCD-2345"
   }
   ```
-  *(`inviteToken` and `inviteUrl` are populated when a fresh token is generated from a previously revoked state, and `null` otherwise; use `GET /api/v1/groups/:groupId/invite` to retrieve an existing token on demand.)*
+  *(`inviteToken`, `inviteUrl`, and `inviteCode` are `string | null` — non-null **only** when fresh credentials are generated after a revoke, and `null` when pausing or resuming existing active credentials; use `GET /api/v1/groups/:groupId/invite` to retrieve existing credentials on demand.)*
 - **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
 
 #### `POST /api/v1/groups/:groupId/invite/emails`
@@ -1071,10 +1140,10 @@ Every endpoint implementation in Milestones `M2`–`M5` **MUST** ship with autom
 
 | ID | Milestone | Scope / Endpoint(s) | Actor & Precondition | Expected Status & Code | Mandatory Security / Contract Assertion |
 | --- | --- | --- | --- | --- | --- |
-| **T-01** | M2 | `GET /api/v1/invites/:token`, `GET /api/v1/groups*` | Unauthenticated caller (missing or invalid token) | `401 UNAUTHENTICATED` | Zero group metadata (name, organizer, budget, dates, rules) in response (`A-17`). |
-| **T-02** | M2 | `POST /groups`, `GET /invites/:token`, `POST /invites/:token/join` vs. `GET/PATCH /me` | Authenticated Email/Password user with `email_verified: false` | `403 EMAIL_NOT_VERIFIED` on group/invite routes; `200` on `/me` | Unverified accounts cannot create/join groups but can read verification state and update locale (`PR-1`, `A-12`). |
+| **T-01** | M2 | `GET /api/v1/invites/:token`, `POST /api/v1/invites/code/*`, `GET /api/v1/groups*` | Unauthenticated caller (missing or invalid token) | `401 UNAUTHENTICATED` | Zero group metadata (name, organizer, budget, dates, rules) in response (`A-17`). |
+| **T-02** | M2 | `POST /groups`, `GET /invites/:token`, `POST /invites/:token/join`, `POST /invites/code/*` vs. `GET/PATCH /me` | Authenticated Email/Password user with `email_verified: false` | `403 EMAIL_NOT_VERIFIED` on group/invite routes; `200` on `/me` | Unverified accounts cannot create/join groups or preview invite links/codes, but can read verification state and update locale (`PR-1`, `A-12`, `A-17`). |
 | **T-03** | M2 | `GET /groups/:groupId`, `PATCH /groups/:groupId`, `DELETE /groups/:groupId` | Verified non-member; verified non-Admin `MEMBER` on Admin routes | `403 FORBIDDEN` (or `404 NOT_FOUND` for non-member) | Zero group details leaked to non-members; `MEMBER` cannot edit, archive, delete, rotate/toggle invites, or remove members. |
-| **T-04** | M2 | `GET /groups/:groupId/invite`, `DELETE /groups/:groupId/invite`, `PATCH /groups/:groupId/invite`, `POST /groups/:groupId/invite/rotate`, `POST /invites/:token/join`, `POST /groups/:groupId/invite/emails` | Admin retrieving/revoking/re-enabling/rotating link; existing member re-joining; visitor using rotated/revoked token; Admin exceeding email cap or burst limit | `200` (`Cache-Control: no-store` on `GET /invite` & `GET /invites/:token`); `200` (`alreadyMember: true`); `404 NOT_FOUND`; `409 INVITE_EMAIL_LIMIT_REACHED`; `429 RATE_LIMITED` | Idempotent re-join creates no duplicate membership; rotated/revoked tokens return `404` immediately; rotate preserves `inviteEnabled`; re-enable after revoke generates a fresh token; email cap (`100`) & rate limit enforced (`A-18`) with zero recipient emails in logs. |
+| **T-04** | M2 | `GET /groups/:groupId/invite`, `DELETE /groups/:groupId/invite`, `PATCH /groups/:groupId/invite`, `POST /groups/:groupId/invite/rotate`, `POST /invites/:token/join`, `POST /invites/code/preview`, `POST /invites/code/join`, `POST /groups/:groupId/invite/emails` | Admin retrieving/revoking/re-enabling/rotating link & code; existing member re-joining; visitor using rotated/revoked token or code, or malformed code; caller exceeding code rate limits (`10/10m` preview, `5/10m` join) or Admin email cap | `200` (`Cache-Control: no-store` on `GET /invite`, `GET /invites/:token`, `POST /invites/code/preview`); `200` (`alreadyMember: true`); `400 VALIDATION_ERROR`; `404 NOT_FOUND`; `409 INVITE_EMAIL_LIMIT_REACHED`; `429 RATE_LIMITED` (`Retry-After`) | Idempotent re-join creates no duplicate membership; rotated/revoked tokens & codes return `404` immediately; rotate preserves `inviteEnabled`; re-enable after revoke generates fresh token & code (`null` when pausing/resuming existing credentials); invite-code rate limits (`10/10m` preview, `5/10m` join) and email cap (`100`) enforced (`A-17`, `A-18`) with zero raw codes or recipient emails in logs. |
 | **T-05** | M3 | `GET/POST/DELETE /groups/:groupId/exclusions` | Verified non-Admin `MEMBER` | `403 FORBIDDEN` | Regular members can never view or mutate exclusion rules (`A-13`). |
 | **T-06** | M3 | `POST /groups/:groupId/draw`, `POST /groups/:groupId/redraw` | Group Admin with `< 3` participating members (e.g., 2 members + 1 non-participating Admin); or over-constrained exclusion graph | `422 MIN_PARTICIPANTS_NOT_MET`; `422 DRAW_INFEASIBLE` | Non-participating Admin excluded from participant count (`A-1`, `A-6`); impossible graphs cleanly blocked without mutating group status. |
 | **T-07** | M3 | `GET /groups`, `GET /groups/:groupId`, `POST /draw`, `POST /redraw` | Group `ADMIN` and `MEMBER` after draw | `200` / `201` | Responses **NEVER** contain `pairs`, `assignments`, `giftee`, `santaUid`, or `exclusions` (non-eager delivery per `PR-3`). |

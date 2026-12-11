@@ -6,6 +6,7 @@ import {
   PreArchiveGroupStatusSchema,
 } from '../domain/enums.js';
 import * as V from './group-validation.js';
+import { InviteCodeSchema } from './invite-code.js';
 import { GroupMemberSchema } from './member.js';
 
 const GROUP_OPTIONAL_MUTABLE_FIELDS = {
@@ -73,7 +74,12 @@ export const CreateGroupRequestSchema = z
     path: ['budgetAmount'],
   });
 export const CreateGroupResponseSchema = z
-  .object({ group: GroupDetailSchema, inviteToken: V.NonEmptyId, inviteUrl: z.string().url() })
+  .object({
+    group: GroupDetailSchema,
+    inviteToken: V.NonEmptyId,
+    inviteUrl: z.string().url(),
+    inviteCode: InviteCodeSchema,
+  })
   .strict();
 export const UpdateGroupRequestSchema = z
   .object({ name: V.GroupNameSchema.optional(), ...GROUP_OPTIONAL_MUTABLE_FIELDS })

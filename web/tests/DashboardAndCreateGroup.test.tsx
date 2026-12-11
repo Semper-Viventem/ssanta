@@ -7,7 +7,11 @@ import { ApiClientError } from '../src/adapters/api-client';
 import type { GroupsApiClient } from '../src/adapters/groups-client';
 import { createWebI18n } from '../src/adapters/i18n';
 import * as R from '../src/routes/group-routes';
-import { formatBudget, formatExchangeDate } from '../src/state/formatters';
+import {
+  formatBudget,
+  formatCurrencyOptionLabel,
+  formatExchangeDate,
+} from '../src/state/formatters';
 import { useCreateGroupForm } from '../src/state/use-create-group-form';
 import type { TranslateFn } from '../src/ui/types';
 
@@ -16,8 +20,6 @@ const en = S.I18N_RESOURCES.en.translation;
 const i18n = createWebI18n('en');
 const tr: TranslateFn = (k, p) => (p ? i18n.t(k, p) : i18n.t(k));
 const URL = 'https://ssanta.example/invite/raw-tok';
-const TS = '2026-12-10T18:30:00.000Z';
-const HEALTH: S.HealthResponse = { status: 'ok', service: S.BACKEND_SERVICE_NAME, timestamp: TS };
 const G_OPEN: S.GroupSummary = {
   id: 'grp-open',
   name: 'Office Exchange',
@@ -48,7 +50,12 @@ const G_ARCH: S.GroupSummary = {
   name: 'Past Crew',
   status: 'ARCHIVED',
 };
-const CREATED = { group: { id: 'grp-new' }, inviteToken: 'raw-tok', inviteUrl: URL };
+const CREATED = {
+  group: { id: 'grp-new' },
+  inviteToken: 'raw-tok',
+  inviteUrl: URL,
+  inviteCode: 'K9M4-X7P2',
+};
 const apiErr = () => new ApiClientError(500, 'INTERNAL_ERROR', 'errors.internalError');
 const mk = (o?: Partial<GroupsApiClient>) =>
   ({
@@ -71,10 +78,7 @@ function Dest() {
   return <div data-testid="dest">{id}</div>;
 }
 function open(path: string, client: GroupsApiClient) {
-  const hf = vi.fn(async () => HEALTH);
-  const d = (
-    <R.DashboardRoute name="Alice" locale="en" groupsApiClient={client} healthFetcher={hf} t={tr} />
-  );
+  const d = <R.DashboardRoute name="Alice" locale="en" groupsApiClient={client} t={tr} />;
   const c = <R.CreateGroupRoute groupsApiClient={client} t={tr} />;
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -98,7 +102,9 @@ describe('DashboardPage', () => {
     expect(screen.getByText(en.common.loading)).toBeInTheDocument();
     res?.({ groups: [] });
     expect(await screen.findByText(en.dashboard.emptyTitle)).toBeInTheDocument();
-    expect(lnk(en.dashboard.emptyCreateAction)).toHaveAttribute('href', '/groups/new');
+    expect(screen.getByText(en.dashboard.christmasBannerTitle)).toBeInTheDocument();
+    expect(lnk(en.dashboard.createGroupAction)).toHaveAttribute('href', '/groups/new');
+    expect(lnk(en.dashboard.joinWithCodeAction)).toHaveAttribute('href', '/join');
     v1.unmount();
 
     const listGroups = vi.fn<GroupsApiClient['listGroups']>().mockRejectedValueOnce(apiErr());
@@ -126,6 +132,7 @@ describe('DashboardPage', () => {
     open('/', mk({ listGroups: vi.fn(async () => ({ groups: [G_OPEN, G_DRAWN, G_ARCH] })) }));
     await screen.findByRole('heading', { name: 'Office Exchange' });
     const [d, st] = [en.dashboard, en.groups.status];
+    expect(lnk(d.joinWithCodeAction)).toHaveAttribute('href', '/join');
     const [c1, c2, c3] = [card('Office Exchange'), card('Family Santa'), card('Past Crew')];
     const [b, dt] = [formatBudget(50, 'USD', 'en')!, formatExchangeDate('2026-12-24', 'en')!];
     expect(c1).toHaveAttribute('data-has-active-assignment', 'false');
@@ -143,7 +150,7 @@ describe('DashboardPage', () => {
 });
 
 describe('CreateGroupPage', () => {
-  it('validates name, half-set/invalid budget, and invalid date without calling API', async () => {
+  it('defaults currency select to USD with readable labels and validates name, budget, and date', async () => {
     const u = userEvent.setup();
     const client = mk();
     const [g, e] = [en.groups, en.errors];
@@ -151,21 +158,22 @@ describe('CreateGroupPage', () => {
       await u.clear(lbl(l));
       if (v) await u.type(lbl(l), v);
     };
+    expect(formatCurrencyOptionLabel('USD', 'en')).toContain('US Dollar (USD)');
+    expect(formatCurrencyOptionLabel('USD', 'ru')).toContain('(USD)');
+    expect(formatCurrencyOptionLabel('INVALID', 'en')).toBe('INVALID');
+
     open('/groups/new', client);
+    const currencySelect = lbl(g.budgetCurrencyLabel) as HTMLSelectElement;
+    expect(currencySelect.tagName).toBe('SELECT');
+    expect(currencySelect).toHaveValue(S.DEFAULT_BUDGET_CURRENCY);
     await u.click(btn(g.createSubmit));
     expect(screen.getByText(e.groupNameInvalid)).toBeInTheDocument();
 
     await set(g.nameLabel, 'Holiday Crew');
-    const bad = [
-      ['50', '', [e.budgetPairInvalid]],
-      ['', 'usd', [e.budgetPairInvalid]],
-      ['0', 'US', [e.budgetAmountInvalid, e.budgetCurrencyInvalid]],
-    ] as const;
-    for (const [amt, cur, errs] of bad) {
+    for (const amt of ['0', '-5', 'abc']) {
       await set(g.budgetAmountLabel, amt);
-      await set(g.budgetCurrencyLabel, cur);
       await u.click(btn(g.createSubmit));
-      errs.forEach((m) => expect(screen.getByText(m)).toBeInTheDocument());
+      expect(screen.getByText(e.budgetAmountInvalid)).toBeInTheDocument();
     }
 
     const onCreated = vi.fn();
@@ -178,7 +186,7 @@ describe('CreateGroupPage', () => {
     expect(onCreated).not.toHaveBeenCalled();
   });
 
-  it('submits valid form with adminParticipates off and navigates, or shows API error', async () => {
+  it('submits unset budget without currency, supports EUR selection, and handles API error', async () => {
     const u = userEvent.setup();
     const g = en.groups;
     const v1 = open('/groups/new', mk({ createGroup: vi.fn().mockRejectedValueOnce(apiErr()) }));
@@ -188,13 +196,29 @@ describe('CreateGroupPage', () => {
     expect(screen.queryByTestId('dest')).not.toBeInTheDocument();
     v1.unmount();
 
+    const noBudgetClient = mk();
+    visited = [undefined, undefined];
+    const v2 = open('/groups/new', noBudgetClient);
+    await u.type(lbl(g.nameLabel), 'Simple Crew');
+    await u.click(btn(g.createSubmit));
+    expect(await screen.findByTestId('dest')).toHaveTextContent('grp-new');
+    expect(noBudgetClient.createGroup).toHaveBeenCalledWith({
+      name: 'Simple Crew',
+      description: null,
+      budgetAmount: null,
+      budgetCurrency: null,
+      exchangeDate: null,
+      isParticipating: true,
+    });
+    v2.unmount();
+
     const client = mk();
     visited = [undefined, undefined];
     open('/groups/new', client);
     await u.type(lbl(g.nameLabel), 'Winter Friends');
     await u.type(lbl(g.descriptionLabel), 'Handmade gifts');
     await u.type(lbl(g.budgetAmountLabel), '35.5');
-    await u.type(lbl(g.budgetCurrencyLabel), 'usd');
+    await u.selectOptions(lbl(g.budgetCurrencyLabel), 'EUR');
     fireEvent.change(lbl(g.exchangeDateLabel), { target: { value: '2026-12-25' } });
     await u.click(lbl(new RegExp(g.isParticipatingLabel)));
     await u.click(btn(g.createSubmit));
@@ -204,12 +228,14 @@ describe('CreateGroupPage', () => {
       name: 'Winter Friends',
       description: 'Handmade gifts',
       budgetAmount: 35.5,
-      budgetCurrency: 'USD',
+      budgetCurrency: 'EUR',
       exchangeDate: '2026-12-25',
       isParticipating: false,
     };
     expect(client.createGroup).toHaveBeenCalledWith(exp);
-    const nav = { initialInvite: { inviteToken: 'raw-tok', inviteUrl: URL } };
+    const nav = {
+      initialInvite: { inviteToken: 'raw-tok', inviteUrl: URL, inviteCode: 'K9M4-X7P2' },
+    };
     expect(visited).toEqual(['grp-new', nav]);
   });
 });

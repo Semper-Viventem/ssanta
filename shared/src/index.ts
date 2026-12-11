@@ -8,3 +8,4 @@ export * from './contracts/group-validation.js';
 export * from './contracts/member.js';
 export * from './contracts/group.js';
 export * from './contracts/invite.js';
+export * from './contracts/invite-code.js';

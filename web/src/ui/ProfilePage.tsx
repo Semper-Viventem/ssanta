@@ -72,26 +72,6 @@ function ProfileFields({
         err('name-err', fe.displayName) || undefined,
       )}
       {field(
-        'profile-avatar',
-        'profile.avatarUrlLabel',
-        <input
-          id="profile-avatar"
-          type="url"
-          value={draft.avatarUrl}
-          disabled={saving}
-          onChange={(e) => setField('avatarUrl', e.target.value)}
-          aria-invalid={Boolean(fe.avatarUrl)}
-          aria-describedby={fe.avatarUrl ? 'avatar-hint avatar-err' : 'avatar-hint'}
-          className="ui-in"
-        />,
-        <>
-          <p id="avatar-hint" className="text-xs text-slate-600">
-            {t('profile.avatarUrlHint')}
-          </p>
-          {err('avatar-err', fe.avatarUrl)}
-        </>,
-      )}
-      {field(
         'profile-locale',
         'profile.localeLabel',
         <select
@@ -126,14 +106,11 @@ export function ProfilePage({ profile, editor, onSignOut, t }: ProfilePageProps)
     <div className="space-y-6">
       {!profile.emailVerified && <EmailVerificationBanner t={t} />}
       <section className="ui-card space-y-5">
-        <div className="space-y-1">
-          <h2 className="text-xl font-semibold">{t('profile.heading')}</h2>
-          <p className="text-sm text-slate-600">{t('profile.subtitle')}</p>
-        </div>
+        <h2 className="text-xl font-semibold">{t('profile.heading')}</h2>
         <div className="flex flex-wrap items-center gap-4 border-b border-slate-200 pb-5">
           <ProfileAvatarPreview
             displayName={draft.displayName.trim() || profile.displayName}
-            avatarUrl={draft.avatarUrl}
+            avatarUrl={profile.avatarUrl ?? ''}
             t={t}
           />
           <div className="min-w-0 space-y-1">
@@ -166,15 +143,23 @@ export function ProfilePage({ profile, editor, onSignOut, t }: ProfilePageProps)
               {t(errorMessageKey)}
             </p>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="pt-1">
             <button type="submit" disabled={!isDirty || saving} className="ui-b1">
               {t(saving ? 'profile.savingButton' : 'profile.saveButton')}
             </button>
-            <button type="button" onClick={onSignOut} className="ui-b2">
-              {t('nav.signOut')}
-            </button>
           </div>
         </form>
+      </section>
+      <section
+        aria-labelledby="profile-account-heading"
+        className="ui-card flex flex-wrap items-center justify-between gap-4"
+      >
+        <h2 id="profile-account-heading" className="text-lg font-semibold text-slate-900">
+          {t('profile.signOutHeading')}
+        </h2>
+        <button type="button" onClick={onSignOut} className="ui-b2">
+          {t('nav.signOut')}
+        </button>
       </section>
     </div>
   );

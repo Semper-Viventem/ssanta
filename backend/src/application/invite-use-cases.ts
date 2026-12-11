@@ -1,52 +1,81 @@
 import * as S from '@ssanta/shared';
 import type { Clock } from '../ports/clock.js';
-import type { GeneratedInviteToken, GroupRepository } from '../ports/group-repository.js';
+import type { GroupRepository } from '../ports/group-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { VerifiedAuthUser } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
-import { notFoundError, rateLimitedError } from './app-error.js';
+import { notFoundError, rateLimitedError, validationError } from './app-error.js';
 import { getOrBootstrapUserProfile } from './get-or-bootstrap-user-profile.js';
 import {
   assertResponseSchema,
   buildInviteUrl,
+  createInviteCredentialsMinter,
   type GroupItemParams,
 } from './group-lifecycle-use-cases.js';
 
 const PREVIEW_BUCKET = 'invite-preview:';
 const JOIN_BUCKET = 'invite-join:';
+const CODE_PREVIEW_BUCKET = 'invite-code-preview:';
+const CODE_JOIN_BUCKET = 'invite-code-join:';
 
-export interface InviteTokenLookupParams {
+interface InviteRateLimitedParams {
   readonly authUser: VerifiedAuthUser;
-  readonly rawToken: string;
   readonly groupRepository: GroupRepository;
   readonly inviteTokenCipher: InviteTokenCipher;
   readonly rateLimiter: RateLimiter;
 }
-export type JoinGroupByInviteParams = InviteTokenLookupParams & {
+export interface InviteTokenLookupParams extends InviteRateLimitedParams {
+  readonly rawToken: string;
+}
+export interface InviteCodeLookupParams extends InviteRateLimitedParams {
+  readonly input: unknown;
+}
+interface MemberBootstrapParams {
+  readonly authUser: VerifiedAuthUser;
   readonly acceptLanguageHeader?: string | null;
   readonly clock: Clock;
   readonly userProfileRepository: UserProfileRepository;
-};
+}
+export type JoinGroupByInviteParams = InviteTokenLookupParams & MemberBootstrapParams;
+export type JoinGroupByInviteCodeParams = InviteCodeLookupParams & MemberBootstrapParams;
 export type GroupInviteParams = GroupItemParams & {
   readonly appBaseUrl: string;
   readonly inviteTokenCipher: InviteTokenCipher;
 };
 export type GroupInviteMutationParams = GroupInviteParams & { readonly clock: Clock };
 
-const checkLimit = (p: InviteTokenLookupParams, prefix: string, max: number, winMs: number) => {
+const checkLimit = (p: InviteRateLimitedParams, prefix: string, max: number, winMs: number) => {
   const res = p.rateLimiter.consume(`${prefix}${p.authUser.uid}`, max, winMs);
   if (!res.allowed) throw rateLimitedError(res.retryAfterSeconds);
-};
-const mintToken = (c: InviteTokenCipher, id: string) => {
-  const rawToken = c.generateToken();
-  const tokenHash = c.hashToken(rawToken);
-  return { rawToken, generated: { tokenHash, tokenCiphertext: c.encryptToken(rawToken, id) } };
 };
 const linkOf = (base: string, inviteToken: string | null) => ({
   inviteToken,
   inviteUrl: inviteToken ? buildInviteUrl(base, inviteToken) : null,
 });
+
+async function bootstrapMemberSnapshot(p: MemberBootstrapParams) {
+  const lang = p.acceptLanguageHeader;
+  const { uid, displayName, avatarUrl } = await getOrBootstrapUserProfile({
+    authUser: p.authUser,
+    ...(lang !== undefined ? { acceptLanguageHeader: lang } : {}),
+    userProfileRepository: p.userProfileRepository,
+    clock: p.clock,
+  });
+  return { uid, displayName, avatarUrl };
+}
+
+export function parseInviteCodeRequest(input: unknown): string {
+  const parsed = S.InviteCodeRequestSchema.safeParse(input);
+  if (parsed.success) return parsed.data.code;
+  const hasCodeIssue = parsed.error.issues.some((issue) => issue.path[0] === 'code');
+  if (hasCodeIssue) {
+    throw validationError('errors.invalidInviteCode', {
+      fields: [{ path: 'code', messageKey: 'errors.invalidInviteCode' }],
+    });
+  }
+  throw parsed.error;
+}
 
 export async function getInvitePreview(p: InviteTokenLookupParams): Promise<S.InvitePreview> {
   checkLimit(
@@ -64,31 +93,82 @@ export async function getInvitePreview(p: InviteTokenLookupParams): Promise<S.In
 export async function joinGroupByInvite(p: JoinGroupByInviteParams): Promise<S.JoinGroupResponse> {
   checkLimit(p, JOIN_BUCKET, S.INVITE_JOIN_RATE_LIMIT_MAX, S.INVITE_JOIN_RATE_LIMIT_WINDOW_MS);
   const hash = p.inviteTokenCipher.hashToken(p.rawToken);
-  const lang = p.acceptLanguageHeader;
-  const { uid, displayName, avatarUrl } = await getOrBootstrapUserProfile({
-    authUser: p.authUser,
-    ...(lang !== undefined ? { acceptLanguageHeader: lang } : {}),
-    userProfileRepository: p.userProfileRepository,
-    clock: p.clock,
-  });
-  const snap = { uid, displayName, avatarUrl };
+  const snap = await bootstrapMemberSnapshot(p);
   const res = await p.groupRepository.joinGroupByTokenHash(hash, snap, p.clock.now());
+  return assertResponseSchema(S.JoinGroupResponseSchema, res, 'join group');
+}
+
+export async function getInvitePreviewByCode(p: InviteCodeLookupParams): Promise<S.InvitePreview> {
+  checkLimit(
+    p,
+    CODE_PREVIEW_BUCKET,
+    S.INVITE_CODE_PREVIEW_RATE_LIMIT_MAX,
+    S.INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS,
+  );
+  const canonicalCode = parseInviteCodeRequest(p.input);
+  const hash = p.inviteTokenCipher.hashToken(canonicalCode);
+  const preview = await p.groupRepository.findInvitePreviewByCodeHash(hash, p.authUser.uid);
+  if (!preview) throw notFoundError('errors.invalidInvite');
+  return assertResponseSchema(S.InvitePreviewSchema, preview, 'invite preview');
+}
+
+export async function joinGroupByInviteCode(
+  p: JoinGroupByInviteCodeParams,
+): Promise<S.JoinGroupResponse> {
+  checkLimit(
+    p,
+    CODE_JOIN_BUCKET,
+    S.INVITE_CODE_JOIN_RATE_LIMIT_MAX,
+    S.INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS,
+  );
+  const canonicalCode = parseInviteCodeRequest(p.input);
+  const hash = p.inviteTokenCipher.hashToken(canonicalCode);
+  const snap = await bootstrapMemberSnapshot(p);
+  const res = await p.groupRepository.joinGroupByCodeHash(hash, snap, p.clock.now());
   return assertResponseSchema(S.JoinGroupResponseSchema, res, 'join group');
 }
 
 export async function getGroupInviteCredentials(p: GroupInviteParams) {
   const rec = await p.groupRepository.getGroupInviteRecord(p.groupId, p.authUser.uid);
-  const { groupId, inviteTokenCiphertext: ct, ...rest } = rec;
+  const {
+    groupId,
+    inviteEnabled,
+    inviteTokenCiphertext: ct,
+    inviteCodeCiphertext: codeCt,
+    inviteEmailCount,
+    inviteEmailCap,
+  } = rec;
   const tok = ct ? p.inviteTokenCipher.decryptToken(ct, groupId) : null;
-  const dto = { ...rest, hasActiveToken: tok !== null, ...linkOf(p.appBaseUrl, tok) };
+  const inviteCode = codeCt
+    ? S.formatInviteCode(p.inviteTokenCipher.decryptInviteCode(codeCt, groupId))
+    : null;
+  const dto = {
+    inviteEnabled,
+    inviteEmailCount,
+    inviteEmailCap,
+    hasActiveToken: tok !== null,
+    ...linkOf(p.appBaseUrl, tok),
+    inviteCode,
+  };
   return assertResponseSchema(S.InviteCredentialsSchema, dto, 'invite credentials');
 }
 
 export async function rotateGroupInvite(p: GroupInviteMutationParams) {
-  const { rawToken, generated } = mintToken(p.inviteTokenCipher, p.groupId);
+  const minter = createInviteCredentialsMinter(p.inviteTokenCipher, p.groupId);
   const now = p.clock.now();
-  const res = await p.groupRepository.rotateGroupInvite(p.groupId, p.authUser.uid, generated, now);
-  const dto = { ...linkOf(p.appBaseUrl, rawToken), ...res };
+  const res = await p.groupRepository.rotateGroupInvite(
+    p.groupId,
+    p.authUser.uid,
+    minter.generate,
+    now,
+  );
+  const minted = minter.getLatest();
+  if (minted === null) throw new Error('Expected minted invite credentials');
+  const dto = {
+    ...linkOf(p.appBaseUrl, minted.rawToken),
+    inviteCode: S.formatInviteCode(minted.rawCode),
+    ...res,
+  };
   return assertResponseSchema(S.RotateInviteResponseSchema, dto, 'rotate invite');
 }
 
@@ -102,22 +182,21 @@ export async function updateGroupInviteSettings(
 ) {
   const { inviteEnabled, confirmRedrawRequired = false } =
     S.UpdateInviteSettingsRequestSchema.parse(p.input);
-  let fresh: string | null = null;
-  const gen = (): GeneratedInviteToken => {
-    const minted = mintToken(p.inviteTokenCipher, p.groupId);
-    fresh = minted.rawToken;
-    return minted.generated;
-  };
+  const minter = createInviteCredentialsMinter(p.inviteTokenCipher, p.groupId);
   const opt = { inviteEnabled, confirmRedrawRequired };
   const r = await p.groupRepository.updateGroupInviteEnabled(
     p.groupId,
     p.authUser.uid,
     opt,
-    gen,
+    minter.generate,
     p.clock.now(),
   );
-  if (r.generatedFreshToken && fresh === null) throw new Error('Expected fresh token');
+  const minted = minter.getLatest();
+  if (r.generatedFreshToken && minted === null) throw new Error('Expected fresh token');
   const { generatedFreshToken, ...rest } = r;
-  const dto = { ...rest, ...linkOf(p.appBaseUrl, generatedFreshToken ? fresh : null) };
+  const fresh = generatedFreshToken && minted !== null;
+  const tok = fresh ? minted.rawToken : null;
+  const inviteCode = fresh ? S.formatInviteCode(minted.rawCode) : null;
+  const dto = { ...rest, ...linkOf(p.appBaseUrl, tok), inviteCode };
   return assertResponseSchema(S.UpdateInviteSettingsResponseSchema, dto, 'invite settings');
 }

@@ -3,27 +3,31 @@ import {
   I18N_RESOURCES,
   resolveSupportedLocale,
   type HealthResponse,
+  type Locale,
   type UserProfile,
 } from '@ssanta/shared';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { ApiClientError, type MeApiClient } from '../src/adapters/api-client';
-import type { GroupsApiClient } from '../src/adapters/groups-client';
 import {
   AuthClientError,
   type AuthClient,
   type AuthSessionUser,
 } from '../src/adapters/firebase-auth';
+import type { GroupsApiClient } from '../src/adapters/groups-client';
 import {
   HEALTH_REQUEST_TIMEOUT_MS,
   fetchHealthStatus,
   type HealthFetcher,
 } from '../src/adapters/health-client';
 import { createWebI18n } from '../src/adapters/i18n';
+import { useHealthCheck } from '../src/state/use-health-check';
+import { HealthStatusBadge } from '../src/ui/HealthStatusBadge';
 
 const SAMPLE_HEALTH: HealthResponse = {
   status: 'ok',
@@ -51,12 +55,7 @@ const makeProfile = (locale = 'en'): UserProfile => ({
   updatedAt: '2026-12-10T18:00:00.000Z',
 });
 
-function renderApp(opts: {
-  path?: string;
-  locale?: string;
-  signedIn?: boolean;
-  health?: HealthFetcher;
-}) {
+function renderApp(opts: { path?: string; locale?: string; signedIn?: boolean }) {
   let cbRef: ((u: AuthSessionUser | null) => void) | null = null;
   let cur: AuthSessionUser | null = opts.signedIn ? ALICE : null;
   let profile = makeProfile(opts.locale);
@@ -92,19 +91,13 @@ function renderApp(opts: {
       ),
     ),
   };
-  const healthFetcher = opts.health ?? vi.fn<HealthFetcher>().mockResolvedValue(SAMPLE_HEALTH);
   const groupsApiClient = {
     listGroups: vi.fn(async () => ({ groups: [] })),
   } as unknown as GroupsApiClient;
   const view = render(
     <I18nextProvider i18n={createWebI18n(opts.locale ?? 'en')}>
       <MemoryRouter initialEntries={[opts.path ?? '/']}>
-        <App
-          authClient={authClient}
-          meApiClient={meApiClient}
-          groupsApiClient={groupsApiClient}
-          healthFetcher={healthFetcher}
-        />
+        <App authClient={authClient} meApiClient={meApiClient} groupsApiClient={groupsApiClient} />
       </MemoryRouter>
     </I18nextProvider>,
   );
@@ -116,8 +109,19 @@ function renderApp(opts: {
   };
 }
 
-const renderShell = (health: HealthFetcher, locale = 'en') =>
-  renderApp({ health, locale, signedIn: true });
+function HealthBadgeHarness({
+  healthFetcher,
+  locale = 'en',
+}: {
+  readonly healthFetcher: HealthFetcher;
+  readonly locale?: Locale;
+}): ReactElement {
+  const i18n = createWebI18n(locale);
+  const { state, retry } = useHealthCheck(healthFetcher);
+  return (
+    <HealthStatusBadge state={state} locale={locale} onRetry={retry} translate={(k) => i18n.t(k)} />
+  );
+}
 
 function createAbortAwareFetch(onSignal?: (signal: AbortSignal) => void): typeof fetch {
   return vi.fn<typeof fetch>((_input, init) => {
@@ -138,41 +142,63 @@ function createAbortAwareFetch(onSignal?: (signal: AbortSignal) => void): typeof
   });
 }
 
-describe('BootstrapShellPage localization', () => {
-  it('renders English copy and switches live to Russian updating text, lang, and title', async () => {
+describe('BootstrapShellPage localization and language popover', () => {
+  it('renders English copy, switches live to Russian via dropdown, and closes on Escape/outside click', async () => {
     const user = userEvent.setup();
-    renderShell(vi.fn<HealthFetcher>().mockResolvedValue(SAMPLE_HEALTH), 'en');
+    renderApp({ locale: 'en', signedIn: true });
 
     expect(document.documentElement.lang).toBe('en');
     expect(document.title).toBe(en.app.title);
     expect(screen.getByRole('heading', { name: en.app.title })).toBeInTheDocument();
     await screen.findByText(en.dashboard.emptyTitle);
     expect(screen.getByText('Welcome, Alice')).toBeInTheDocument();
-    await screen.findByText(en.health.healthy);
 
-    const ruButton = screen.getByRole('button', { name: en.language.ru });
-    expect(ruButton).toHaveAttribute('aria-pressed', 'false');
-    await user.click(ruButton);
+    const trigger = screen.getByRole('button', { name: en.language.label });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'listbox');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await user.click(trigger);
 
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const enOpt = screen.getByRole('option', { name: en.language.en });
+    const ruOpt = screen.getByRole('option', { name: en.language.ru });
+    expect(enOpt).toHaveAttribute('aria-selected', 'true');
+    expect(ruOpt).toHaveAttribute('aria-selected', 'false');
+
+    await user.click(ruOpt);
     expect(document.documentElement.lang).toBe('ru');
     expect(document.title).toBe(ru.app.title);
-    expect(ruButton).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('heading', { name: ru.app.title })).toBeInTheDocument();
     expect(screen.getByText(ru.app.subtitle)).toBeInTheDocument();
-    expect(screen.getByText(ru.health.healthy)).toBeInTheDocument();
+    expect(screen.getByText(ru.dashboard.emptyTitle)).toBeInTheDocument();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    const ruTrigger = screen.getByRole('button', { name: ru.language.label });
+    await user.click(ruTrigger);
+    expect(screen.getByRole('option', { name: ru.language.ru })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(ruTrigger).toHaveFocus();
+
+    await user.click(ruTrigger);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.click(document.body);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
   it('falls back to English for unsupported locales such as fr-FR', async () => {
-    renderShell(vi.fn<HealthFetcher>().mockResolvedValue(SAMPLE_HEALTH), 'fr-FR');
+    renderApp({ locale: 'fr-FR', signedIn: true });
 
     expect(document.documentElement.lang).toBe('en');
     expect(document.title).toBe(en.app.title);
     expect(screen.getByRole('heading', { name: en.app.title })).toBeInTheDocument();
-    await screen.findByText(en.health.healthy);
+    await screen.findByText(en.dashboard.emptyTitle);
   });
 });
 
-describe('BootstrapShellPage health states', () => {
+describe('HealthStatusBadge and useHealthCheck states', () => {
   it('transitions from loading to healthy and supports manual refresh', async () => {
     const user = userEvent.setup();
     let resolveFirst: ((value: HealthResponse) => void) | undefined;
@@ -190,7 +216,7 @@ describe('BootstrapShellPage health states', () => {
       )
       .mockResolvedValueOnce(updatedHealth);
 
-    renderShell(healthFetcher);
+    render(<HealthBadgeHarness healthFetcher={healthFetcher} />);
     await screen.findByText(en.health.loading);
 
     resolveFirst?.(SAMPLE_HEALTH);
@@ -214,7 +240,7 @@ describe('BootstrapShellPage health states', () => {
       .fn<HealthFetcher>()
       .mockRejectedValueOnce(new Error('Network offline'))
       .mockResolvedValueOnce(SAMPLE_HEALTH);
-    renderShell(healthFetcher);
+    render(<HealthBadgeHarness healthFetcher={healthFetcher} />);
 
     await screen.findByText(en.health.unreachable);
     expect(screen.queryByText(/Network offline/i)).not.toBeInTheDocument();
@@ -229,7 +255,7 @@ describe('BootstrapShellPage health states', () => {
     const healthFetcher = vi
       .fn<HealthFetcher>()
       .mockRejectedValueOnce(new DOMException('Timeout abort', 'AbortError'));
-    renderShell(healthFetcher);
+    render(<HealthBadgeHarness healthFetcher={healthFetcher} />);
 
     await screen.findByText(en.health.unreachable);
     expect(screen.queryByText(/Timeout abort/i)).not.toBeInTheDocument();
@@ -237,11 +263,13 @@ describe('BootstrapShellPage health states', () => {
 
   it('aborts an in-flight health request when unmounted', async () => {
     let capturedSignal: AbortSignal | undefined;
-    const { unmount } = renderShell(
-      vi.fn((signal) => {
-        capturedSignal = signal;
-        return new Promise<HealthResponse>(() => {});
-      }),
+    const { unmount } = render(
+      <HealthBadgeHarness
+        healthFetcher={vi.fn((signal) => {
+          capturedSignal = signal;
+          return new Promise<HealthResponse>(() => {});
+        })}
+      />,
     );
 
     await waitFor(() => expect(capturedSignal).toBeDefined());
@@ -308,8 +336,18 @@ describe('Auth, verification, and routing flows', () => {
   const lbl = (n: string) => screen.getByLabelText(n);
   const lnk = (n: string) => screen.getByRole('link', { name: n });
 
-  it('preserves safe returnTo on Google sign-in and sanitizes unsafe returnTo', async () => {
+  it('omits Sign out from header on /, keeps Sign out on /profile, and preserves safe returnTo', async () => {
     const user = userEvent.setup();
+    const dash = renderApp({ path: '/', signedIn: true });
+    await screen.findByText(en.dashboard.emptyTitle);
+    expect(screen.getByText('Welcome, Alice')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.nav.signOut })).not.toBeInTheDocument();
+    await user.click(lnk(en.nav.profile));
+    expect(await screen.findByText(en.profile.heading)).toBeInTheDocument();
+    await user.click(btn(en.nav.signOut));
+    expect(await screen.findByText(en.auth.signInHeading)).toBeInTheDocument();
+    dash.unmount();
+
     const first = renderApp({ path: '/profile' });
     expect(await screen.findByText(en.auth.signInHeading)).toBeInTheDocument();
     await user.click(btn(en.auth.googleSignIn));
@@ -320,7 +358,8 @@ describe('Auth, verification, and routing flows', () => {
 
     renderApp({ path: '/auth?returnTo=https://evil.com' });
     await user.click(await screen.findByRole('button', { name: en.auth.googleSignIn }));
-    expect(await screen.findByText('Welcome, Alice')).toBeInTheDocument();
+    await screen.findByText(en.dashboard.emptyTitle);
+    expect(screen.getByText('Welcome, Alice')).toBeInTheDocument();
   });
 
   it('registers with displayName, gates unverified user, allows /profile, and unlocks on verify', async () => {
@@ -352,7 +391,8 @@ describe('Auth, verification, and routing flows', () => {
     await user.click(
       await screen.findByRole('button', { name: en.verification.checkStatusButton }),
     );
-    expect(await screen.findByText('Welcome, Santa')).toBeInTheDocument();
+    await screen.findByText(en.dashboard.emptyTitle);
+    expect(screen.getByText('Welcome, Santa')).toBeInTheDocument();
   });
 
   it('handles password reset, localized Firebase errors, and profile-error recovery on /auth', async () => {
@@ -381,6 +421,7 @@ describe('Auth, verification, and routing flows', () => {
     expect(await screen.findByText(en.common.profileLoadError)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: en.nav.signOut })).toHaveLength(1);
     await user.click(btn(en.common.retry));
-    expect(await screen.findByText('Welcome, Alice')).toBeInTheDocument();
+    await screen.findByText(en.dashboard.emptyTitle);
+    expect(screen.getByText('Welcome, Alice')).toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import * as Shared from '@ssanta/shared';
 import { Timestamp } from 'firebase-admin/firestore';
 import * as Errors from '../application/app-error.js';
+import { InviteCodeCollisionError } from '../ports/group-repository.js';
 import type * as Repo from '../ports/group-repository.js';
 import * as Ops from './firestore-group-invite-member-ops.js';
 import * as M from './firestore-group-mappers.js';
@@ -65,28 +66,14 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
     return paired.map(({ g, m }) => M.toGroupSummary(g, m));
   }
 
-  public async createGroup(i: Repo.CreateGroupRecordInput): Promise<Shared.GroupDetail> {
+  public createGroup(i: Repo.CreateGroupRecordInput): Promise<Shared.GroupDetail> {
     const [ts, iso, ref] = [
       Timestamp.fromDate(i.now),
       i.now.toISOString(),
       this.groupRef(i.groupId),
     ];
     const { groupId: id, name, description, budgetAmount, budgetCurrency, exchangeDate } = i;
-    const { tokenHash, tokenCiphertext } = i.inviteToken;
     const f = { id, name, description, budgetAmount, budgetCurrency, exchangeDate };
-    const t = {
-      adminUid: i.admin.uid,
-      inviteTokenHash: tokenHash,
-      inviteTokenCiphertext: tokenCiphertext,
-    };
-    const group: M.StoredGroupDocument = {
-      ...INITIAL_COUNTS,
-      ...INITIAL_FLAGS,
-      ...f,
-      ...t,
-      createdAt: iso,
-      updatedAt: iso,
-    };
     const s = { displayNameSnapshot: i.admin.displayName, avatarUrlSnapshot: i.admin.avatarUrl };
     const m = {
       role: 'ADMIN' as const,
@@ -95,16 +82,36 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
       updatedAt: iso,
     };
     const admin: M.StoredMemberDocument = { uid: i.admin.uid, groupId: id, ...s, ...m };
-    const tokRef = this.firestore.collection(C.inviteTokens).doc(tokenHash);
     const meta = { isParticipating: i.isParticipating };
-    await this.firestore.runTransaction((tx) => {
-      tx.set(ref, { ...group, createdAt: ts, updatedAt: ts });
-      tx.set(ref.collection(C.members).doc(admin.uid), { ...admin, joinedAt: ts, updatedAt: ts });
-      tx.set(tokRef, { groupId: id, active: true, createdAt: ts });
-      M.queueAuditEvent(tx, ref, id, 'GROUP_CREATED', admin.uid, meta, i.now);
-      return Promise.resolve();
-    });
-    return M.toGroupDetail(group, admin, [admin], null);
+    return Ops.runWithInviteCodeCollisionRetry(i.generateInvite, (getInvite) =>
+      this.firestore.runTransaction(async (tx) => {
+        const invite = getInvite();
+        const codeRef = this.firestore.collection(C.inviteCodes).doc(invite.codeHash);
+        if ((await tx.get(codeRef)).exists) throw new InviteCodeCollisionError();
+        const creds = {
+          adminUid: i.admin.uid,
+          inviteTokenHash: invite.tokenHash,
+          inviteTokenCiphertext: invite.tokenCiphertext,
+          inviteCodeHash: invite.codeHash,
+          inviteCodeCiphertext: invite.codeCiphertext,
+        };
+        const group: M.StoredGroupDocument = {
+          ...INITIAL_COUNTS,
+          ...INITIAL_FLAGS,
+          ...f,
+          ...creds,
+          createdAt: iso,
+          updatedAt: iso,
+        };
+        const tokRef = this.firestore.collection(C.inviteTokens).doc(invite.tokenHash);
+        tx.set(ref, { ...group, createdAt: ts, updatedAt: ts });
+        tx.set(ref.collection(C.members).doc(admin.uid), { ...admin, joinedAt: ts, updatedAt: ts });
+        tx.set(tokRef, { groupId: id, active: true, createdAt: ts });
+        tx.set(codeRef, { groupId: id, createdAt: ts });
+        M.queueAuditEvent(tx, ref, id, 'GROUP_CREATED', admin.uid, meta, i.now);
+        return M.toGroupDetail(group, admin, [admin], null);
+      }),
+    );
   }
 
   public async findGroupDetail(groupId: string, uid: string): Promise<Repo.FindGroupDetailResult> {
@@ -182,6 +189,9 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
       if (group.inviteTokenHash !== null) {
         tx.delete(this.firestore.collection(C.inviteTokens).doc(group.inviteTokenHash));
       }
+      if (group.inviteCodeHash !== null) {
+        tx.delete(this.firestore.collection(C.inviteCodes).doc(group.inviteCodeHash));
+      }
       for (const doc of membersSnap.docs) tx.delete(doc.ref);
       tx.delete(ref);
     });
@@ -201,10 +211,18 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
   public findInvitePreviewByTokenHash: Repo.GroupRepository['findInvitePreviewByTokenHash'] = (
     h,
     u,
-  ) => Ops.findInvitePreviewByTokenHash(this.opsCtx(), h, u);
+  ) => Ops.findInvitePreviewByHash(this.opsCtx(), Ops.TOKEN_LOOKUP, h, u);
 
   public joinGroupByTokenHash: Repo.GroupRepository['joinGroupByTokenHash'] = (h, m, now) =>
-    Ops.joinGroupByTokenHash(this.opsCtx(), h, m, now);
+    Ops.joinGroupByHash(this.opsCtx(), Ops.TOKEN_LOOKUP, h, m, now);
+
+  public findInvitePreviewByCodeHash: Repo.GroupRepository['findInvitePreviewByCodeHash'] = (
+    h,
+    u,
+  ) => Ops.findInvitePreviewByHash(this.opsCtx(), Ops.CODE_LOOKUP, h, u);
+
+  public joinGroupByCodeHash: Repo.GroupRepository['joinGroupByCodeHash'] = (h, m, now) =>
+    Ops.joinGroupByHash(this.opsCtx(), Ops.CODE_LOOKUP, h, m, now);
 
   public getGroupInviteRecord: Repo.GroupRepository['getGroupInviteRecord'] = (id, uid) =>
     Ops.getGroupInviteRecord(this.opsCtx(), id, uid);

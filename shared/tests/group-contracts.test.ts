@@ -4,6 +4,7 @@ import * as S from '../src/index.js';
 
 const TS = '2026-12-10T20:00:00.000Z';
 const URL_1 = 'https://ssanta.app/invite/tok_1';
+const CODE_1 = 'K9M4-X7P2';
 const BUDGET = { budgetAmount: 50, budgetCurrency: 'USD', exchangeDate: '2026-12-24' };
 const INV_ON = { inviteEnabled: true, hasActiveToken: true };
 const INV_OFF = { inviteEnabled: false, hasActiveToken: false };
@@ -125,30 +126,51 @@ describe('Group, invite, and member contracts', () => {
       alreadyMember: false,
       canJoin: true,
     };
-    const tokNull = { inviteToken: null, inviteUrl: null };
+    const tokNull = { inviteToken: null, inviteUrl: null, inviteCode: null };
     const arch = { id: 'g1', status: 'ARCHIVED', preArchiveStatus: 'OPEN', updatedAt: TS };
     const cnt = { groupId: 'g1', status: 'OPEN', participatingCount: 3, removedExclusionsCount: 0 };
-    const rot = { inviteToken: 't2', inviteUrl: URL_1, inviteEnabled: false, rotatedAt: TS };
+    const createRes = { group: DETAIL, inviteToken: 't1', inviteUrl: URL_1, inviteCode: CODE_1 };
+    const rot = {
+      inviteToken: 't2',
+      inviteUrl: URL_1,
+      inviteCode: CODE_1,
+      inviteEnabled: false,
+      rotatedAt: TS,
+    };
+    const updInv = { groupId: 'g1', status: 'REDRAW_REQUIRED', ...INV_ON, ...tokNull };
     strictOk(S.ListGroupsResponseSchema, { groups: [sum] });
     strictOk(S.GroupDetailSchema, DETAIL);
-    strictOk(S.CreateGroupResponseSchema, { group: DETAIL, inviteToken: 't1', inviteUrl: URL_1 });
+    strictOk(S.CreateGroupResponseSchema, createRes);
+    fail(S.CreateGroupResponseSchema, { ...createRes, inviteCode: null });
+    fail(S.CreateGroupResponseSchema, { ...createRes, inviteCode: 'K9M4X7P2' });
     strictOk(S.ArchiveGroupResponseSchema, arch);
     strictOk(S.UnarchiveGroupResponseSchema, { ...arch, status: 'OPEN', preArchiveStatus: null });
     strictOk(S.InviteCredentialsSchema, { ...INV_META, ...tokNull });
+    strictOk(S.InviteCredentialsSchema, {
+      ...INV_META,
+      inviteToken: 't1',
+      inviteUrl: URL_1,
+      inviteCode: CODE_1,
+    });
+    fail(S.InviteCredentialsSchema, { ...INV_META, ...tokNull, inviteCode: '0000-0000' });
     strictOk(S.InvitePreviewSchema, prev);
     strictOk(S.JoinGroupResponseSchema, { groupId: 'g1', joined: true, alreadyMember: false });
     strictOk(S.RotateInviteResponseSchema, rot);
+    fail(S.RotateInviteResponseSchema, { ...rot, inviteCode: null });
+    fail(S.RotateInviteResponseSchema, { ...rot, inviteCode: 'BAD' });
     strictOk(S.RevokeInviteResponseSchema, { groupId: 'g1', ...INV_OFF });
     strictOk(S.UpdateInviteSettingsRequestSchema, {
       inviteEnabled: true,
       confirmRedrawRequired: true,
     });
+    strictOk(S.UpdateInviteSettingsResponseSchema, updInv);
     strictOk(S.UpdateInviteSettingsResponseSchema, {
-      groupId: 'g1',
-      status: 'REDRAW_REQUIRED',
-      ...INV_ON,
-      ...tokNull,
+      ...updInv,
+      inviteToken: 't2',
+      inviteUrl: URL_1,
+      inviteCode: CODE_1,
     });
+    fail(S.UpdateInviteSettingsResponseSchema, { ...updInv, inviteCode: 'BAD' });
     strictOk(S.GroupMemberSchema, MEMBER);
     strictOk(S.RemoveMemberRequestSchema, { confirmRedrawRequired: true });
     strictOk(S.RemoveMemberResponseSchema, { ...cnt, removedUid: 'u2' });

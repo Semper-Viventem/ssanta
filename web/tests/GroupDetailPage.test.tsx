@@ -52,11 +52,12 @@ const ok = <T,>(v: T) => vi.fn(async () => v);
 const err = (s: number, cd: S.ApiErrorCode, k: S.I18nMessageKey) => new ApiClientError(s, cd, k);
 const ERR500 = err(500, 'INTERNAL_ERROR', 'errors.internalError');
 const fail1 = <T,>(e1: Error, v: T) => vi.fn().mockRejectedValueOnce(e1).mockResolvedValueOnce(v);
-const cr = (t: string, inviteEnabled = true) => ({
+const cr = (t: string, inviteEnabled = true, inviteCode: string | null = 'K9M4-X7P2') => ({
   ...INV,
   inviteEnabled,
   inviteToken: t,
   inviteUrl: U + t,
+  inviteCode,
 });
 const res = (r?: boolean, x?: object) => ({
   groupId: 'g1',
@@ -85,9 +86,12 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient => {
         hasActiveToken,
         inviteToken: regen ? 'tn' : null,
         inviteUrl: regen ? `${U}tn` : null,
+        inviteCode: regen ? 'W8N3-Y6Q4' : null,
       };
     }),
-    rotateGroupInvite: vi.fn(async () => ((hasActiveToken = true), { ...cr('t2'), rotatedAt: TS })),
+    rotateGroupInvite: vi.fn(
+      async () => ((hasActiveToken = true), { ...cr('t2', true, 'R4T7-Z2V5'), rotatedAt: TS }),
+    ),
     revokeGroupInvite: vi.fn(async () => {
       hasActiveToken = false;
       return { groupId: 'g1', inviteEnabled: false, hasActiveToken: false };
@@ -129,14 +133,24 @@ async function tap(u: ReturnType<typeof userEvent.setup>, n: string, dlg?: strin
 }
 
 describe('GroupDetailPage Admin', () => {
-  it('handles invite copy/fallback, toggle/rotate/revoke/regenerate, and retry', async () => {
+  it('handles invite link and code copy/fallback, toggle/rotate/revoke/regenerate, and retry', async () => {
     const u = userEvent.setup();
-    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error());
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error())
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const cl = mk();
-    open(cl, { initialInvite: { inviteToken: 'seed', inviteUrl: `${U}seed` } });
+    open(cl, {
+      initialInvite: { inviteToken: 'seed', inviteUrl: `${U}seed`, inviteCode: 'K9M4-X7P2' },
+    });
     const inp = (await screen.findByLabelText(inv.sectionTitle)) as HTMLInputElement;
+    const codeInp = lbl(inv.codeLabel) as HTMLInputElement;
     expect(inp.value).toBe(`${U}seed`);
+    expect(codeInp.value).toBe('K9M4-X7P2');
+    expect(codeInp.className).toContain('font-mono');
     expect(cl.getGroupInvite).not.toHaveBeenCalled();
     await waitFor(() => expect(locState).toBeNull());
     await tap(u, inv.copyLink);
@@ -146,12 +160,27 @@ describe('GroupDetailPage Admin', () => {
       inv.copyFallbackNotice,
     );
     expect(document.activeElement).toBe(inp);
+    await tap(u, inv.copyCode);
+    expect(writeText).toHaveBeenLastCalledWith('K9M4-X7P2');
+    await hasTxt(inv.codeCopiedNotice);
+    await tap(u, inv.copyCode);
+    expect(await screen.findByTestId('invite-code-copy-fallback')).toHaveTextContent(
+      inv.copyCodeFallbackNotice,
+    );
+    expect(document.activeElement).toBe(codeInp);
     await tap(u, inv.disableLabel);
     hit(cl.updateGroupInviteSettings, { inviteEnabled: false });
     await hasTxt(inv.pausedNotice);
     expect(screen.queryByText(inv.revokedNotice)).toBeNull();
     expect((lbl(inv.sectionTitle) as HTMLInputElement).value).toBe(`${U}seed`);
-    for (const k of [inv.copyLink, inv.enableLabel, inv.rotateButton, inv.revokeButton]) {
+    expect((lbl(inv.codeLabel) as HTMLInputElement).value).toBe('K9M4-X7P2');
+    for (const k of [
+      inv.copyLink,
+      inv.copyCode,
+      inv.enableLabel,
+      inv.rotateButton,
+      inv.revokeButton,
+    ]) {
       expect(btn(k)).toBeInTheDocument();
     }
     await tap(u, inv.enableLabel);
@@ -159,22 +188,43 @@ describe('GroupDetailPage Admin', () => {
     await waitFor(() => expect(btn(inv.disableLabel)).toBeInTheDocument());
     expect(screen.queryByText(inv.pausedNotice)).toBeNull();
     expect((lbl(inv.sectionTitle) as HTMLInputElement).value).toBe(`${U}seed`);
+    expect((lbl(inv.codeLabel) as HTMLInputElement).value).toBe('K9M4-X7P2');
     await u.click(btn(inv.rotateButton));
     const rotDlg = screen.getByRole('dialog');
     expect(within(rotDlg).getByText(inv.rotateConfirmBody)).toBeInTheDocument();
     await u.click(btn(inv.rotateButton, rotDlg));
     await waitFor(() => expect((lbl(inv.sectionTitle) as HTMLInputElement).value).toBe(`${U}t2`));
+    expect((lbl(inv.codeLabel) as HTMLInputElement).value).toBe('R4T7-Z2V5');
     await tap(u, inv.revokeButton, inv.revokeButton);
     await u.click(await screen.findByRole('button', { name: inv.enableAndGenerateButton }));
     hit(cl.updateGroupInviteSettings, { inviteEnabled: true });
     await waitFor(() => expect((lbl(inv.sectionTitle) as HTMLInputElement).value).toBe(`${U}tn`));
+    expect((lbl(inv.codeLabel) as HTMLInputElement).value).toBe('W8N3-Y6Q4');
 
     open(mk({ getGroupInvite: fail1(ERR500, cr('t1')) }));
     await hasAlert(e.internalError);
     await tap(u, c.retry);
     await waitFor(() => expect((lbl(inv.sectionTitle) as HTMLInputElement).value).toBe(`${U}t1`));
+    expect((lbl(inv.codeLabel) as HTMLInputElement).value).toBe('K9M4-X7P2');
   });
 
+  it('renders legacy code hint when active invite has no short code and clears code on revoke', async () => {
+    const u = userEvent.setup();
+    open(mk({ getGroupInvite: ok(cr('t1', true, null)) }));
+    expect(((await screen.findByLabelText(inv.sectionTitle)) as HTMLInputElement).value).toBe(
+      `${U}t1`,
+    );
+    expect(screen.queryByLabelText(inv.codeLabel)).toBeNull();
+    await hasTxt(inv.legacyCodeHint);
+    await tap(u, inv.revokeButton, inv.revokeButton);
+    await screen.findByRole('button', { name: inv.enableAndGenerateButton });
+    expect(screen.getAllByText(inv.revokedNotice).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByLabelText(inv.sectionTitle)).toBeNull();
+    expect(screen.queryByLabelText(inv.codeLabel)).toBeNull();
+  });
+});
+
+describe('GroupDetailPage Admin settings & lifecycle', () => {
   it('validates settings, toggles participation, confirms DRAWN, and archives/deletes', async () => {
     const u = userEvent.setup();
     const [rd, partRe] = [{ confirmRedrawRequired: true }, new RegExp(m.adminParticipationLabel)];
@@ -182,14 +232,24 @@ describe('GroupDetailPage Admin', () => {
     open(cl);
     await screen.findByLabelText(inv.sectionTitle);
     expect(screen.getByText(m.adminParticipationOptOutNote)).toBeInTheDocument();
-    await u.clear(lbl(g.budgetCurrencyLabel));
-    await tap(u, g.saveChanges);
-    expect(screen.getByText(e.budgetPairInvalid)).toBeInTheDocument();
-    expect(cl.updateGroup).not.toHaveBeenCalled();
-    await u.type(lbl(g.budgetCurrencyLabel), 'eur');
+    for (const badAmt of ['-5', 'abc']) {
+      await u.clear(lbl(g.budgetAmountLabel));
+      await u.type(lbl(g.budgetAmountLabel), badAmt);
+      await tap(u, g.saveChanges);
+      await hasTxt(e.budgetAmountInvalid);
+      expect(cl.updateGroup).not.toHaveBeenCalled();
+    }
+    await u.clear(lbl(g.budgetAmountLabel));
+    await u.type(lbl(g.budgetAmountLabel), '50');
+    await u.selectOptions(lbl(g.budgetCurrencyLabel), 'EUR');
     await tap(u, g.saveChanges);
     await hasTxt(g.savedNotice);
-    hit(cl.updateGroup, expect.objectContaining({ budgetCurrency: 'EUR' }));
+    hit(cl.updateGroup, expect.objectContaining({ budgetAmount: 50, budgetCurrency: 'EUR' }));
+    await u.clear(lbl(g.budgetAmountLabel));
+    await tap(u, g.saveChanges);
+    await hasTxt(g.savedNotice);
+    hit(cl.updateGroup, expect.objectContaining({ budgetAmount: null, budgetCurrency: null }));
+    expect(lbl(g.budgetCurrencyLabel)).toHaveValue(S.DEFAULT_BUDGET_CURRENCY);
     await u.click(lbl(partRe));
     hit(cl.updateAdminParticipation, { isParticipating: true });
     await tap(u, g.archiveButton, g.archiveButton);

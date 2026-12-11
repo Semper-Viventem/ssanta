@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",
     "test": "vitest run",
     "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
+    "seed:members": "tsx --env-file-if-exists=.env scripts/seed-group-members.ts",
     "start": "node dist/index.js"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 import * as Shared from '@ssanta/shared';
 import { Timestamp } from 'firebase-admin/firestore';
 import * as Errors from '../application/app-error.js';
+import { InviteCodeCollisionError } from '../ports/group-repository.js';
 import type * as Repo from '../ports/group-repository.js';
 import * as M from './firestore-group-mappers.js';
 
@@ -28,12 +29,45 @@ interface DrawInvalidation<D> {
 }
 
 const snapData = <D>(s: M.DocSnap<D>) => (s.exists ? s.data() : undefined);
-const activeTokenGroupId = <D>(s: M.DocSnap<D>): string | null => {
-  const raw = snapData(s);
-  if (raw === undefined) return null;
-  const tok = M.parseStoredInviteToken(raw);
-  return tok.active ? tok.groupId : null;
+interface InviteLookupStrategy {
+  readonly collection: Shared.FirestoreCollectionName;
+  readonly extractGroupId: (raw: Record<string, unknown>) => string | null;
+  readonly matchesGroup: (group: Group, hash: string) => boolean;
+  readonly notFoundKey: Shared.I18nMessageKey;
+}
+export const TOKEN_LOOKUP: InviteLookupStrategy = {
+  collection: C.inviteTokens,
+  extractGroupId: (raw) => {
+    const tok = M.parseStoredInviteToken(raw);
+    return tok.active ? tok.groupId : null;
+  },
+  matchesGroup: (g, hash) => g.inviteTokenHash === hash,
+  notFoundKey: 'errors.notFound',
 };
+export const CODE_LOOKUP: InviteLookupStrategy = {
+  collection: C.inviteCodes,
+  extractGroupId: (raw) => M.parseStoredInviteCode(raw).groupId,
+  matchesGroup: (g, hash) => g.inviteCodeHash === hash,
+  notFoundKey: 'errors.invalidInvite',
+};
+export async function runWithInviteCodeCollisionRetry<C, T>(
+  generate: () => C,
+  runAttempt: (getCandidate: () => C) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; attempt < Shared.MAX_INVITE_CODE_GENERATION_ATTEMPTS; attempt += 1) {
+    let candidate: C | undefined;
+    const getCandidate = (): C => {
+      if (candidate === undefined) candidate = generate();
+      return candidate;
+    };
+    try {
+      return await runAttempt(getCandidate);
+    } catch (error: unknown) {
+      if (!(error instanceof InviteCodeCollisionError)) throw error;
+    }
+  }
+  throw new Error('Failed to allocate unique invite code');
+}
 const participatingCountOf = (count: number, adminIn: boolean) =>
   count - (adminIn ? ADMIN_PARTICIPATING_DEDUCTION : ADMIN_NON_PARTICIPATING_DEDUCTION);
 const readMemberExclusions = <D extends Ref<D, Q>, Q extends Qry<D, Q>>(
@@ -97,13 +131,14 @@ function applyDrawInvalidation<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
   M.queueAuditEvent(tx, ref, gid, 'DRAW_INVALIDATED', uid, { previousStatus: 'DRAWN' }, now);
 }
 
-export async function findInvitePreviewByTokenHash<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
+export async function findInvitePreviewByHash<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
   ctx: GroupRepoContext<D, Q>,
-  tokenHash: string,
+  strategy: InviteLookupStrategy,
+  hash: string,
   callerUid: string,
 ): Promise<Shared.InvitePreview | null> {
-  const tokRef = ctx.firestore.collection(C.inviteTokens).doc(tokenHash);
-  const groupId = activeTokenGroupId(await tokRef.get());
+  const lookupRaw = snapData(await ctx.firestore.collection(strategy.collection).doc(hash).get());
+  const groupId = lookupRaw === undefined ? null : strategy.extractGroupId(lookupRaw);
   if (groupId === null) return null;
 
   const ref = ctx.firestore.collection(C.groups).doc(groupId);
@@ -112,7 +147,7 @@ export async function findInvitePreviewByTokenHash<D extends Ref<D, Q>, Q extend
   const gRaw = snapData(gSnap);
   if (gRaw === undefined) return null;
   const g = M.parseStoredGroup(gRaw);
-  if (g.inviteTokenHash !== tokenHash) return null;
+  if (!strategy.matchesGroup(g, hash)) return null;
 
   const aSnap = g.adminUid === callerUid ? cSnap : await mCol.doc(g.adminUid).get();
   const aRaw = snapData(aSnap);
@@ -132,24 +167,26 @@ export async function findInvitePreviewByTokenHash<D extends Ref<D, Q>, Q extend
   return { ...core, ...sched, ...flags };
 }
 
-export function joinGroupByTokenHash<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
+export function joinGroupByHash<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
   ctx: GroupRepoContext<D, Q>,
-  tokenHash: string,
+  strategy: InviteLookupStrategy,
+  hash: string,
   member: Repo.MemberSnapshotInput,
   now: Date,
 ) {
-  const tokRef = ctx.firestore.collection(C.inviteTokens).doc(tokenHash);
+  const lookupRef = ctx.firestore.collection(strategy.collection).doc(hash);
   return ctx.firestore.runTransaction(async (tx) => {
-    const groupId = activeTokenGroupId(await tx.get(tokRef));
-    if (groupId === null) throw Errors.notFoundError();
+    const lookupRaw = snapData(await tx.get(lookupRef));
+    const groupId = lookupRaw === undefined ? null : strategy.extractGroupId(lookupRaw);
+    if (groupId === null) throw Errors.notFoundError(strategy.notFoundKey);
 
     const ref = ctx.firestore.collection(C.groups).doc(groupId);
     const mRef = ref.collection(C.members).doc(member.uid);
     const [gSnap, mSnap] = await Promise.all([tx.get(ref), tx.get(mRef)]);
     const gRaw = snapData(gSnap);
-    if (gRaw === undefined) throw Errors.notFoundError();
+    if (gRaw === undefined) throw Errors.notFoundError(strategy.notFoundKey);
     const g = M.parseStoredGroup(gRaw);
-    if (g.inviteTokenHash !== tokenHash) throw Errors.notFoundError();
+    if (!strategy.matchesGroup(g, hash)) throw Errors.notFoundError(strategy.notFoundKey);
 
     if (snapData(mSnap) !== undefined) return { groupId: g.id, joined: false, alreadyMember: true };
     if (g.status === 'ARCHIVED') throw Errors.groupArchivedError();
@@ -175,30 +212,52 @@ export async function getGroupInviteRecord<D extends Ref<D, Q>, Q extends Qry<D,
   if (raw === undefined) throw Errors.notFoundError();
   const g = M.parseStoredGroup(raw);
   if (g.adminUid !== actorUid) throw Errors.forbiddenError();
-  const { id: gid, inviteEnabled, inviteTokenCiphertext, inviteEmailCount } = g;
+  const { id: gid, inviteEnabled, inviteTokenCiphertext, inviteCodeCiphertext } = g;
   const inviteEmailCap = Shared.MAX_INVITE_EMAILS_PER_GROUP;
-  return { groupId: gid, inviteEnabled, inviteTokenCiphertext, inviteEmailCount, inviteEmailCap };
+  const creds = { inviteTokenCiphertext, inviteCodeCiphertext };
+  return {
+    groupId: gid,
+    inviteEnabled,
+    ...creds,
+    inviteEmailCount: g.inviteEmailCount,
+    inviteEmailCap,
+  };
 }
 
 export function rotateGroupInvite<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
   ctx: GroupRepoContext<D, Q>,
   groupId: string,
   actorUid: string,
-  next: Repo.GeneratedInviteToken,
+  generateNextInvite: () => Repo.GeneratedInviteCredentials,
   now: Date,
 ) {
-  return runActiveAdminTx(ctx, groupId, actorUid, (tx, ref, g) => {
-    const [ts, col] = [Timestamp.fromDate(now), ctx.firestore.collection(C.inviteTokens)];
-    if (g.inviteTokenHash !== null && g.inviteTokenHash !== next.tokenHash) {
-      tx.delete(col.doc(g.inviteTokenHash));
-    }
-    tx.set(col.doc(next.tokenHash), { groupId: g.id, active: true, createdAt: ts });
-    const fields = { inviteTokenHash: next.tokenHash, inviteTokenCiphertext: next.tokenCiphertext };
-    tx.update(ref, { ...fields, updatedAt: ts });
-    const meta = { inviteEnabled: g.inviteEnabled };
-    M.queueAuditEvent(tx, ref, g.id, 'INVITE_LINK_ROTATED', actorUid, meta, now);
-    return Promise.resolve({ inviteEnabled: g.inviteEnabled, rotatedAt: now.toISOString() });
-  });
+  return runWithInviteCodeCollisionRetry(generateNextInvite, (getNext) =>
+    runActiveAdminTx(ctx, groupId, actorUid, async (tx, ref, g) => {
+      const next = getNext();
+      const codeCol = ctx.firestore.collection(C.inviteCodes);
+      const nextCodeRef = codeCol.doc(next.codeHash);
+      if (next.codeHash === g.inviteCodeHash || (await tx.get(nextCodeRef)).exists) {
+        throw new InviteCodeCollisionError();
+      }
+      const [ts, tokCol] = [Timestamp.fromDate(now), ctx.firestore.collection(C.inviteTokens)];
+      if (g.inviteTokenHash !== null && g.inviteTokenHash !== next.tokenHash) {
+        tx.delete(tokCol.doc(g.inviteTokenHash));
+      }
+      if (g.inviteCodeHash !== null) tx.delete(codeCol.doc(g.inviteCodeHash));
+      tx.set(tokCol.doc(next.tokenHash), { groupId: g.id, active: true, createdAt: ts });
+      tx.set(nextCodeRef, { groupId: g.id, createdAt: ts });
+      const fields = {
+        inviteTokenHash: next.tokenHash,
+        inviteTokenCiphertext: next.tokenCiphertext,
+        inviteCodeHash: next.codeHash,
+        inviteCodeCiphertext: next.codeCiphertext,
+      };
+      tx.update(ref, { ...fields, updatedAt: ts });
+      const meta = { inviteEnabled: g.inviteEnabled };
+      M.queueAuditEvent(tx, ref, g.id, 'INVITE_LINK_ROTATED', actorUid, meta, now);
+      return { inviteEnabled: g.inviteEnabled, rotatedAt: now.toISOString() };
+    }),
+  );
 }
 
 export function revokeGroupInvite<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
@@ -211,7 +270,16 @@ export function revokeGroupInvite<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
     if (g.inviteTokenHash !== null) {
       tx.delete(ctx.firestore.collection(C.inviteTokens).doc(g.inviteTokenHash));
     }
-    const cleared = { inviteEnabled: false, inviteTokenHash: null, inviteTokenCiphertext: null };
+    if (g.inviteCodeHash !== null) {
+      tx.delete(ctx.firestore.collection(C.inviteCodes).doc(g.inviteCodeHash));
+    }
+    const cleared = {
+      inviteEnabled: false,
+      inviteTokenHash: null,
+      inviteTokenCiphertext: null,
+      inviteCodeHash: null,
+      inviteCodeCiphertext: null,
+    };
     tx.update(ref, { ...cleared, updatedAt: Timestamp.fromDate(now) });
     const meta = { hadActiveToken: g.inviteTokenHash !== null };
     M.queueAuditEvent(tx, ref, g.id, 'INVITE_LINK_REVOKED', actorUid, meta, now);
@@ -225,33 +293,42 @@ export function updateGroupInviteEnabled<D extends Ref<D, Q>, Q extends Qry<D, Q
   groupId: string,
   actorUid: string,
   input: Repo.UpdateInviteEnabledInput,
-  generateFreshToken: () => Repo.GeneratedInviteToken,
+  generateFreshInvite: () => Repo.GeneratedInviteCredentials,
   now: Date,
 ) {
-  return runActiveAdminTx(ctx, groupId, actorUid, async (tx, ref, g) => {
-    const invalidation = input.inviteEnabled
-      ? await readInvalidationIfDrawn(tx, ref, g, input.confirmRedrawRequired)
-      : null;
-    const ts = Timestamp.fromDate(now);
-    const generatedFreshToken = input.inviteEnabled && g.inviteTokenHash === null;
-    const status: Shared.GroupStatus = invalidation !== null ? 'REDRAW_REQUIRED' : g.status;
-    const patch: Record<string, unknown> = { inviteEnabled: input.inviteEnabled, updatedAt: ts };
-    if (generatedFreshToken) {
-      const fresh = generateFreshToken();
-      const tokRef = ctx.firestore.collection(C.inviteTokens).doc(fresh.tokenHash);
-      tx.set(tokRef, { groupId: g.id, active: true, createdAt: ts });
-      patch['inviteTokenHash'] = fresh.tokenHash;
-      patch['inviteTokenCiphertext'] = fresh.tokenCiphertext;
-    }
-    if (invalidation !== null) {
-      patch['status'] = status;
-      applyDrawInvalidation(tx, ref, g.id, actorUid, invalidation, now);
-    }
-    tx.update(ref, patch);
-    const hasActiveToken = g.inviteTokenHash !== null || generatedFreshToken;
-    const base = { groupId: g.id, status, inviteEnabled: input.inviteEnabled };
-    return { ...base, hasActiveToken, generatedFreshToken };
-  });
+  return runWithInviteCodeCollisionRetry(generateFreshInvite, (getFresh) =>
+    runActiveAdminTx(ctx, groupId, actorUid, async (tx, ref, g) => {
+      const invalidation = input.inviteEnabled
+        ? await readInvalidationIfDrawn(tx, ref, g, input.confirmRedrawRequired)
+        : null;
+      const generatedFreshToken = input.inviteEnabled && g.inviteTokenHash === null;
+      const fresh = generatedFreshToken ? getFresh() : null;
+      const codeCol = ctx.firestore.collection(C.inviteCodes);
+      if (fresh !== null && (await tx.get(codeCol.doc(fresh.codeHash))).exists) {
+        throw new InviteCodeCollisionError();
+      }
+      const ts = Timestamp.fromDate(now);
+      const status: Shared.GroupStatus = invalidation !== null ? 'REDRAW_REQUIRED' : g.status;
+      const patch: Record<string, unknown> = { inviteEnabled: input.inviteEnabled, updatedAt: ts };
+      if (fresh !== null) {
+        const tokRef = ctx.firestore.collection(C.inviteTokens).doc(fresh.tokenHash);
+        tx.set(tokRef, { groupId: g.id, active: true, createdAt: ts });
+        tx.set(codeCol.doc(fresh.codeHash), { groupId: g.id, createdAt: ts });
+        patch['inviteTokenHash'] = fresh.tokenHash;
+        patch['inviteTokenCiphertext'] = fresh.tokenCiphertext;
+        patch['inviteCodeHash'] = fresh.codeHash;
+        patch['inviteCodeCiphertext'] = fresh.codeCiphertext;
+      }
+      if (invalidation !== null) {
+        patch['status'] = status;
+        applyDrawInvalidation(tx, ref, g.id, actorUid, invalidation, now);
+      }
+      tx.update(ref, patch);
+      const hasActiveToken = g.inviteTokenHash !== null || generatedFreshToken;
+      const base = { groupId: g.id, status, inviteEnabled: input.inviteEnabled };
+      return { ...base, hasActiveToken, generatedFreshToken };
+    }),
+  );
 }
 
 export function leaveGroup<D extends Ref<D, Q>, Q extends Qry<D, Q>>(

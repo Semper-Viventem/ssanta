@@ -16,15 +16,25 @@ const makeRepo = () => {
   const fake = createFakeFirestore();
   return { fake, repo: new FirestoreGroupRepository(fake.client) };
 };
+const seedCodeDoc = (docs: Docs, hash: string, groupId = 'other') =>
+  docs.set(`${C.inviteCodes}/${hash}`, { groupId, createdAt: Timestamp.fromDate(T1) });
+const makeCreds = (s: string) => ({
+  tokenHash: `hash-${s}`,
+  tokenCiphertext: `v1.iv.tag.ct${s}`,
+  codeHash: `code-hash-${s}`,
+  codeCiphertext: `v1.iv.tag.code${s}`,
+});
 const makeGroup = (gid = 'grp-1', o: Partial<CreateGroupRecordInput> = {}) => {
   const admin = { uid: 'admin-1', displayName: 'Alice', avatarUrl: 'https://a.test/1.png' };
-  const inviteToken = { tokenHash: 'hash-1', tokenCiphertext: 'v1.iv.tag.ct1' };
+  const generateInvite = () => makeCreds('1');
   const f = { groupId: gid, name: 'Office Santa', description: 'Cozy', exchangeDate: '2026-12-25' };
   const b = { budgetAmount: 50, budgetCurrency: 'USD', isParticipating: true, now: T1 };
-  return { ...f, ...b, admin, inviteToken, ...o };
+  return { ...f, ...b, admin, generateInvite, ...o };
 };
 const join = (repo: TestRepo, uid: string, hash = 'hash-1', at = T2) =>
   repo.joinGroupByTokenHash(hash, { uid, displayName: uid, avatarUrl: null }, at);
+const joinCode = (repo: TestRepo, uid: string, hash = 'code-hash-1', at = T2) =>
+  repo.joinGroupByCodeHash(hash, { uid, displayName: uid, avatarUrl: null }, at);
 const patchDoc = (docs: Docs, path: string, patch: Record<string, unknown>) =>
   docs.set(path, { ...docs.get(path), ...patch });
 const expectErr = (p: Promise<unknown>, want: Record<string, unknown>) =>
@@ -58,35 +68,82 @@ describe('FirestoreGroupRepository — invite credentials, rotate & revoke', () 
     await expectErr(repo.getGroupInviteRecord('missing', 'admin-1'), { statusCode: 404 });
     await expectErr(repo.getGroupInviteRecord('grp-1', 'mem-1'), { statusCode: 403 });
     const rec = await repo.getGroupInviteRecord('grp-1', 'admin-1');
-    const gotRec = [rec.inviteEnabled, rec.inviteTokenCiphertext, rec.inviteEmailCap];
-    expect(gotRec).toEqual([true, 'v1.iv.tag.ct1', S.MAX_INVITE_EMAILS_PER_GROUP]);
+    const gotRec = [
+      rec.inviteEnabled,
+      rec.inviteTokenCiphertext,
+      rec.inviteCodeCiphertext,
+      rec.inviteEmailCap,
+    ];
+    expect(gotRec).toEqual([
+      true,
+      'v1.iv.tag.ct1',
+      'v1.iv.tag.code1',
+      S.MAX_INVITE_EMAILS_PER_GROUP,
+    ]);
 
     patchDoc(fake.docs, `${C.groups}/grp-1`, { inviteEnabled: false });
-    const nextTok = { tokenHash: 'h2', tokenCiphertext: 'v1.a.b.c' };
-    const rot = await repo.rotateGroupInvite('grp-1', 'admin-1', nextTok, T2);
-    expect(rot).toEqual({ inviteEnabled: false, rotatedAt: T2.toISOString() });
-    const tokExists = [
+    seedCodeDoc(fake.docs, 'code-hash-taken');
+    const rotQueue = [makeCreds('1'), makeCreds('taken'), makeCreds('2')];
+    let rotIdx = 0;
+    const nextGen = () => rotQueue[rotIdx++] ?? makeCreds('2');
+    const rot = await repo.rotateGroupInvite('grp-1', 'admin-1', nextGen, T2);
+    expect([rotIdx, rot.inviteEnabled, rot.rotatedAt]).toEqual([3, false, T2.toISOString()]);
+    const docsAfter = [
       fake.docs.has(`${C.inviteTokens}/hash-1`),
-      fake.docs.has(`${C.inviteTokens}/h2`),
+      fake.docs.has(`${C.inviteTokens}/hash-2`),
+      fake.docs.has(`${C.inviteCodes}/code-hash-1`),
+      fake.docs.has(`${C.inviteCodes}/code-hash-2`),
     ];
-    expect(tokExists).toEqual([false, true]);
+    expect(docsAfter).toEqual([false, true, false, true]);
 
     const rev = await repo.revokeGroupInvite('grp-1', 'admin-1', T3);
     expect(rev).toEqual({ groupId: 'grp-1', inviteEnabled: false, hasActiveToken: false });
-    expect(fake.docs.has(`${C.inviteTokens}/h2`)).toBe(false);
+    expect(fake.docs.has(`${C.inviteTokens}/hash-2`)).toBe(false);
+    expect(fake.docs.has(`${C.inviteCodes}/code-hash-2`)).toBe(false);
     const g = fake.docs.get(`${C.groups}/grp-1`);
-    expect([g?.['inviteEnabled'], g?.['inviteTokenHash']]).toEqual([false, null]);
+    expect([g?.['inviteEnabled'], g?.['inviteTokenHash'], g?.['inviteCodeHash']]).toEqual([
+      false,
+      null,
+      null,
+    ]);
     expect(audits(fake.docs, 'grp-1').join(',')).toBe(
       'GROUP_CREATED,INVITE_LINK_ROTATED,INVITE_LINK_REVOKED',
     );
   });
+
+  it('supports legacy pre-004 groups lacking code fields and upgrades them on rotation', async () => {
+    const { fake, repo } = makeRepo();
+    await repo.createGroup(makeGroup());
+    const legacy = { ...fake.docs.get(`${C.groups}/grp-1`) };
+    delete legacy['inviteCodeHash'];
+    delete legacy['inviteCodeCiphertext'];
+    fake.docs.set(`${C.groups}/grp-1`, legacy);
+    fake.docs.delete(`${C.inviteCodes}/code-hash-1`);
+
+    expect((await repo.getGroupInviteRecord('grp-1', 'admin-1')).inviteCodeCiphertext).toBeNull();
+    const gen = vi.fn(() => makeCreds('unused'));
+    const off = { inviteEnabled: false, confirmRedrawRequired: false };
+    const on = { inviteEnabled: true, confirmRedrawRequired: false };
+    await repo.updateGroupInviteEnabled('grp-1', 'admin-1', off, gen, T2);
+    await repo.updateGroupInviteEnabled('grp-1', 'admin-1', on, gen, T2);
+    expect(gen).not.toHaveBeenCalled();
+    expect((await repo.getGroupInviteRecord('grp-1', 'admin-1')).inviteCodeCiphertext).toBeNull();
+
+    await repo.rotateGroupInvite('grp-1', 'admin-1', () => makeCreds('up'), T3);
+    expect((await repo.getGroupInviteRecord('grp-1', 'admin-1')).inviteCodeCiphertext).toBe(
+      'v1.iv.tag.codeup',
+    );
+    expect(fake.docs.get(`${C.inviteCodes}/code-hash-up`)).toMatchObject({ groupId: 'grp-1' });
+  });
 });
 
 describe('FirestoreGroupRepository — updateGroupInviteEnabled & DRAWN invalidation', () => {
-  it('disables, regenerates fresh token after revoke, invalidates DRAWN, and blocks ARCHIVED', async () => {
+  it('disables, regenerates fresh token/code with collision retry after revoke, invalidates DRAWN, and blocks ARCHIVED', async () => {
     const { fake, repo } = makeRepo();
     await repo.createGroup(makeGroup());
-    const gen = vi.fn(() => ({ tokenHash: 'h-fresh', tokenCiphertext: 'v1.i.t.f' }));
+    seedCodeDoc(fake.docs, 'code-hash-busy');
+    let genCall = 0;
+    const gen = vi.fn(() => (++genCall === 1 ? makeCreds('busy') : makeCreds('fresh')));
 
     const offOpt = { inviteEnabled: false, confirmRedrawRequired: false };
     const off = await repo.updateGroupInviteEnabled('grp-1', 'admin-1', offOpt, gen, T2);
@@ -107,7 +164,9 @@ describe('FirestoreGroupRepository — updateGroupInviteEnabled & DRAWN invalida
     const on = await repo.updateGroupInviteEnabled('grp-1', 'admin-1', conf, gen, T3);
     const onState = [on.status, on.inviteEnabled, on.hasActiveToken, on.generatedFreshToken];
     expect(onState).toEqual(['REDRAW_REQUIRED', true, true, true]);
-    expect(fake.docs.get(`${C.inviteTokens}/h-fresh`)).toMatchObject({ groupId: 'grp-1' });
+    expect(gen).toHaveBeenCalledTimes(2);
+    expect(fake.docs.get(`${C.inviteTokens}/hash-fresh`)).toMatchObject({ groupId: 'grp-1' });
+    expect(fake.docs.get(`${C.inviteCodes}/code-hash-fresh`)).toMatchObject({ groupId: 'grp-1' });
     expect(fake.docs.get(`${C.groups}/grp-1/${C.draws}/draw-1`)?.['status']).toBe('INVALIDATED');
     const dBase = `${C.groups}/grp-1/${C.wishlistDigests}`;
     const dSt = ['draw-1_m1', 'draw-1_m2', 'old_m1'].map(
@@ -165,7 +224,49 @@ describe('FirestoreGroupRepository — invite preview & atomic join', () => {
     });
 
     await expect(repo.findInvitePreviewByTokenHash(staleHash, 'bob')).resolves.toBeNull();
-    await expectErr(join(repo, 'bob', staleHash, T2), { statusCode: 404, code: 'NOT_FOUND' });
+    await expectErr(join(repo, 'bob', staleHash, T2), {
+      statusCode: 404,
+      code: 'NOT_FOUND',
+      messageKey: 'errors.notFound',
+    });
+  });
+});
+
+describe('FirestoreGroupRepository — invite code preview & atomic join', () => {
+  it('previews and joins by invite code hash, rejecting unknown/orphaned codes with errors.invalidInvite', async () => {
+    const { fake, repo } = makeRepo();
+    await repo.createGroup(makeGroup());
+    const invalidErr = { statusCode: 404, code: 'NOT_FOUND', messageKey: 'errors.invalidInvite' };
+
+    await expect(repo.findInvitePreviewByCodeHash('missing', 'bob')).resolves.toBeNull();
+    await expectErr(joinCode(repo, 'bob', 'missing', T2), invalidErr);
+    const prev = await repo.findInvitePreviewByCodeHash('code-hash-1', 'bob');
+    expect([prev?.groupId, prev?.organizerDisplayName, prev?.canJoin]).toEqual([
+      'grp-1',
+      'Alice',
+      true,
+    ]);
+    expect(await joinCode(repo, 'bob')).toEqual({
+      groupId: 'grp-1',
+      joined: true,
+      alreadyMember: false,
+    });
+    expect(await joinCode(repo, 'bob', 'code-hash-1', T3)).toEqual({
+      groupId: 'grp-1',
+      joined: false,
+      alreadyMember: true,
+    });
+
+    seedCodeDoc(fake.docs, 'stale-code-0', 'grp-1');
+    await expect(repo.findInvitePreviewByCodeHash('stale-code-0', 'carol')).resolves.toBeNull();
+    await expectErr(joinCode(repo, 'carol', 'stale-code-0', T2), invalidErr);
+
+    patchDoc(fake.docs, `${C.groups}/grp-1`, { memberCount: S.MAX_GROUP_MEMBERS });
+    await expectErr(joinCode(repo, 'carol', 'code-hash-1', T3), { messageKey: 'errors.groupFull' });
+    patchDoc(fake.docs, `${C.groups}/grp-1`, { memberCount: 2, inviteEnabled: false });
+    await expectErr(joinCode(repo, 'carol', 'code-hash-1', T3), { code: 'INVITE_DISABLED' });
+    patchDoc(fake.docs, `${C.groups}/grp-1`, { status: 'ARCHIVED', preArchiveStatus: 'OPEN' });
+    await expectErr(joinCode(repo, 'carol', 'code-hash-1', T3), { code: 'GROUP_ARCHIVED' });
   });
 });
 

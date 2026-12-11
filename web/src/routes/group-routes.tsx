@@ -7,12 +7,13 @@ import { buildAuthRedirectUrl } from '../state/return-to';
 import { useCreateGroupForm } from '../state/use-create-group-form';
 import { useGroupDetail, type InitialInviteCredentials } from '../state/use-group-detail';
 import { useGroupsList } from '../state/use-groups-list';
-import { useHealthCheck, type HealthFetcher } from '../state/use-health-check';
 import { useInvitePreview } from '../state/use-invite-preview';
+import { useJoinByCode } from '../state/use-join-by-code';
 import { CreateGroupPage } from '../ui/CreateGroupPage';
 import { DashboardPage } from '../ui/DashboardPage';
 import { GroupDetailPage } from '../ui/GroupDetailPage';
 import { InvitePage, type InvitePageAuthMode } from '../ui/InvitePage';
+import { JoinByCodePage } from '../ui/JoinByCodePage';
 import type { TranslateFn } from '../ui/types';
 
 export interface InitialInviteNavState {
@@ -22,9 +23,10 @@ export interface InitialInviteNavState {
 function readInitialInvite(state: unknown): InitialInviteCredentials | null {
   const inv = (state as Partial<InitialInviteNavState> | null)?.initialInvite;
   if (!inv || typeof inv !== 'object') return null;
-  const { inviteToken: tok, inviteUrl: url } = inv as Record<string, unknown>;
+  const { inviteToken: tok, inviteUrl: url, inviteCode: code } = inv as Record<string, unknown>;
+  const inviteCode = typeof code === 'string' && code ? code : null;
   return typeof tok === 'string' && tok && typeof url === 'string' && url
-    ? { inviteToken: tok, inviteUrl: url }
+    ? { inviteToken: tok, inviteUrl: url, inviteCode }
     : null;
 }
 
@@ -32,34 +34,38 @@ export function DashboardRoute(p: {
   readonly name: string;
   readonly locale: Locale;
   readonly groupsApiClient: GroupsApiClient;
-  readonly healthFetcher?: HealthFetcher;
   readonly t: TranslateFn;
 }): ReactElement {
   const groupsState = useGroupsList(p.groupsApiClient);
-  const { state: health, retry: onRetryHealth } = useHealthCheck(p.healthFetcher);
-  return (
-    <DashboardPage
-      {...{ name: p.name, locale: p.locale, groupsState, health, onRetryHealth, t: p.t }}
-    />
-  );
+  return <DashboardPage name={p.name} locale={p.locale} groupsState={groupsState} t={p.t} />;
 }
 
 export function CreateGroupRoute({
   groupsApiClient,
+  locale,
   t,
 }: {
   readonly groupsApiClient: GroupsApiClient;
+  readonly locale?: Locale;
   readonly t: TranslateFn;
 }): ReactElement {
   const navigate = useNavigate();
   const onCreated = useCallback(
-    ({ group, inviteToken, inviteUrl }: CreateGroupResponse): void => {
-      const state: InitialInviteNavState = { initialInvite: { inviteToken, inviteUrl } };
+    ({ group, inviteToken, inviteUrl, inviteCode }: CreateGroupResponse): void => {
+      const state: InitialInviteNavState = {
+        initialInvite: { inviteToken, inviteUrl, inviteCode },
+      };
       void navigate(`/groups/${encodeURIComponent(group.id)}`, { state });
     },
     [navigate],
   );
-  return <CreateGroupPage form={useCreateGroupForm(groupsApiClient, onCreated)} t={t} />;
+  return (
+    <CreateGroupPage
+      form={useCreateGroupForm(groupsApiClient, onCreated)}
+      {...(locale ? { locale } : {})}
+      t={t}
+    />
+  );
 }
 
 export function GroupDetailRoute(p: {
@@ -122,4 +128,27 @@ export function InviteRoute(p: {
       signInUrl={buildAuthRedirectUrl(invitePath)}
     />
   );
+}
+
+export function JoinByCodeRoute(p: {
+  readonly locale: Locale;
+  readonly groupsApiClient: GroupsApiClient;
+  readonly t: TranslateFn;
+}): ReactElement {
+  const nav = useNavigate();
+  const onLinkToken = useCallback(
+    (tok: string) => void nav(`/invite/${encodeURIComponent(tok)}`),
+    [nav],
+  );
+  const toGroup = useCallback(
+    (gid: string) => void nav(`/groups/${encodeURIComponent(gid)}`, { replace: true }),
+    [nav],
+  );
+  const state = useJoinByCode({
+    groupsApiClient: p.groupsApiClient,
+    onLinkToken,
+    onAlreadyMember: toGroup,
+    onJoined: toGroup,
+  });
+  return <JoinByCodePage state={state} locale={p.locale} t={p.t} />;
 }

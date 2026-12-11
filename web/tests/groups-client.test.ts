@@ -63,6 +63,7 @@ const FX = {
     group: DETAIL,
     inviteToken: 'tok',
     inviteUrl: INVITE_URL,
+    inviteCode: 'K9M4-X7P2',
   } satisfies S.CreateGroupResponse,
   archive: {
     id: 'grp_1',
@@ -76,7 +77,12 @@ const FX = {
     preArchiveStatus: null,
     updatedAt: TS,
   } satisfies S.UnarchiveGroupResponse,
-  invite: { ...INV_META, inviteToken: 'tok', inviteUrl: INVITE_URL } satisfies S.InviteCredentials,
+  invite: {
+    ...INV_META,
+    inviteToken: 'tok',
+    inviteUrl: INVITE_URL,
+    inviteCode: 'K9M4-X7P2',
+  } satisfies S.InviteCredentials,
   settings: {
     groupId: 'grp_1',
     status: 'REDRAW_REQUIRED',
@@ -84,10 +90,12 @@ const FX = {
     hasActiveToken: true,
     inviteToken: 'tok',
     inviteUrl: INVITE_URL,
+    inviteCode: 'K9M4-X7P2',
   } satisfies S.UpdateInviteSettingsResponse,
   rotate: {
     inviteToken: 'tok',
     inviteUrl: INVITE_URL,
+    inviteCode: 'K9M4-X7P2',
     inviteEnabled: true,
     rotatedAt: TS,
   } satisfies S.RotateInviteResponse,
@@ -335,5 +343,35 @@ describe('GroupsApiClient invite and member endpoints (8-16)', () => {
     expect(calls[3]?.init?.headers).not.toHaveProperty('Content-Type');
     expect(calls[8]?.init?.headers).not.toHaveProperty('Content-Type');
     expect(calls[9]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
+  });
+});
+
+describe('GroupsApiClient invite code endpoints (17-18)', () => {
+  it('posts invite code preview and join payloads, forwards AbortSignal, and validates schemas', async () => {
+    const ctrl = new AbortController();
+    ctrl.abort();
+    const { fetcher, calls } = makeRecorder([
+      jsonRes(FX.preview),
+      jsonRes(FX.join, 201),
+      jsonRes({ invalid: true }),
+    ]);
+    const api = createGroupsApiClient(TOKEN, fetcher);
+
+    expect(await api.previewInviteByCode('K9M4-X7P2', ctrl.signal)).toEqual(FX.preview);
+    expect(await api.joinGroupByCode('K9M4-X7P2', ctrl.signal)).toEqual(FX.join);
+    await expect(api.previewInviteByCode('K9M4-X7P2')).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      messageKey: 'common.unexpectedError',
+    });
+
+    expect(calls.slice(0, 2).map((c) => [c.init?.method, c.url, c.init?.body])).toEqual([
+      ['POST', S.INVITES_CODE_PREVIEW_ENDPOINT_PATH, JSON.stringify({ code: 'K9M4-X7P2' })],
+      ['POST', S.INVITES_CODE_JOIN_ENDPOINT_PATH, JSON.stringify({ code: 'K9M4-X7P2' })],
+    ]);
+    expect(calls[0]?.init?.signal?.aborted).toBe(true);
+    expect(calls[1]?.init?.signal?.aborted).toBe(true);
+    expect(calls[2]?.init?.signal?.aborted).toBe(false);
+    expect(calls[0]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
+    expect(calls[1]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
   });
 });

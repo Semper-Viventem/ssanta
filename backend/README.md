@@ -4,9 +4,9 @@ Trusted Fastify 5 + TypeScript + Zod + Pino + Firebase Admin API for **Secret Sa
 
 ## Responsibilities
 
-- **HTTP (`src/http/`):** Fastify server factory (`buildServer`), `GET /api/v1/health` (`Cache-Control: no-store`), `GET`/`PATCH /api/v1/me`, and all 16 verified group, invite, and member endpoints (`groups-route.ts`, `invites-route.ts`, `members-route.ts`) with strict `@ssanta/shared` path-param/body Zod validation, Bearer token & verified-email hooks (`auth-hook.ts`), global security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`), `Retry-After` headers on `429 RATE_LIMITED`, and sanitized `ApiErrorEnvelope` mapping.
-- **Application & Ports (`src/application/`, `src/ports/`):** Pure framework-free use cases (`getHealthStatus`, profile bootstrap/update, group lifecycle, invite credentials/preview/join, member leave/remove/admin-participation), `AppError`, and ports (`Clock`, `NotificationSender`, `TokenVerifier`, `UserProfileRepository`, `GroupRepository`, `InviteTokenCipher`, `RateLimiter`).
-- **Adapters & Config (`src/adapters/`, `src/config/`):** Firebase Admin bootstrap (`firebase-admin.ts`), `FirebaseTokenVerifier`, `FirestoreUserProfileRepository`, `FirestoreGroupRepository` (atomic read-before-write transactions + two-phase permanent delete), `AesGcmInviteTokenCipher` (AES-256-GCM with `groupId` AAD + SHA-256 hash index), `InMemoryRateLimiter`, privacy-safe `ConsoleNotificationSender`, Zod-validated `ServerConfig`, and Pino `REDACTED_LOG_PATHS` + `serializers.req` invite URL/referer redaction.
+- **HTTP (`src/http/`):** Fastify server factory (`buildServer`), `GET /api/v1/health` (`Cache-Control: no-store`), `GET`/`PATCH /api/v1/me`, and all 18 verified group, invite (shareable link + `POST /api/v1/invites/code/{preview,join}` short-code endpoints), and member endpoints (`groups-route.ts`, `invites-route.ts`, `members-route.ts`) with strict `@ssanta/shared` path-param/body Zod validation, Bearer token & verified-email hooks (`auth-hook.ts`), global security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`), `Retry-After` headers on `429 RATE_LIMITED`, and sanitized `ApiErrorEnvelope` mapping.
+- **Application & Ports (`src/application/`, `src/ports/`):** Pure framework-free use cases (`getHealthStatus`, profile bootstrap/update, group lifecycle, invite link & short-code credentials/preview/join, member leave/remove/admin-participation), `AppError`, and ports (`Clock`, `NotificationSender`, `TokenVerifier`, `UserProfileRepository`, `GroupRepository`, `InviteTokenCipher`, `RateLimiter`).
+- **Adapters & Config (`src/adapters/`, `src/config/`):** Firebase Admin bootstrap (`firebase-admin.ts`), `FirebaseTokenVerifier`, `FirestoreUserProfileRepository`, `FirestoreGroupRepository` (atomic read-before-write transactions, collision-safe `inviteCodes/{codeHash}` allocation, and two-phase permanent delete), `AesGcmInviteTokenCipher` (AES-256-GCM with `groupId` AAD for invite tokens and `${groupId}:invite-code` domain-separated AAD for short codes + SHA-256 hash indexes), `InMemoryRateLimiter` (including strict 10-minute sliding windows for short-code preview `10 / 10 min` and join `5 / 10 min`), privacy-safe `ConsoleNotificationSender`, Zod-validated `ServerConfig`, and Pino `REDACTED_LOG_PATHS` + `serializers.req` invite URL/referer redaction.
 
 ## Environment Variables
 
@@ -29,6 +29,22 @@ npm run typecheck --workspace=@ssanta/backend
 npm run test --workspace=@ssanta/backend
 npm run dev --workspace=@ssanta/backend
 ```
+
+## Seeding Test Members (Local Dev & E2E)
+
+Populate a group with verified `@ssanta.test` (RFC 2606 reserved) accounts and clean them up afterward using `scripts/seed-group-members.ts` (refuses to run when `NODE_ENV=production` and automatically loads `backend/.env` for emulator or dev Firebase settings):
+
+```bash
+# Seed 5 members via short invite code, raw token, or invite URL
+npm run seed:members -- --code ABCD-EFGH
+npm run seed:members -- --token <rawToken> --count 8 --locale ru
+npm run seed:members -- --url http://localhost:5173/invite/<rawToken> --count 3
+
+# Clean up a seeded run (removes from group, deletes users/{uid} & Firebase Auth accounts)
+npm run seed:members -- --cleanup <runId> --group <groupId>
+```
+
+For automated E2E tests, import `seedTestMembers`, `cleanupSeededMembers`, and `assertNonProductionSeedEnv` directly from `backend/scripts/seed-group-members-lib.ts` with injected repositories and auth clients.
 
 ## Related Documentation
 

@@ -19,6 +19,7 @@ shared/
 │   │   ├── group-validation.ts # Calendar date, budget pair, description & FirestoreDocId validators
 │   │   ├── group.ts            # GroupIdParams, GroupSummary, GroupDetail, Create/Update/Archive/Delete schemas
 │   │   ├── invite.ts           # InviteTokenParams, InvitePreview, InviteCredentials, Rotate/Revoke/Toggle schemas
+│   │   ├── invite-code.ts      # normalizeInviteCode, formatInviteCode, InviteCodeSchema & InviteCodeRequestSchema
 │   │   └── member.ts           # GroupMemberParams, GroupMember, RemoveMember & AdminParticipation schemas
 │   ├── i18n/
 │   │   ├── locales/            # en.json & ru.json source bundles (1:1 key parity enforced by tests)
@@ -28,6 +29,7 @@ shared/
     ├── contracts.test.ts       # Contract schemas, enums, limits, and Firestore collection constants
     ├── group-contracts.test.ts # Group/invite/member DTOs, path params, calendar date & budget validation
     ├── i18n.test.ts            # en/ru key parity, non-empty values, and locale resolution
+    ├── invite-code.test.ts     # Short invite code constants, normalization, formatting & request schemas
     └── profile.test.ts         # Profile schemas, HTTPS URL validator, and Accept-Language resolver
 ```
 

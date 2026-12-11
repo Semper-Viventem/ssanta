@@ -38,6 +38,8 @@ export interface GroupsApiClient {
   revokeGroupInvite(groupId: string, signal?: AbortSignal): Promise<S.RevokeInviteResponse>;
   getInvitePreview(token: string, signal?: AbortSignal): Promise<S.InvitePreview>;
   joinGroupByInvite(token: string, signal?: AbortSignal): Promise<S.JoinGroupResponse>;
+  previewInviteByCode(code: string, signal?: AbortSignal): Promise<S.InvitePreview>;
+  joinGroupByCode(code: string, signal?: AbortSignal): Promise<S.JoinGroupResponse>;
   updateAdminParticipation(
     groupId: string,
     input: S.UpdateAdminParticipationRequest,
@@ -100,6 +102,10 @@ export function createGroupsApiClient(
     getInvitePreview: (tok, s) => json('GET', invitePath(tok), S.InvitePreviewSchema, s),
     joinGroupByInvite: (tok, s) =>
       json('POST', `${invitePath(tok)}/join`, S.JoinGroupResponseSchema, s),
+    previewInviteByCode: (code, s) =>
+      json('POST', S.INVITES_CODE_PREVIEW_ENDPOINT_PATH, S.InvitePreviewSchema, s, { code }),
+    joinGroupByCode: (code, s) =>
+      json('POST', S.INVITES_CODE_JOIN_ENDPOINT_PATH, S.JoinGroupResponseSchema, s, { code }),
     updateAdminParticipation: (id, inpt, s) =>
       json(
         'PATCH',

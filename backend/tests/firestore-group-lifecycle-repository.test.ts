@@ -1,4 +1,8 @@
-import { FIRESTORE_COLLECTIONS, MAX_INVITE_EMAILS_PER_GROUP } from '@ssanta/shared';
+import {
+  FIRESTORE_COLLECTIONS,
+  MAX_INVITE_CODE_GENERATION_ATTEMPTS,
+  MAX_INVITE_EMAILS_PER_GROUP,
+} from '@ssanta/shared';
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { describe, expect, it, vi } from 'vitest';
 import { ZodError } from 'zod';
@@ -19,7 +23,12 @@ const makeRepo = (logger?: { error: ReturnType<typeof vi.fn> }) => {
 
 const makeInput = (gid = 'grp-1', o: Partial<CreateGroupRecordInput> = {}) => {
   const admin = { uid: 'admin-1', displayName: 'Alice', avatarUrl: 'https://a.test/1.png' };
-  const inviteToken = { tokenHash: `hash-${gid}`, tokenCiphertext: `v1.iv.tag.${gid}` };
+  const generateInvite = () => ({
+    tokenHash: `hash-${gid}`,
+    tokenCiphertext: `v1.iv.tag.${gid}`,
+    codeHash: `code-hash-${gid}`,
+    codeCiphertext: `v1.iv.tag.code-${gid}`,
+  });
   const base = {
     groupId: gid,
     name: 'Office Santa',
@@ -27,7 +36,7 @@ const makeInput = (gid = 'grp-1', o: Partial<CreateGroupRecordInput> = {}) => {
     exchangeDate: '2026-12-25',
   };
   const budget = { budgetAmount: 50, budgetCurrency: 'USD', isParticipating: true, now: T1 };
-  return { ...base, ...budget, admin, inviteToken, ...o };
+  return { ...base, ...budget, admin, generateInvite, ...o };
 };
 const seedMember = (docs: Docs, gid: string, uid: string, at: Date) => {
   const ts = Timestamp.fromDate(at);
@@ -55,10 +64,45 @@ describe('FirestoreGroupRepository — lifecycle operations', () => {
     const got = [d.participatingCount, d.invite?.hasActiveToken, d.invite?.inviteEmailCap];
     expect(got).toEqual([0, true, MAX_INVITE_EMAILS_PER_GROUP]);
     const tok = fake.docs.get(`${C.inviteTokens}/hash-grp-1`);
+    const code = fake.docs.get(`${C.inviteCodes}/code-hash-grp-1`);
     expect(tok).toMatchObject({ groupId: 'grp-1', active: true });
+    expect(code).toMatchObject({ groupId: 'grp-1' });
     expect(auditTypes(fake.docs, 'grp-1')).toEqual(['GROUP_CREATED']);
   });
 
+  it('retries invite code collisions on createGroup and fails closed when attempts are exhausted', async () => {
+    const { fake, repo } = makeRepo();
+    const ts = Timestamp.fromDate(T1);
+    fake.docs.set(`${C.inviteCodes}/taken-1`, { groupId: 'other', createdAt: ts });
+    fake.docs.set(`${C.inviteCodes}/taken-2`, { groupId: 'other', createdAt: ts });
+    const creds = (ch: string) => ({
+      tokenHash: `tok-${ch}`,
+      tokenCiphertext: `ct-${ch}`,
+      codeHash: ch,
+      codeCiphertext: `code-ct-${ch}`,
+    });
+
+    let n = 0;
+    const seq = ['taken-1', 'taken-2', 'free-3'];
+    await repo.createGroup(
+      makeInput('grp-retry', { generateInvite: () => creds(seq[n++] ?? 'free-3') }),
+    );
+    expect(n).toBe(3);
+    expect(fake.docs.get(`${C.inviteCodes}/free-3`)).toMatchObject({ groupId: 'grp-retry' });
+    expect(fake.docs.has(`${C.inviteTokens}/tok-taken-1`)).toBe(false);
+
+    const alwaysTaken = vi.fn(() => creds('taken-1'));
+    const fail = repo.createGroup(makeInput('grp-fail', { generateInvite: alwaysTaken }));
+    await expect(fail).rejects.toThrow('Failed to allocate unique invite code');
+    expect(alwaysTaken).toHaveBeenCalledTimes(MAX_INVITE_CODE_GENERATION_ATTEMPTS);
+    expect([
+      fake.docs.has(`${C.groups}/grp-fail`),
+      fake.docs.has(`${C.inviteTokens}/tok-taken-1`),
+    ]).toEqual([false, false]);
+  });
+});
+
+describe('FirestoreGroupRepository — list, detail & update operations', () => {
   it('short-circuits empty listUserGroups, skips deleted groups, sorts DESC, and sets hasActiveAssignment', async () => {
     const { fake, repo } = makeRepo();
     await expect(repo.listUserGroups('nobody')).resolves.toEqual([]);
@@ -154,8 +198,15 @@ describe('FirestoreGroupRepository — archive, unarchive, delete & failure mode
     expect([fake.docs.size, fake.recursiveDeletedPaths]).toEqual([0, [`${C.groups}/grp-1`]]);
 
     await repo.createGroup(makeInput('grp-2'));
-    const revoked = { inviteTokenHash: null, inviteTokenCiphertext: null };
-    patchDoc(fake.docs, `${C.groups}/grp-2`, revoked);
+    const legacy = { ...fake.docs.get(`${C.groups}/grp-2`) };
+    delete legacy['inviteCodeHash'];
+    delete legacy['inviteCodeCiphertext'];
+    fake.docs.set(`${C.groups}/grp-2`, {
+      ...legacy,
+      inviteTokenHash: null,
+      inviteTokenCiphertext: null,
+    });
+    expect((await repo.findGroupDetail('grp-2', 'admin-1')).kind).toBe('ok');
     fake.failNextRecursiveDelete(new Error('network blip'));
     await expect(repo.deleteGroup('grp-2', 'admin-1')).resolves.toBeUndefined();
     expect(fake.docs.has(`${C.groups}/grp-2`)).toBe(false);

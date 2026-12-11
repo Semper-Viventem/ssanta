@@ -3,4 +3,7 @@ export interface InviteTokenCipher {
   hashToken(token: string): string;
   encryptToken(token: string, groupId: string): string;
   decryptToken(ciphertext: string, groupId: string): string;
+  generateInviteCode(): string;
+  encryptInviteCode(canonicalCode: string, groupId: string): string;
+  decryptInviteCode(ciphertext: string, groupId: string): string;
 }
