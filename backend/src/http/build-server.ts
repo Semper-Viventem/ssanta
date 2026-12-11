@@ -52,6 +52,8 @@ const UNCONFIGURED_GROUP_REPOSITORY: GroupRepository = {
   deleteGroup: rejectUnconfigured,
   findInvitePreviewByTokenHash: rejectUnconfigured,
   joinGroupByTokenHash: rejectUnconfigured,
+  findInvitePreviewByCodeHash: rejectUnconfigured,
+  joinGroupByCodeHash: rejectUnconfigured,
   getGroupInviteRecord: rejectUnconfigured,
   rotateGroupInvite: rejectUnconfigured,
   revokeGroupInvite: rejectUnconfigured,

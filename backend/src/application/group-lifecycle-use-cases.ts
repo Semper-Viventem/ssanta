@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import * as Shared from '@ssanta/shared';
 import type { z } from 'zod';
 import type { Clock } from '../ports/clock.js';
-import type { GroupRepository, UpdateGroupRecordPatch } from '../ports/group-repository.js';
+import type {
+  GeneratedInviteCredentials,
+  GroupRepository,
+  UpdateGroupRecordPatch,
+} from '../ports/group-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { VerifiedAuthUser } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
@@ -13,6 +17,31 @@ const INVITE_WEB_PATH_PREFIX = '/invite/';
 
 export const buildInviteUrl = (appBaseUrl: string, rawToken: string): string =>
   `${appBaseUrl}${INVITE_WEB_PATH_PREFIX}${rawToken}`;
+
+export interface MintedInviteCredentials {
+  readonly rawToken: string;
+  readonly rawCode: string;
+  readonly generated: GeneratedInviteCredentials;
+}
+
+export function createInviteCredentialsMinter(cipher: InviteTokenCipher, groupId: string) {
+  let latest: MintedInviteCredentials | null = null;
+  return {
+    generate: (): GeneratedInviteCredentials => {
+      const rawToken = cipher.generateToken();
+      const rawCode = cipher.generateInviteCode();
+      const generated: GeneratedInviteCredentials = {
+        tokenHash: cipher.hashToken(rawToken),
+        tokenCiphertext: cipher.encryptToken(rawToken, groupId),
+        codeHash: cipher.hashToken(rawCode),
+        codeCiphertext: cipher.encryptInviteCode(rawCode, groupId),
+      };
+      latest = { rawToken, rawCode, generated };
+      return generated;
+    },
+    getLatest: (): MintedInviteCredentials | null => latest,
+  };
+}
 
 export function assertResponseSchema<T>(schema: z.ZodType<T>, value: unknown, label: string): T {
   const parsed = schema.safeParse(value);
@@ -52,7 +81,7 @@ export async function createGroup(p: CreateGroupParams): Promise<Shared.CreateGr
     clock: p.clock,
   });
   const groupId = randomUUID();
-  const inviteToken = p.inviteTokenCipher.generateToken();
+  const minter = createInviteCredentialsMinter(p.inviteTokenCipher, groupId);
   const group = await p.groupRepository.createGroup({
     groupId,
     name: i.name,
@@ -62,12 +91,12 @@ export async function createGroup(p: CreateGroupParams): Promise<Shared.CreateGr
     exchangeDate: i.exchangeDate ?? null,
     admin: { uid: profile.uid, displayName: profile.displayName, avatarUrl: profile.avatarUrl },
     isParticipating: i.isParticipating,
-    inviteToken: {
-      tokenHash: p.inviteTokenCipher.hashToken(inviteToken),
-      tokenCiphertext: p.inviteTokenCipher.encryptToken(inviteToken, groupId),
-    },
+    generateInvite: minter.generate,
     now: p.clock.now(),
   });
+  const minted = minter.getLatest();
+  if (minted === null) throw new Error('Expected minted invite credentials');
+  const inviteToken = minted.rawToken;
   const payload = { group, inviteToken, inviteUrl: buildInviteUrl(p.appBaseUrl, inviteToken) };
   return assertResponseSchema(Shared.CreateGroupResponseSchema, payload, 'create group');
 }

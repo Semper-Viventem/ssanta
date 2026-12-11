@@ -67,6 +67,8 @@ const StoredGroupSchema = z.object({
   inviteEnabled: z.boolean(),
   inviteTokenHash: Str.nullable(),
   inviteTokenCiphertext: Str.nullable(),
+  inviteCodeHash: Str.nullable().optional().default(null),
+  inviteCodeCiphertext: Str.nullable().optional().default(null),
   inviteEmailCount: NonNeg,
   activeDrawId: Str.nullable(),
   drawCount: NonNeg,
@@ -95,11 +97,13 @@ const StoredDrawRoundSchema = z.object({
   supersededAt: OptTs,
 });
 const StoredInviteTokenSchema = z.object({ groupId: Str, active: z.boolean(), createdAt: Ts });
+const StoredInviteCodeSchema = z.object({ groupId: Str, createdAt: Ts });
 
 export type StoredGroupDocument = z.output<typeof StoredGroupSchema>;
 export type StoredMemberDocument = z.output<typeof StoredMemberSchema>;
 export type StoredDrawRoundDocument = z.output<typeof StoredDrawRoundSchema>;
 export type StoredInviteTokenDocument = z.output<typeof StoredInviteTokenSchema>;
+export type StoredInviteCodeDocument = z.output<typeof StoredInviteCodeSchema>;
 
 function parseDoc<T>(s: z.ZodType<T, z.ZodTypeDef, unknown>, raw: unknown, label: string): T {
   const parsed = s.safeParse(raw);
@@ -110,6 +114,8 @@ export const parseStoredGroup = (r: unknown) => parseDoc(StoredGroupSchema, r, '
 export const parseStoredMember = (r: unknown) => parseDoc(StoredMemberSchema, r, 'group member');
 export const parseStoredDrawRound = (r: unknown) => parseDoc(StoredDrawRoundSchema, r, 'draw');
 export const parseStoredInviteToken = (r: unknown) => parseDoc(StoredInviteTokenSchema, r, 'token');
+export const parseStoredInviteCode = (r: unknown) =>
+  parseDoc(StoredInviteCodeSchema, r, 'invite code');
 export const compareLex = (a: string, b: string) =>
   a < b ? ORDER_BEFORE : a > b ? ORDER_AFTER : ORDER_EQUAL;
 export const isEffectivelyDrawn = (g: Pick<StoredGroupDocument, 'status' | 'preArchiveStatus'>) =>

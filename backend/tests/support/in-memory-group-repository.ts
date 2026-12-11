@@ -13,6 +13,8 @@ export interface FakeGroupRecord {
   inviteEnabled: boolean;
   inviteTokenHash: string | null;
   inviteTokenCiphertext: string | null;
+  inviteCodeHash: string | null;
+  inviteCodeCiphertext: string | null;
   inviteEmailCount: number;
   activeDrawRound: Shared.ActiveDrawRound | null;
   members: Map<string, Shared.GroupMember>;
@@ -56,6 +58,7 @@ function toDetail(g: FakeGroupRecord, c: Shared.GroupMember): Shared.GroupDetail
 export class InMemoryGroupRepository implements Repo.GroupRepository {
   public readonly groups = new Map<string, FakeGroupRecord>();
   public readonly tokenIndex = new Map<string, string>();
+  public readonly codeIndex = new Map<string, string>();
   public callCount = 0;
 
   public seedMember(groupId: string, member: Shared.GroupMember): void {
@@ -116,6 +119,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
 
   public createGroup(i: Repo.CreateGroupRecordInput): Promise<Shared.GroupDetail> {
     this.callCount += 1;
+    const creds = this.allocateInvite(i.generateInvite, null);
     const now = i.now.toISOString();
     const admin: Shared.GroupMember = {
       ...i.admin,
@@ -138,15 +142,18 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
       },
       adminUid: i.admin.uid,
       inviteEnabled: true,
-      inviteTokenHash: i.inviteToken.tokenHash,
-      inviteTokenCiphertext: i.inviteToken.tokenCiphertext,
+      inviteTokenHash: creds.tokenHash,
+      inviteTokenCiphertext: creds.tokenCiphertext,
+      inviteCodeHash: creds.codeHash,
+      inviteCodeCiphertext: creds.codeCiphertext,
       inviteEmailCount: 0,
       activeDrawRound: null,
       members: new Map([[admin.uid, admin]]),
       exclusions: [],
     };
     this.groups.set(i.groupId, record);
-    this.tokenIndex.set(i.inviteToken.tokenHash, i.groupId);
+    this.tokenIndex.set(creds.tokenHash, i.groupId);
+    this.codeIndex.set(creds.codeHash, i.groupId);
     return Promise.resolve(toDetail(record, admin));
   }
 
@@ -196,6 +203,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     this.callCount += 1;
     const g = this.requireAdmin(id, actorUid);
     if (g.inviteTokenHash !== null) this.tokenIndex.delete(g.inviteTokenHash);
+    if (g.inviteCodeHash !== null) this.codeIndex.delete(g.inviteCodeHash);
     this.groups.delete(id);
     return Promise.resolve();
   }
@@ -205,11 +213,29 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     if (g.meta.status === 'ARCHIVED') throw Errors.groupArchivedError();
     return g;
   }
-  private setToken(g: FakeGroupRecord, tok: Repo.GeneratedInviteToken | null): void {
+  private allocateInvite(
+    generate: () => Repo.GeneratedInviteCredentials,
+    disallowedCodeHash: string | null,
+  ): Repo.GeneratedInviteCredentials {
+    for (let attempt = 0; attempt < Shared.MAX_INVITE_CODE_GENERATION_ATTEMPTS; attempt += 1) {
+      const next = generate();
+      if (next.codeHash !== disallowedCodeHash && !this.codeIndex.has(next.codeHash)) {
+        return next;
+      }
+    }
+    throw new Error('Failed to allocate unique invite code');
+  }
+  private setInvite(g: FakeGroupRecord, creds: Repo.GeneratedInviteCredentials | null): void {
     if (g.inviteTokenHash !== null) this.tokenIndex.delete(g.inviteTokenHash);
-    g.inviteTokenHash = tok?.tokenHash ?? null;
-    g.inviteTokenCiphertext = tok?.tokenCiphertext ?? null;
-    if (tok) this.tokenIndex.set(tok.tokenHash, g.meta.id);
+    if (g.inviteCodeHash !== null) this.codeIndex.delete(g.inviteCodeHash);
+    g.inviteTokenHash = creds?.tokenHash ?? null;
+    g.inviteTokenCiphertext = creds?.tokenCiphertext ?? null;
+    g.inviteCodeHash = creds?.codeHash ?? null;
+    g.inviteCodeCiphertext = creds?.codeCiphertext ?? null;
+    if (creds) {
+      this.tokenIndex.set(creds.tokenHash, g.meta.id);
+      this.codeIndex.set(creds.codeHash, g.meta.id);
+    }
   }
   private postDraw(g: FakeGroupRecord, confirm: boolean, now: Date): Shared.GroupStatus {
     const status = g.meta.status === 'DRAWN' ? 'REDRAW_REQUIRED' : g.meta.status;
@@ -219,9 +245,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     return status;
   }
 
-  public findInvitePreviewByTokenHash(hash: string, uid: string) {
-    this.callCount += 1;
-    const g = this.groups.get(this.tokenIndex.get(hash) ?? '');
+  private previewByGroup(g: FakeGroupRecord | undefined, uid: string) {
     if (!g) return ok(null);
     const alreadyMember = g.members.has(uid);
     const open = g.meta.status === 'OPEN' || g.meta.status === 'REDRAW_REQUIRED';
@@ -233,10 +257,13 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     const info = { organizerDisplayName, inviteEnabled: g.inviteEnabled, alreadyMember, canJoin };
     return ok({ groupId, ...rest, ...info });
   }
-  public joinGroupByTokenHash(hash: string, m: Repo.MemberSnapshotInput, now: Date) {
-    this.callCount += 1;
-    const g = this.groups.get(this.tokenIndex.get(hash) ?? '');
-    if (!g) throw Errors.notFoundError();
+  private joinByGroup(
+    g: FakeGroupRecord | undefined,
+    m: Repo.MemberSnapshotInput,
+    now: Date,
+    notFoundKey: Shared.I18nMessageKey,
+  ) {
+    if (!g) throw Errors.notFoundError(notFoundKey);
     const groupId = g.meta.id;
     if (g.members.has(m.uid)) return ok({ groupId, joined: false, alreadyMember: true });
     if (g.meta.status === 'ARCHIVED') throw Errors.groupArchivedError();
@@ -247,20 +274,56 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     g.members.set(m.uid, { ...m, role: 'MEMBER', isParticipating: true, joinedAt });
     return ok({ groupId, joined: true, alreadyMember: false });
   }
-  public getGroupInviteRecord(id: string, uid: string) {
+
+  private lookup(index: Map<string, string>, hash: string, match: (g: FakeGroupRecord) => boolean) {
     this.callCount += 1;
-    const { meta, inviteEnabled, inviteTokenCiphertext, inviteEmailCount } = this.requireAdmin(
-      id,
+    const g = this.groups.get(index.get(hash) ?? '');
+    return g && match(g) ? g : undefined;
+  }
+  public findInvitePreviewByTokenHash(hash: string, uid: string) {
+    return this.previewByGroup(
+      this.lookup(this.tokenIndex, hash, (g) => g.inviteTokenHash === hash),
       uid,
     );
-    const inviteEmailCap = Shared.MAX_INVITE_EMAILS_PER_GROUP;
-    const a = { groupId: meta.id, inviteEnabled, inviteTokenCiphertext };
-    return ok({ ...a, inviteEmailCount, inviteEmailCap });
   }
-  public rotateGroupInvite(id: string, uid: string, next: Repo.GeneratedInviteToken, now: Date) {
+  public joinGroupByTokenHash(hash: string, m: Repo.MemberSnapshotInput, now: Date) {
+    const g = this.lookup(this.tokenIndex, hash, (x) => x.inviteTokenHash === hash);
+    return this.joinByGroup(g, m, now, 'errors.notFound');
+  }
+  public findInvitePreviewByCodeHash(hash: string, uid: string) {
+    return this.previewByGroup(
+      this.lookup(this.codeIndex, hash, (g) => g.inviteCodeHash === hash),
+      uid,
+    );
+  }
+  public joinGroupByCodeHash(hash: string, m: Repo.MemberSnapshotInput, now: Date) {
+    const g = this.lookup(this.codeIndex, hash, (x) => x.inviteCodeHash === hash);
+    return this.joinByGroup(g, m, now, 'errors.invalidInvite');
+  }
+  public getGroupInviteRecord(id: string, uid: string) {
+    this.callCount += 1;
+    const r = this.requireAdmin(id, uid);
+    const creds = {
+      inviteTokenCiphertext: r.inviteTokenCiphertext,
+      inviteCodeCiphertext: r.inviteCodeCiphertext,
+    };
+    const meta = {
+      groupId: r.meta.id,
+      inviteEnabled: r.inviteEnabled,
+      inviteEmailCount: r.inviteEmailCount,
+      inviteEmailCap: Shared.MAX_INVITE_EMAILS_PER_GROUP,
+    };
+    return ok({ ...meta, ...creds });
+  }
+  public rotateGroupInvite(
+    id: string,
+    uid: string,
+    gen: () => Repo.GeneratedInviteCredentials,
+    now: Date,
+  ) {
     this.callCount += 1;
     const g = this.mutable(id, uid);
-    this.setToken(g, next);
+    this.setInvite(g, this.allocateInvite(gen, g.inviteCodeHash));
     const rotatedAt = now.toISOString();
     g.meta = { ...g.meta, updatedAt: rotatedAt };
     return ok({ inviteEnabled: g.inviteEnabled, rotatedAt });
@@ -268,7 +331,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
   public revokeGroupInvite(id: string, uid: string, now: Date) {
     this.callCount += 1;
     const g = this.mutable(id, uid);
-    this.setToken(g, null);
+    this.setInvite(g, null);
     g.inviteEnabled = false;
     g.meta = { ...g.meta, updatedAt: now.toISOString() };
     const off = { inviteEnabled: false as const, hasActiveToken: false as const };
@@ -278,7 +341,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     id: string,
     uid: string,
     i: Repo.UpdateInviteEnabledInput,
-    gen: () => Repo.GeneratedInviteToken,
+    gen: () => Repo.GeneratedInviteCredentials,
     now: Date,
   ) {
     this.callCount += 1;
@@ -286,7 +349,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     const status = i.inviteEnabled ? this.postDraw(g, i.confirmRedrawRequired, now) : g.meta.status;
     if (!i.inviteEnabled) g.meta = { ...g.meta, updatedAt: now.toISOString() };
     const generatedFreshToken = i.inviteEnabled && g.inviteTokenHash === null;
-    if (generatedFreshToken) this.setToken(g, gen());
+    if (generatedFreshToken) this.setInvite(g, this.allocateInvite(gen, null));
     g.inviteEnabled = i.inviteEnabled;
     const base = { groupId: g.meta.id, status, inviteEnabled: g.inviteEnabled };
     return ok({ ...base, hasActiveToken: g.inviteTokenHash !== null, generatedFreshToken });

@@ -17,10 +17,25 @@ export interface MemberSnapshotInput {
   readonly avatarUrl: string | null;
 }
 
+export class InviteCodeCollisionError extends Error {
+  public constructor() {
+    super('Invite code collision');
+    this.name = 'InviteCodeCollisionError';
+  }
+}
+
 export interface GeneratedInviteToken {
   readonly tokenHash: string;
   readonly tokenCiphertext: string;
 }
+
+export interface InviteCodeCredentialBundle {
+  readonly codeHash: string;
+  readonly codeCiphertext: string;
+}
+
+export interface GeneratedInviteCredentials
+  extends GeneratedInviteToken, InviteCodeCredentialBundle {}
 
 export interface CreateGroupRecordInput {
   readonly groupId: string;
@@ -31,7 +46,7 @@ export interface CreateGroupRecordInput {
   readonly exchangeDate: string | null;
   readonly admin: MemberSnapshotInput;
   readonly isParticipating: boolean;
-  readonly inviteToken: GeneratedInviteToken;
+  readonly generateInvite: () => GeneratedInviteCredentials;
   readonly now: Date;
 }
 
@@ -52,6 +67,7 @@ export interface StoredGroupInviteRecord {
   readonly groupId: string;
   readonly inviteEnabled: boolean;
   readonly inviteTokenCiphertext: string | null;
+  readonly inviteCodeCiphertext: string | null;
   readonly inviteEmailCount: number;
   readonly inviteEmailCap: number;
 }
@@ -93,11 +109,17 @@ export interface GroupRepository {
     member: MemberSnapshotInput,
     now: Date,
   ): Promise<JoinGroupResponse>;
+  findInvitePreviewByCodeHash(codeHash: string, callerUid: string): Promise<InvitePreview | null>;
+  joinGroupByCodeHash(
+    codeHash: string,
+    member: MemberSnapshotInput,
+    now: Date,
+  ): Promise<JoinGroupResponse>;
   getGroupInviteRecord(groupId: string, actorUid: string): Promise<StoredGroupInviteRecord>;
   rotateGroupInvite(
     groupId: string,
     actorUid: string,
-    nextToken: GeneratedInviteToken,
+    generateNextInvite: () => GeneratedInviteCredentials,
     now: Date,
   ): Promise<RotateInviteResult>;
   revokeGroupInvite(groupId: string, actorUid: string, now: Date): Promise<RevokeInviteResponse>;
@@ -105,7 +127,7 @@ export interface GroupRepository {
     groupId: string,
     actorUid: string,
     input: UpdateInviteEnabledInput,
-    generateFreshToken: () => GeneratedInviteToken,
+    generateFreshInvite: () => GeneratedInviteCredentials,
     now: Date,
   ): Promise<UpdateInviteEnabledResult>;
   leaveGroup(groupId: string, memberUid: string, now: Date): Promise<void>;
