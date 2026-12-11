@@ -82,6 +82,28 @@ const M3_STUBS = () => {
       gifteeWishlistSummary: null,
       qaThreadId: 't1',
     }),
+    getGroupWishlists: ok({ ownWishlist: null, otherWishlists: [] }),
+    putMyWishlist: ok({
+      ownerUid: 'u-b',
+      visibility: 'SANTA_ONLY' as const,
+      items: [],
+      updatedAt: TS,
+    }),
+    listQaThreads: ok({ asSanta: null, asGiftee: null }),
+    listQaMessages: ok({
+      threadId: 't1',
+      viewerRole: 'SANTA' as const,
+      status: 'ACTIVE' as const,
+      messages: [],
+      nextCursor: null,
+    }),
+    sendQaMessage: ok({
+      id: 'm1',
+      senderRole: 'SANTA' as const,
+      isOwnMessage: true,
+      body: 'Hi',
+      createdAt: TS,
+    }),
   };
 };
 const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient => {

@@ -13,7 +13,7 @@ const NUMERIC_SECONDS_PATTERN = /^\d+$/;
 
 export type IdTokenProvider = (forceRefresh?: boolean) => Promise<string | null>;
 export type LocaleProvider = () => Locale;
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface ResponseSchema<T> {
   safeParse(

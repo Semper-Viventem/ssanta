@@ -8,6 +8,11 @@ import {
   type LocaleProvider,
   type ResponseSchema,
 } from './http-client';
+import {
+  createWishlistQaClientMethods,
+  type JsonRequestFn,
+  type WishlistQaApiClient,
+} from './wishlist-qa-client';
 
 const CONFIRM_DELETE_BODY: S.DeleteGroupRequest = { confirmDelete: true };
 const CONFIRM_REDRAW_BODY: S.ExecuteRedrawRequest = { confirmRedraw: true };
@@ -15,7 +20,7 @@ const CONFIRM_SPOIL_BODY: S.DiscloseMatchGraphRequest = { confirmSpoilSurprise: 
 const groupPath = (id: string): string => `${S.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(id)}`;
 const invitePath = (tok: string): string => `${S.INVITES_ENDPOINT_PATH}/${encodeURIComponent(tok)}`;
 
-export interface GroupsApiClient {
+export interface GroupsApiClient extends WishlistQaApiClient {
   listGroups(signal?: AbortSignal): Promise<S.ListGroupsResponse>;
   createGroup(
     input: S.CreateGroupRequestInput,
@@ -71,15 +76,7 @@ export interface GroupsApiClient {
   discloseMatchGraph(groupId: string, signal?: AbortSignal): Promise<S.DiscloseMatchGraphResponse>;
 }
 
-type JsonFn = <T>(
-  m: HttpMethod,
-  p: string,
-  sc: ResponseSchema<T>,
-  s?: AbortSignal,
-  b?: unknown,
-) => Promise<T>;
-
-function createDrawClientMethods(json: JsonFn) {
+function createDrawClientMethods(json: JsonRequestFn) {
   const gp = groupPath;
   const ex = (id: string) => `${gp(id)}/exclusions`;
   return {
@@ -181,5 +178,6 @@ export function createGroupsApiClient(
         inpt,
       ),
     ...createDrawClientMethods(json),
+    ...createWishlistQaClientMethods(json),
   };
 }

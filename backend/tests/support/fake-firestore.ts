@@ -24,16 +24,24 @@ function toComparable(v: unknown): string | number {
 }
 const matches = (d: DocData, w: Where): boolean =>
   w.op === '==' ? d[w.f] === w.v : Array.isArray(d[w.f]) && (d[w.f] as unknown[]).includes(w.v);
+const docIdOf = (path: string): string => path.split('/').at(-1) ?? '';
+function compareEntries(
+  [lp, l]: readonly [string, DocData],
+  [rp, r]: readonly [string, DocData],
+  orders: readonly Order[],
+): number {
+  for (const o of orders) {
+    const [a, b] = [toComparable(l[o.f]), toComparable(r[o.f])];
+    const dir = o.dir === 'desc' ? ORDER_BEFORE : ORDER_AFTER;
+    if (a !== b) return (a < b ? ORDER_BEFORE : ORDER_AFTER) * dir;
+  }
+  const tieDir = orders.at(-1)?.dir === 'desc' ? ORDER_BEFORE : ORDER_AFTER;
+  const [lId, rId] = [docIdOf(lp), docIdOf(rp)];
+  return lId === rId ? ORDER_EQUAL : (lId < rId ? ORDER_BEFORE : ORDER_AFTER) * tieDir;
+}
 function sortEntries(entries: Array<readonly [string, DocData]>, orders: readonly Order[]) {
   if (orders.length === 0) return entries;
-  return [...entries].sort(([, l], [, r]) => {
-    for (const o of orders) {
-      const [a, b] = [toComparable(l[o.f]), toComparable(r[o.f])];
-      const dir = o.dir === 'desc' ? ORDER_BEFORE : ORDER_AFTER;
-      if (a !== b) return (a < b ? ORDER_BEFORE : ORDER_AFTER) * dir;
-    }
-    return ORDER_EQUAL;
-  });
+  return [...entries].sort((left, right) => compareEntries(left, right, orders));
 }
 function commitWrites(docs: Map<string, DocData>, writes: readonly Write[]): void {
   for (const w of writes) {
@@ -62,14 +70,30 @@ function createRefBuilders(docs: Map<string, DocData>) {
     match: (path: string) => boolean,
     wheres: readonly Where[] = [],
     orders: readonly Order[] = [],
+    limitCount?: number,
+    afterSnap?: M.DocSnap<FakeDocRef>,
   ): FakeQuery => ({
-    where: (f, op, v) => makeQuery(match, [...wheres, { f, op, v }], orders),
-    orderBy: (f, dir = 'asc') => makeQuery(match, wheres, [...orders, { f, dir }]),
+    where: (f, op, v) => makeQuery(match, [...wheres, { f, op, v }], orders, limitCount, afterSnap),
+    orderBy: (f, dir = 'asc') =>
+      makeQuery(match, wheres, [...orders, { f, dir }], limitCount, afterSnap),
+    limit: (count) => makeQuery(match, wheres, orders, count, afterSnap),
+    startAfter: (snapshot) => makeQuery(match, wheres, orders, limitCount, snapshot),
     get: () => {
-      const rows = [...docs.entries()].filter(
+      const filtered = [...docs.entries()].filter(
         ([p, d]) => match(p) && wheres.every((w) => matches(d, w)),
       );
-      const snapDocs = sortEntries(rows, orders).map(([p]) => docSnap(makeDoc(p)));
+      let rows = sortEntries(filtered, orders);
+      if (afterSnap !== undefined) {
+        const cursorData = afterSnap.data();
+        if (cursorData !== undefined) {
+          const cursorEntry: readonly [string, DocData] = [afterSnap.ref.path, cursorData];
+          rows = rows.filter((entry) => compareEntries(entry, cursorEntry, orders) > ORDER_EQUAL);
+        }
+      }
+      if (limitCount !== undefined) {
+        rows = rows.slice(0, limitCount);
+      }
+      const snapDocs = rows.map(([p]) => docSnap(makeDoc(p)));
       return Promise.resolve({ empty: snapDocs.length === 0, docs: snapDocs });
     },
   });

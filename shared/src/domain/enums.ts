@@ -31,6 +31,22 @@ export const WISHLIST_VISIBILITIES = ['SANTA_ONLY', 'EVERYONE'] as const;
 export type WishlistVisibility = (typeof WISHLIST_VISIBILITIES)[number];
 export const WishlistVisibilitySchema = z.enum(WISHLIST_VISIBILITIES);
 
+export const WISHLIST_DIGEST_STATUSES = ['PENDING', 'SENT', 'CANCELLED'] as const;
+export type WishlistDigestStatus = (typeof WISHLIST_DIGEST_STATUSES)[number];
+export const WishlistDigestStatusSchema = z.enum(WISHLIST_DIGEST_STATUSES);
+
+export const QA_PARTICIPANT_ROLES = ['SANTA', 'GIFTEE'] as const;
+export type QaParticipantRole = (typeof QA_PARTICIPANT_ROLES)[number];
+export const QaParticipantRoleSchema = z.enum(QA_PARTICIPANT_ROLES);
+
+export const QA_THREAD_DOCUMENT_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
+export type QaThreadDocumentStatus = (typeof QA_THREAD_DOCUMENT_STATUSES)[number];
+export const QaThreadDocumentStatusSchema = z.enum(QA_THREAD_DOCUMENT_STATUSES);
+
+export const QA_THREAD_STATUSES = ['ACTIVE', 'PAUSED', 'ARCHIVED'] as const;
+export type QaThreadStatus = (typeof QA_THREAD_STATUSES)[number];
+export const QaThreadStatusSchema = z.enum(QA_THREAD_STATUSES);
+
 export const EXCLUSION_DIRECTIONS = ['BIDIRECTIONAL', 'ONE_WAY'] as const;
 export type ExclusionDirection = (typeof EXCLUSION_DIRECTIONS)[number];
 export const ExclusionDirectionSchema = z.enum(EXCLUSION_DIRECTIONS);

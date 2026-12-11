@@ -11,3 +11,5 @@ export * from './contracts/group.js';
 export * from './contracts/invite.js';
 export * from './contracts/invite-code.js';
 export * from './contracts/draw.js';
+export * from './contracts/wishlist.js';
+export * from './contracts/qa.js';

@@ -17,6 +17,8 @@ export type QuerySnap<D> = { readonly empty: boolean; readonly docs: ReadonlyArr
 export type QueryLike<D, Q> = {
   where(f: string, op: FirestoreWhereOp, v: unknown): Q;
   orderBy(f: string, dir?: FirestoreOrderDirection): Q;
+  limit(limit: number): Q;
+  startAfter(snapshot: DocSnap<D>): Q;
   get(): Promise<QuerySnap<D>>;
 };
 export type DocRefLike<D, Q> = {

@@ -5,7 +5,9 @@ import { createFirebaseAdminClients } from './adapters/firebase-admin.js';
 import { FirebaseTokenVerifier } from './adapters/firebase-token-verifier.js';
 import { FirestoreDrawRepository } from './adapters/firestore-draw-repository.js';
 import { FirestoreGroupRepository } from './adapters/firestore-group-repository.js';
+import { FirestoreQaRepository } from './adapters/firestore-qa-repository.js';
 import { FirestoreUserProfileRepository } from './adapters/firestore-user-profile-repository.js';
+import { FirestoreWishlistRepository } from './adapters/firestore-wishlist-repository.js';
 import { InMemoryRateLimiter } from './adapters/in-memory-rate-limiter.js';
 import { loadServerConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
@@ -56,6 +58,8 @@ async function startServer(): Promise<void> {
     userProfileRepository: new FirestoreUserProfileRepository(firestore),
     groupRepository: new FirestoreGroupRepository(firestore, logger),
     drawRepository: new FirestoreDrawRepository(firestore),
+    wishlistRepository: new FirestoreWishlistRepository(firestore),
+    qaRepository: new FirestoreQaRepository(firestore),
     inviteTokenCipher: new AesGcmInviteTokenCipher(config.inviteTokenEncryptionKey),
     rateLimiter: new InMemoryRateLimiter(clock),
     logger,

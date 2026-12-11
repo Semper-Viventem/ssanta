@@ -110,6 +110,8 @@ function openInvite(
   const groupsApiClient = {
     listGroups: ok({ groups: [] }),
     getGroupDetail: ok(DETAIL),
+    getGroupWishlists: ok({ ownWishlist: null, otherWishlists: [] }),
+    listQaThreads: ok({ asSanta: null, asGiftee: null }),
     getInvitePreview: ok(PREVIEW),
     joinGroupByInvite: ok(JOIN_OK),
     ...groups,

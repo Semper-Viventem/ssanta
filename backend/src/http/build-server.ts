@@ -12,9 +12,11 @@ import type { DrawRepository } from '../ports/draw-repository.js';
 import type { GroupRepository } from '../ports/group-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { NotificationSender } from '../ports/notification-sender.js';
+import type { QaRepository } from '../ports/qa-repository.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
+import type { WishlistRepository } from '../ports/wishlist-repository.js';
 import { registerDrawRoutes } from './draw-route.js';
 import { registerErrorHandling } from './error-mapper.js';
 import { registerExclusionRoutes } from './exclusions-route.js';
@@ -23,6 +25,8 @@ import { registerHealthRoute } from './health-route.js';
 import { registerInviteRoutes } from './invites-route.js';
 import { registerMeRoutes } from './me-route.js';
 import { registerMemberRoutes } from './members-route.js';
+import { registerQaRoutes } from './qa-route.js';
+import { registerWishlistRoutes } from './wishlists-route.js';
 
 const HTTP_STATUS_INTERNAL_SERVER_ERROR = 500;
 const CONTENT_TYPE_OPTIONS_HEADER = 'X-Content-Type-Options';
@@ -78,6 +82,17 @@ const UNCONFIGURED_DRAW_REPOSITORY: DrawRepository = {
   discloseMatchGraph: rejectUnconfigured,
 };
 
+const UNCONFIGURED_WISHLIST_REPOSITORY: WishlistRepository = {
+  listWishlists: rejectUnconfigured,
+  putMyWishlist: rejectUnconfigured,
+};
+
+const UNCONFIGURED_QA_REPOSITORY: QaRepository = {
+  listQaThreads: rejectUnconfigured,
+  listQaMessages: rejectUnconfigured,
+  sendQaMessage: rejectUnconfigured,
+};
+
 const defaultRandomInt: RandomIntFn = (maxExclusive) => cryptoRandomInt(0, maxExclusive);
 
 declare module 'fastify' {
@@ -87,6 +102,8 @@ declare module 'fastify' {
     userProfileRepository: UserProfileRepository;
     groupRepository: GroupRepository;
     drawRepository: DrawRepository;
+    wishlistRepository: WishlistRepository;
+    qaRepository: QaRepository;
     inviteTokenCipher: InviteTokenCipher;
     rateLimiter: RateLimiter;
   }
@@ -100,6 +117,8 @@ export interface ServerDependencies {
   readonly userProfileRepository?: UserProfileRepository;
   readonly groupRepository?: GroupRepository;
   readonly drawRepository?: DrawRepository;
+  readonly wishlistRepository?: WishlistRepository;
+  readonly qaRepository?: QaRepository;
   readonly randomInt?: RandomIntFn;
   readonly inviteTokenCipher?: InviteTokenCipher;
   readonly rateLimiter?: RateLimiter;
@@ -127,6 +146,8 @@ export function buildServer(dependencies: ServerDependencies): FastifyInstance {
     dependencies.userProfileRepository ?? UNCONFIGURED_USER_PROFILE_REPOSITORY;
   const groupRepository = dependencies.groupRepository ?? UNCONFIGURED_GROUP_REPOSITORY;
   const drawRepository = dependencies.drawRepository ?? UNCONFIGURED_DRAW_REPOSITORY;
+  const wishlistRepository = dependencies.wishlistRepository ?? UNCONFIGURED_WISHLIST_REPOSITORY;
+  const qaRepository = dependencies.qaRepository ?? UNCONFIGURED_QA_REPOSITORY;
   const randomInt = dependencies.randomInt ?? defaultRandomInt;
   const inviteTokenCipher =
     dependencies.inviteTokenCipher ??
@@ -138,6 +159,8 @@ export function buildServer(dependencies: ServerDependencies): FastifyInstance {
   server.decorate('userProfileRepository', userProfileRepository);
   server.decorate('groupRepository', groupRepository);
   server.decorate('drawRepository', drawRepository);
+  server.decorate('wishlistRepository', wishlistRepository);
+  server.decorate('qaRepository', qaRepository);
   server.decorate('inviteTokenCipher', inviteTokenCipher);
   server.decorate('rateLimiter', rateLimiter);
   registerSecurityHeaders(server);
@@ -164,6 +187,8 @@ export function buildServer(dependencies: ServerDependencies): FastifyInstance {
   registerMemberRoutes(server, { clock, tokenVerifier, groupRepository });
   registerExclusionRoutes(server, { clock, tokenVerifier, drawRepository });
   registerDrawRoutes(server, { clock, tokenVerifier, drawRepository, randomInt });
+  registerWishlistRoutes(server, { clock, tokenVerifier, wishlistRepository });
+  registerQaRoutes(server, { clock, tokenVerifier, qaRepository, rateLimiter });
 
   return server;
 }
