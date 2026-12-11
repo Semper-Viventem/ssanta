@@ -4,18 +4,23 @@ const STATUS_BAD_REQUEST = 400;
 const STATUS_UNAUTHORIZED = 401;
 const STATUS_FORBIDDEN = 403;
 const STATUS_NOT_FOUND = 404;
+const STATUS_CONFLICT = 409;
+const STATUS_TOO_MANY_REQUESTS = 429;
+const MIN_RETRY_AFTER_SECONDS = 1;
 
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly code: ApiErrorCode;
   public readonly messageKey: I18nMessageKey;
   public readonly details?: Readonly<Record<string, unknown>>;
+  public readonly retryAfterSeconds?: number;
 
   public constructor(
     statusCode: number,
     code: ApiErrorCode,
     messageKey: I18nMessageKey,
     details?: Readonly<Record<string, unknown>>,
+    retryAfterSeconds?: number,
   ) {
     super(messageKey);
     this.name = 'AppError';
@@ -24,6 +29,9 @@ export class AppError extends Error {
     this.messageKey = messageKey;
     if (details !== undefined) {
       this.details = details;
+    }
+    if (retryAfterSeconds !== undefined) {
+      this.retryAfterSeconds = retryAfterSeconds;
     }
   }
 }
@@ -34,10 +42,38 @@ export const unauthenticatedError = (): AppError =>
 export const emailNotVerifiedError = (): AppError =>
   new AppError(STATUS_FORBIDDEN, 'EMAIL_NOT_VERIFIED', 'errors.emailNotVerified');
 
-export const notFoundError = (): AppError =>
-  new AppError(STATUS_NOT_FOUND, 'NOT_FOUND', 'errors.notFound');
+export const forbiddenError = (messageKey: I18nMessageKey = 'errors.forbidden'): AppError =>
+  new AppError(STATUS_FORBIDDEN, 'FORBIDDEN', messageKey);
+
+export const notFoundError = (messageKey: I18nMessageKey = 'errors.notFound'): AppError =>
+  new AppError(STATUS_NOT_FOUND, 'NOT_FOUND', messageKey);
 
 export const validationError = (
   messageKey: I18nMessageKey = 'errors.validationFailed',
   details?: Readonly<Record<string, unknown>>,
 ): AppError => new AppError(STATUS_BAD_REQUEST, 'VALIDATION_ERROR', messageKey, details);
+
+export const conflictError = (
+  messageKey: I18nMessageKey = 'errors.conflict',
+  details?: Readonly<Record<string, unknown>>,
+): AppError => new AppError(STATUS_CONFLICT, 'CONFLICT', messageKey, details);
+
+export const inviteDisabledError = (): AppError =>
+  new AppError(STATUS_CONFLICT, 'INVITE_DISABLED', 'errors.inviteDisabled');
+
+export const groupArchivedError = (): AppError =>
+  new AppError(STATUS_CONFLICT, 'GROUP_ARCHIVED', 'errors.groupArchived');
+
+export const rateLimitedError = (
+  retryAfterSeconds: number,
+  messageKey: I18nMessageKey = 'errors.rateLimited',
+): AppError => {
+  const clampedSeconds = Math.max(MIN_RETRY_AFTER_SECONDS, Math.ceil(retryAfterSeconds));
+  return new AppError(
+    STATUS_TOO_MANY_REQUESTS,
+    'RATE_LIMITED',
+    messageKey,
+    { retryAfterSeconds: clampedSeconds },
+    clampedSeconds,
+  );
+};
