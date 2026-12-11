@@ -10,8 +10,9 @@
 shared/
 ├── src/
 │   ├── domain/
-│   │   ├── enums.ts            # GroupStatus, PreArchiveGroupStatus, AuditEventType, MemberRole, Locale, etc.
-│   │   └── constants.ts        # Domain limits, validation regexes, rate-limit bounds, API paths, collections
+│   │   ├── enums.ts            # GroupStatus, DrawStatus, FeasibilityDiagnosticKind, AuditEventType, MemberRole, Locale, etc.
+│   │   ├── constants.ts        # Domain limits, matcher bounds, validation regexes, rate-limit bounds, API paths, collections
+│   │   └── draw-matcher.ts     # Pure Hopcroft-Karp feasibility, Hall conflict diagnostics & randomized derangement solver
 │   ├── contracts/
 │   │   ├── common.ts           # 14 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
 │   │   ├── health.ts           # Strict HealthResponseSchema for GET /api/v1/health
@@ -20,13 +21,15 @@ shared/
 │   │   ├── group.ts            # GroupIdParams, GroupSummary, GroupDetail, Create/Update/Archive/Delete schemas
 │   │   ├── invite.ts           # InviteTokenParams, InvitePreview, InviteCredentials, Rotate/Revoke/Toggle schemas
 │   │   ├── invite-code.ts      # normalizeInviteCode, formatInviteCode, InviteCodeSchema & InviteCodeRequestSchema
-│   │   └── member.ts           # GroupMemberParams, GroupMember, RemoveMember & AdminParticipation schemas
+│   │   ├── member.ts           # GroupMemberParams, GroupMember, RemoveMember & AdminParticipation schemas
+│   │   └── draw.ts             # Exclusions, FeasibilitySummary, Draw/Redraw, MyAssignment & MatchGraph schemas
 │   ├── i18n/
 │   │   ├── locales/            # en.json & ru.json source bundles (1:1 key parity enforced by tests)
 │   │   └── keys.ts             # Recursive I18nMessageKey type, I18nMessageKeySchema, locale resolvers
 │   └── index.ts                # Package public barrel
 └── tests/
     ├── contracts.test.ts       # Contract schemas, enums, limits, and Firestore collection constants
+    ├── draw-matcher.test.ts    # Hopcroft-Karp feasibility, Hall conflicts, dense N=100, randomness & draw contracts
     ├── group-contracts.test.ts # Group/invite/member DTOs, path params, calendar date & budget validation
     ├── i18n.test.ts            # en/ru key parity, non-empty values, and locale resolution
     ├── invite-code.test.ts     # Short invite code constants, normalization, formatting & request schemas

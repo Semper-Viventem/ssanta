@@ -2,18 +2,25 @@ import type { GroupMember, I18nMessageKey, Locale } from '@ssanta/shared';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { GroupDetailState } from '../state/use-group-detail';
+import type { GroupDrawState } from '../state/use-group-draw';
+import type { GroupExclusionsState } from '../state/use-group-exclusions';
+import type { MyAssignmentState } from '../state/use-my-assignment';
 import { ConfirmActionDialog, type ConfirmDialogVariant } from './ConfirmActionDialog';
 import { GroupAdminSettingsPanel } from './GroupAdminSettingsPanel';
 import { GroupDangerZoneCard, type DangerZoneAction } from './GroupDangerZoneCard';
+import { GroupDrawCard } from './GroupDrawCard';
+import { GroupExclusionsCard } from './GroupExclusionsCard';
 import { GroupHeaderCard } from './GroupHeaderCard';
 import { GroupInviteCard, type InviteAction } from './GroupInviteCard';
 import { GroupMemberList } from './GroupMemberList';
+import { MyAssignmentCard } from './MyAssignmentCard';
 import type { TranslateFn } from './types';
 
 type SimpleKind = 'leave-group' | DangerZoneAction | InviteAction;
+type DrawConfirmKind = 'run-draw' | 'run-redraw' | 'disclose-match-graph';
 type PendingConfirmation =
   | { readonly kind: 'remove-member'; readonly member: GroupMember; readonly redraw: boolean }
-  | { readonly kind: SimpleKind | 'enable-invite-redraw' }
+  | { readonly kind: SimpleKind | DrawConfirmKind | 'enable-invite-redraw' }
   | { readonly kind: 'toggle-admin-participation-redraw'; readonly nextParticipating: boolean };
 type Row = readonly [I18nMessageKey, I18nMessageKey, ConfirmDialogVariant, keyof GroupDetailState];
 type Spec = readonly [string, string, string, ConfirmDialogVariant, () => Promise<unknown>];
@@ -33,11 +40,59 @@ const SIMPLE: Readonly<Record<SimpleKind, Row>> = {
 
 export interface GroupDetailPageProps {
   readonly state: GroupDetailState;
+  readonly exclusionsState: GroupExclusionsState;
+  readonly drawState: GroupDrawState;
+  readonly assignmentState: MyAssignmentState;
   readonly locale: Locale;
   readonly t: TranslateFn;
 }
 
-function buildPendingSpec(p: PendingConfirmation, s: GroupDetailState, t: TranslateFn): Spec {
+type DrawKey = 'runDraw' | 'runRedraw' | 'discloseMatchGraph';
+type DrawRow = readonly [
+  I18nMessageKey,
+  I18nMessageKey,
+  I18nMessageKey,
+  ConfirmDialogVariant,
+  DrawKey,
+];
+const DRAW_SPEC: Readonly<Record<DrawConfirmKind, DrawRow>> = {
+  'run-draw': [
+    'draw.runDrawConfirmTitle',
+    'draw.runDrawConfirmBody',
+    'draw.runDrawButton',
+    'primary',
+    'runDraw',
+  ],
+  'run-redraw': [
+    'draw.runRedrawConfirmTitle',
+    'draw.runRedrawConfirmBody',
+    'draw.runRedrawButton',
+    'warning',
+    'runRedraw',
+  ],
+  'disclose-match-graph': [
+    'draw.discloseConfirmTitle',
+    'draw.discloseConfirmBody',
+    'draw.discloseConfirmAction',
+    'warning',
+    'discloseMatchGraph',
+  ],
+};
+
+function isDrawConfirmKind(kind: PendingConfirmation['kind']): kind is DrawConfirmKind {
+  return kind === 'run-draw' || kind === 'run-redraw' || kind === 'disclose-match-graph';
+}
+
+function buildPendingSpec(
+  p: PendingConfirmation,
+  s: GroupDetailState,
+  draw: GroupDrawState,
+  t: TranslateFn,
+): Spec {
+  if (isDrawConfirmKind(p.kind)) {
+    const [tk, dk, ck, v, m] = DRAW_SPEC[p.kind];
+    return [t(tk), t(dk), t(ck), v, draw[m]];
+  }
   if (p.kind === 'enable-invite-redraw') {
     const run = () => s.updateInviteSettings({ inviteEnabled: true, ...RD });
     return [t(RW), t('invites.redrawWarningBody'), t('common.confirm'), 'warning', run];
@@ -93,13 +148,20 @@ function renderStatus(s: GroupDetailState, t: TranslateFn): ReactElement {
   );
 }
 
-export function GroupDetailPage({ state: s, locale, t }: GroupDetailPageProps): ReactElement {
+export function GroupDetailPage({
+  state: s,
+  exclusionsState,
+  drawState,
+  assignmentState,
+  locale,
+  t,
+}: GroupDetailPageProps): ReactElement {
   const [pending, setPending] = useState<PendingConfirmation | null>(null);
   useEffect(() => setPending(null), [s.group?.id]);
   if (s.status !== 'ready' || !s.group) return renderStatus(s, t);
   const [g, isBusy] = [s.group, s.isBusy];
   const [isAdmin, isDrawn] = [g.currentUser.role === 'ADMIN', g.status === 'DRAWN'];
-  const ask = (kind: SimpleKind) => setPending({ kind });
+  const ask = (kind: SimpleKind | DrawConfirmKind) => setPending({ kind });
   const onInv = (inviteEnabled: boolean) =>
     inviteEnabled && isDrawn
       ? setPending({ kind: 'enable-invite-redraw' })
@@ -111,14 +173,34 @@ export function GroupDetailPage({ state: s, locale, t }: GroupDetailPageProps): 
   const onRm = (member: GroupMember) =>
     setPending({ kind: 'remove-member', member, redraw: isDrawn });
   const [onLeave, close] = [() => ask('leave-group'), () => setPending(null)];
-  const sp = pending ? buildPendingSpec(pending, s, t) : null;
+  const sp = pending ? buildPendingSpec(pending, s, drawState, t) : null;
   const [title, description, confirmLabel, variant] = sp ?? ['', '', '', 'primary' as const];
   const onConfirm = () => void (sp ? sp[4]().then(close) : close());
+  const dialogBusy = isBusy || drawState.isDrawing || drawState.isDisclosing;
   const sh = { isBusy, t };
   const memP = { ...sh, group: g, onRequestRemoveMember: onRm, onRequestLeaveGroup: onLeave };
   const invP = { state: s, isArchived: g.status === 'ARCHIVED', onToggle: onInv, onAction: ask, t };
   const setP = { ...sh, group: g, locale, onSave: s.updateGroup, onToggleParticipation: onPart };
-  const dlgP = { ...sh, open: Boolean(sp), title, description, confirmLabel, variant };
+  const dlgP = {
+    isBusy: dialogBusy,
+    t,
+    open: Boolean(sp),
+    title,
+    description,
+    confirmLabel,
+    variant,
+  };
+  const drawP = {
+    group: g,
+    locale,
+    feasibility: exclusionsState.feasibility,
+    drawState,
+    isGroupBusy: isBusy || exclusionsState.isBusy,
+    onRequestRunDraw: () => ask('run-draw'),
+    onRequestRunRedraw: () => ask('run-redraw'),
+    onRequestDiscloseMatchGraph: () => ask('disclose-match-graph'),
+    t,
+  };
   return (
     <div className="space-y-6">
       <Link to="/" className={BACK}>
@@ -130,6 +212,13 @@ export function GroupDetailPage({ state: s, locale, t }: GroupDetailPageProps): 
         </p>
       )}
       <GroupHeaderCard group={g} locale={locale} t={t} />
+      <MyAssignmentCard group={g} assignmentState={assignmentState} t={t} />
+      {isAdmin && (
+        <>
+          <GroupDrawCard {...drawP} />
+          <GroupExclusionsCard group={g} exclusionsState={exclusionsState} t={t} />
+        </>
+      )}
       <GroupMemberList {...memP} />
       {isAdmin && (
         <>

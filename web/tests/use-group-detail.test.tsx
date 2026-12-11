@@ -294,4 +294,28 @@ describe('useGroupDetail isolation & busy guard', () => {
     });
     expect(h.result.current.group?.status).toBe('ARCHIVED');
   });
+
+  it('applyDrawCompleted atomically syncs DRAWN status, activeDrawRound, and inviteEnabled=false', async () => {
+    const c = mk();
+    const { result } = mount({ groupsApiClient: c });
+    await waitFor(() => expect(result.current.inviteStatus).toBe('ready'));
+    const sum = {
+      drawId: 'd9',
+      roundNumber: 1,
+      status: 'DRAWN' as const,
+      participatingCount: 4,
+      inviteEnabled: false as const,
+      drawnAt: TS,
+    };
+    act(() => result.current.applyDrawCompleted(sum));
+    expect(result.current.group).toMatchObject({
+      status: 'DRAWN',
+      activeDrawRound: { drawId: 'd9', roundNumber: 1, drawnAt: TS },
+      invite: { inviteEnabled: false },
+    });
+    expect(result.current.inviteCredentials?.inviteEnabled).toBe(false);
+    expect([c.getGroupDetail, c.getGroupInvite].map((f) => vi.mocked(f).mock.calls.length)).toEqual(
+      [1, 1],
+    );
+  });
 });

@@ -35,6 +35,23 @@ export const EXCLUSION_DIRECTIONS = ['BIDIRECTIONAL', 'ONE_WAY'] as const;
 export type ExclusionDirection = (typeof EXCLUSION_DIRECTIONS)[number];
 export const ExclusionDirectionSchema = z.enum(EXCLUSION_DIRECTIONS);
 
+export const DRAW_STATUSES = ['ACTIVE', 'SUPERSEDED', 'INVALIDATED'] as const;
+export type DrawStatus = (typeof DRAW_STATUSES)[number];
+export const DrawStatusSchema = z.enum(DRAW_STATUSES);
+
+export const FEASIBILITY_REASON_CODES = ['MIN_PARTICIPANTS_NOT_MET', 'DRAW_INFEASIBLE'] as const;
+export type FeasibilityReasonCode = (typeof FEASIBILITY_REASON_CODES)[number];
+export const FeasibilityReasonCodeSchema = z.enum(FEASIBILITY_REASON_CODES);
+
+export const FEASIBILITY_DIAGNOSTIC_KINDS = [
+  'MIN_PARTICIPANTS_NOT_MET',
+  'NO_VALID_RECIPIENT',
+  'NO_VALID_GIVER',
+  'EXCLUSION_CONFLICT',
+] as const;
+export type FeasibilityDiagnosticKind = (typeof FEASIBILITY_DIAGNOSTIC_KINDS)[number];
+export const FeasibilityDiagnosticKindSchema = z.enum(FEASIBILITY_DIAGNOSTIC_KINDS);
+
 export const MEMBER_ROLES = ['ADMIN', 'MEMBER'] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 export const MemberRoleSchema = z.enum(MEMBER_ROLES);

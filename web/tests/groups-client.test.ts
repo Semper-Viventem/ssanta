@@ -131,6 +131,42 @@ const FX = {
     removedExclusionsCount: 2,
   } satisfies S.RemoveMemberResponse,
 };
+const FEAS = {
+  feasible: true,
+  participatingCount: 4,
+  minRequired: 3,
+  reasonCode: null,
+  diagnostic: null,
+} satisfies S.FeasibilitySummary;
+const mkExc = (id: string, sourceUid: string, targetUid: string, direction: S.ExclusionDirection) =>
+  ({ id, sourceUid, targetUid, direction, createdAt: TS }) satisfies S.ExclusionRule;
+const M3 = {
+  excList: { exclusions: [mkExc('exc_1', 'u_a', 'u_b', 'BIDIRECTIONAL')], feasibility: FEAS },
+  excAdd: { exclusion: mkExc('exc_2', 'u_b', 'u_c', 'ONE_WAY'), feasibility: FEAS },
+  excDel: { deletedId: 'exc_2', feasibility: FEAS },
+  draw: {
+    drawId: 'drw_1',
+    roundNumber: 1,
+    status: 'DRAWN' as const,
+    participatingCount: 4,
+    inviteEnabled: false as const,
+    drawnAt: TS,
+  },
+  asg: {
+    drawId: 'drw_1',
+    roundNumber: 1,
+    giftee: { uid: 'u_b', displayName: 'Bob', avatarUrl: 'https://cdn.example/bob.png' },
+    gifteeWishlistSummary: null,
+    qaThreadId: 'thr_1',
+  },
+  graph: {
+    drawId: 'drw_1',
+    roundNumber: 1,
+    pairs: [
+      { giver: { uid: 'u_a', displayName: 'Alice' }, receiver: { uid: 'u_b', displayName: 'Bob' } },
+    ],
+  },
+};
 
 function makeRecorder(responses: readonly Response[]) {
   let idx = 0;
@@ -373,5 +409,51 @@ describe('GroupsApiClient invite code endpoints (17-18)', () => {
     expect(calls[2]?.init?.signal?.aborted).toBe(false);
     expect(calls[0]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
     expect(calls[1]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
+  });
+});
+
+describe('GroupsApiClient M3 endpoints (19-25)', () => {
+  it('sends exact methods, URL encoding, bodies, AbortSignal, and validates M3 schemas', async () => {
+    const ctrl = new AbortController();
+    ctrl.abort();
+    const { fetcher, calls } = makeRecorder([
+      jsonRes(M3.excList),
+      jsonRes(M3.excAdd, 201),
+      jsonRes(M3.excDel),
+      jsonRes(M3.draw, 201),
+      jsonRes(M3.draw, 201),
+      jsonRes(M3.asg),
+      jsonRes(M3.graph),
+      jsonRes({ invalid: true }),
+    ]);
+    const api = createGroupsApiClient(TOKEN, fetcher);
+    const [gid, eid] = ['grp/m3 1', 'exc/a+b'];
+    const gUrl = `${S.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(gid)}`;
+    const oneWay = { sourceUid: 'u_b', targetUid: 'u_c', direction: 'ONE_WAY' as const };
+    expect(await api.listExclusions(gid, ctrl.signal)).toEqual(M3.excList);
+    expect(await api.createExclusion(gid, oneWay)).toEqual(M3.excAdd);
+    expect(await api.deleteExclusion(gid, eid)).toEqual(M3.excDel);
+    expect(await api.executeDraw(gid)).toEqual(M3.draw);
+    expect(await api.executeRedraw(gid)).toEqual(M3.draw);
+    expect(await api.getMyAssignment(gid, ctrl.signal)).toEqual(M3.asg);
+    expect(await api.discloseMatchGraph(gid)).toEqual(M3.graph);
+    await expect(api.getMyAssignment(gid)).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(calls.slice(0, 7).map((c) => [c.init?.method, c.url, c.init?.body])).toEqual([
+      ['GET', `${gUrl}/exclusions`, undefined],
+      ['POST', `${gUrl}/exclusions`, JSON.stringify(oneWay)],
+      ['DELETE', `${gUrl}/exclusions/${encodeURIComponent(eid)}`, undefined],
+      ['POST', `${gUrl}/draw`, undefined],
+      ['POST', `${gUrl}/redraw`, JSON.stringify({ confirmRedraw: true })],
+      ['GET', `${gUrl}/my-assignment`, undefined],
+      ['POST', `${gUrl}/draw/disclose`, JSON.stringify({ confirmSpoilSurprise: true })],
+    ]);
+    expect([calls[0]?.init?.signal?.aborted, calls[5]?.init?.signal?.aborted]).toEqual([
+      true,
+      true,
+    ]);
+    expect(calls[2]?.init?.headers).not.toHaveProperty('Content-Type');
+    expect(calls[3]?.init?.headers).not.toHaveProperty('Content-Type');
+    expect(calls[4]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
+    expect(calls[6]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
   });
 });

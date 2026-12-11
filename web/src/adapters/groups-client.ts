@@ -10,6 +10,8 @@ import {
 } from './http-client';
 
 const CONFIRM_DELETE_BODY: S.DeleteGroupRequest = { confirmDelete: true };
+const CONFIRM_REDRAW_BODY: S.ExecuteRedrawRequest = { confirmRedraw: true };
+const CONFIRM_SPOIL_BODY: S.DiscloseMatchGraphRequest = { confirmSpoilSurprise: true };
 const groupPath = (id: string): string => `${S.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(id)}`;
 const invitePath = (tok: string): string => `${S.INVITES_ENDPOINT_PATH}/${encodeURIComponent(tok)}`;
 
@@ -52,6 +54,56 @@ export interface GroupsApiClient {
     input?: S.RemoveMemberRequest,
     signal?: AbortSignal,
   ): Promise<S.RemoveMemberResponse>;
+  listExclusions(groupId: string, signal?: AbortSignal): Promise<S.ListExclusionsResponse>;
+  createExclusion(
+    groupId: string,
+    input: S.CreateExclusionRequestInput,
+    signal?: AbortSignal,
+  ): Promise<S.CreateExclusionResponse>;
+  deleteExclusion(
+    groupId: string,
+    exclusionId: string,
+    signal?: AbortSignal,
+  ): Promise<S.DeleteExclusionResponse>;
+  executeDraw(groupId: string, signal?: AbortSignal): Promise<S.DrawRoundSummary>;
+  executeRedraw(groupId: string, signal?: AbortSignal): Promise<S.DrawRoundSummary>;
+  getMyAssignment(groupId: string, signal?: AbortSignal): Promise<S.MyAssignmentResponse>;
+  discloseMatchGraph(groupId: string, signal?: AbortSignal): Promise<S.DiscloseMatchGraphResponse>;
+}
+
+type JsonFn = <T>(
+  m: HttpMethod,
+  p: string,
+  sc: ResponseSchema<T>,
+  s?: AbortSignal,
+  b?: unknown,
+) => Promise<T>;
+
+function createDrawClientMethods(json: JsonFn) {
+  const gp = groupPath;
+  const ex = (id: string) => `${gp(id)}/exclusions`;
+  return {
+    listExclusions: (id: string, s?: AbortSignal) =>
+      json('GET', ex(id), S.ListExclusionsResponseSchema, s),
+    createExclusion: (id: string, i: S.CreateExclusionRequestInput, s?: AbortSignal) =>
+      json('POST', ex(id), S.CreateExclusionResponseSchema, s, i),
+    deleteExclusion: (id: string, eid: string, s?: AbortSignal) =>
+      json('DELETE', `${ex(id)}/${encodeURIComponent(eid)}`, S.DeleteExclusionResponseSchema, s),
+    executeDraw: (id: string, s?: AbortSignal) =>
+      json('POST', `${gp(id)}/draw`, S.DrawRoundSummarySchema, s),
+    executeRedraw: (id: string, s?: AbortSignal) =>
+      json('POST', `${gp(id)}/redraw`, S.DrawRoundSummarySchema, s, CONFIRM_REDRAW_BODY),
+    getMyAssignment: (id: string, s?: AbortSignal) =>
+      json('GET', `${gp(id)}/my-assignment`, S.MyAssignmentResponseSchema, s),
+    discloseMatchGraph: (id: string, s?: AbortSignal) =>
+      json(
+        'POST',
+        `${gp(id)}/draw/disclose`,
+        S.DiscloseMatchGraphResponseSchema,
+        s,
+        CONFIRM_SPOIL_BODY,
+      ),
+  };
 }
 
 export function createGroupsApiClient(
@@ -128,5 +180,6 @@ export function createGroupsApiClient(
         s,
         inpt,
       ),
+    ...createDrawClientMethods(json),
   };
 }

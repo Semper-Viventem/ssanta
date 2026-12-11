@@ -107,6 +107,23 @@ function patchInv(prev: Snap, p: InvFields, nextSt?: S.GroupStatus): Snap {
   return { ...prev, group, inviteStatus: 'ready', inviteCredentials, inviteErrorKey: null };
 }
 
+function patchDrawCompleted(prev: Snap, s: S.DrawRoundSummary): Snap {
+  if (!prev.group) return prev;
+  const invite = prev.group.invite ? { ...prev.group.invite, inviteEnabled: false } : null;
+  const activeDrawRound = { drawId: s.drawId, roundNumber: s.roundNumber, drawnAt: s.drawnAt };
+  const group: S.GroupDetail = {
+    ...prev.group,
+    status: 'DRAWN',
+    participatingCount: s.participatingCount,
+    activeDrawRound,
+    invite,
+  };
+  const inviteCredentials = prev.inviteCredentials
+    ? { ...prev.inviteCredentials, inviteEnabled: false }
+    : null;
+  return { ...prev, group, inviteCredentials };
+}
+
 type RunFn = (task: () => Promise<TaskOutcome | Updater | void>) => Promise<GroupActionResult>;
 function buildActions(
   id: string,
@@ -235,7 +252,13 @@ function useDetailActions(
     [c, id, liveRef, reloadInvite, run],
   );
   const clearActionError = useCallback(() => setActionErrorKey(null), []);
-  return { isBusy, actionErrorKey, clearActionError, ...actions };
+  const applyDrawCompleted = useCallback(
+    (summary: S.DrawRoundSummary): void => {
+      setSnap((prev) => patchDrawCompleted(prev, summary));
+    },
+    [setSnap],
+  );
+  return { isBusy, actionErrorKey, clearActionError, applyDrawCompleted, ...actions };
 }
 
 export type GroupDetailState = Snap &
@@ -243,6 +266,14 @@ export type GroupDetailState = Snap &
     readonly reload: () => void;
     readonly reloadInvite: () => void;
   };
+
+function reconcileFetchedInvite(c: Snap, v: S.InviteCredentials): Snap {
+  const inviteCredentials =
+    c.group?.status === 'DRAWN' && c.group.invite?.inviteEnabled === false
+      ? { ...v, inviteEnabled: false }
+      : v;
+  return { ...c, inviteStatus: 'ready', inviteCredentials, inviteErrorKey: null };
+}
 
 export function useGroupDetail(o: UseGroupDetailOptions): GroupDetailState {
   const { groupId: gid, groupsApiClient: client, initialInvite = null } = o;
@@ -281,20 +312,19 @@ export function useGroupDetail(o: UseGroupDetailOptions): GroupDetailState {
   }, []);
   const fetchInvite = useCallback(
     (id: number, sig: AbortSignal): void => {
-      const set = (p: Partial<Snap>, url: string | null) => {
+      const set = (upd: Updater, url: string | null) => {
         if (refs.current.req !== id || sig.aborted) return;
         refs.current.inviteUrl = url;
-        setSnap((c) => ({ ...c, ...p }));
+        setSnap(upd);
       };
       setSnap((c) => ({ ...c, inviteStatus: 'loading', inviteErrorKey: null }));
       void client
         .getGroupInvite(gid, sig)
-        .then((v) =>
-          set({ inviteStatus: 'ready', inviteCredentials: v, inviteErrorKey: null }, v.inviteUrl),
-        )
-        .catch((e: unknown) =>
-          set({ inviteStatus: 'error', inviteErrorKey: resolveAuthErrorMessageKey(e) }, null),
-        );
+        .then((v) => set((c) => reconcileFetchedInvite(c, v), v.inviteUrl))
+        .catch((e: unknown) => {
+          const inviteErrorKey = resolveAuthErrorMessageKey(e);
+          set((c) => ({ ...c, inviteStatus: 'error', inviteErrorKey }), null);
+        });
     },
     [client, gid],
   );

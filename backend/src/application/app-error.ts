@@ -1,10 +1,16 @@
-import type { ApiErrorCode, I18nMessageKey } from '@ssanta/shared';
+import {
+  MIN_PARTICIPANTS_FOR_DRAW,
+  type ApiErrorCode,
+  type DrawFeasibilityDiagnostic,
+  type I18nMessageKey,
+} from '@ssanta/shared';
 
 const STATUS_BAD_REQUEST = 400;
 const STATUS_UNAUTHORIZED = 401;
 const STATUS_FORBIDDEN = 403;
 const STATUS_NOT_FOUND = 404;
 const STATUS_CONFLICT = 409;
+const STATUS_UNPROCESSABLE_ENTITY = 422;
 const STATUS_TOO_MANY_REQUESTS = 429;
 const MIN_RETRY_AFTER_SECONDS = 1;
 
@@ -63,6 +69,32 @@ export const inviteDisabledError = (): AppError =>
 
 export const groupArchivedError = (): AppError =>
   new AppError(STATUS_CONFLICT, 'GROUP_ARCHIVED', 'errors.groupArchived');
+
+export const unprocessableError = (
+  code: Extract<ApiErrorCode, 'MIN_PARTICIPANTS_NOT_MET' | 'DRAW_INFEASIBLE'>,
+  messageKey: I18nMessageKey,
+  details?: Readonly<Record<string, unknown>>,
+): AppError => new AppError(STATUS_UNPROCESSABLE_ENTITY, code, messageKey, details);
+
+export const minParticipantsNotMetError = (participatingCount: number): AppError =>
+  unprocessableError('MIN_PARTICIPANTS_NOT_MET', 'errors.minParticipantsNotMet', {
+    participatingCount,
+    minRequired: MIN_PARTICIPANTS_FOR_DRAW,
+  });
+
+export const drawInfeasibleError = (diagnostic?: DrawFeasibilityDiagnostic | null): AppError =>
+  unprocessableError(
+    'DRAW_INFEASIBLE',
+    'errors.drawInfeasible',
+    diagnostic ? { diagnostic } : undefined,
+  );
+
+export const spoilerConfirmationRequiredError = (): AppError =>
+  new AppError(
+    STATUS_BAD_REQUEST,
+    'SPOILER_CONFIRMATION_REQUIRED',
+    'errors.spoilerConfirmationRequired',
+  );
 
 export const rateLimitedError = (
   retryAfterSeconds: number,
