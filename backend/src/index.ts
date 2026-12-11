@@ -3,6 +3,7 @@ import { AesGcmInviteTokenCipher } from './adapters/aes-gcm-invite-token-cipher.
 import { ConsoleNotificationSender } from './adapters/console-notification-sender.js';
 import { createFirebaseAdminClients } from './adapters/firebase-admin.js';
 import { FirebaseTokenVerifier } from './adapters/firebase-token-verifier.js';
+import { FirestoreDrawRepository } from './adapters/firestore-draw-repository.js';
 import { FirestoreGroupRepository } from './adapters/firestore-group-repository.js';
 import { FirestoreUserProfileRepository } from './adapters/firestore-user-profile-repository.js';
 import { InMemoryRateLimiter } from './adapters/in-memory-rate-limiter.js';
@@ -54,6 +55,7 @@ async function startServer(): Promise<void> {
     tokenVerifier: new FirebaseTokenVerifier(auth),
     userProfileRepository: new FirestoreUserProfileRepository(firestore),
     groupRepository: new FirestoreGroupRepository(firestore, logger),
+    drawRepository: new FirestoreDrawRepository(firestore),
     inviteTokenCipher: new AesGcmInviteTokenCipher(config.inviteTokenEncryptionKey),
     rateLimiter: new InMemoryRateLimiter(clock),
     logger,
