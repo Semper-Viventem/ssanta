@@ -6,7 +6,7 @@ import { GroupSummaryCard } from './GroupSummaryCard';
 import type { TranslateFn } from './types';
 
 const SKELETONS = [0, 1] as const;
-const GRID = 'grid grid-cols-1 gap-4 expanded:grid-cols-2';
+const GRID = 'grid grid-cols-1 items-stretch gap-4 expanded:grid-cols-2';
 const ROW =
   'ui-card flex flex-col gap-4 medium:flex-row medium:items-center medium:justify-between';
 const CTA = 'ui-b1 inline-flex shrink-0 items-center justify-center';
@@ -141,7 +141,7 @@ export function DashboardPage(p: DashboardPageProps): ReactElement {
       {ready && gs.groups.length > 0 && (
         <ul className={GRID}>
           {gs.groups.map((g) => (
-            <li key={g.id} className="grid">
+            <li key={g.id} className="grid min-w-0">
               <GroupSummaryCard group={g} locale={locale} t={t} />
             </li>
           ))}

@@ -79,7 +79,7 @@ export function GroupWishlistsCard({
     <section
       id="group-wishlists-section"
       data-testid="group-wishlists-card"
-      className="ui-card space-y-4"
+      className="ui-card flex h-full min-w-0 flex-col gap-4"
     >
       <h3 className="text-lg font-semibold text-stone-900">{t('wishlists.groupSectionTitle')}</h3>
       {ws.status === 'loading' && !hasItems && (

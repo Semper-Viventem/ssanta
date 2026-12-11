@@ -173,7 +173,10 @@ export function GroupExclusionsCard({
     t,
   };
   return (
-    <section data-testid="group-exclusions-card" className="ui-card space-y-4">
+    <section
+      data-testid="group-exclusions-card"
+      className="ui-card flex h-full min-w-0 flex-col gap-4"
+    >
       <div className="space-y-1">
         <h3 className="text-lg font-semibold text-slate-900">{t('exclusions.sectionTitle')}</h3>
         <p className="text-sm text-slate-600">{t('exclusions.subtitle')}</p>

@@ -7,13 +7,14 @@ export const INITIAL_VISIBLE_MEMBERS = 5;
 
 const PILL = 'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold';
 const ORG = `${PILL} border border-amber-200 bg-amber-50 text-amber-900`;
-const DANGER =
-  'min-h-12 shrink-0 cursor-pointer rounded-xl border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-50 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700';
+const REMOVE_ICON_BTN =
+  'inline-flex h-12 w-12 medium:h-9 medium:w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent text-stone-500 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700';
+const LEAVE_BTN =
+  'self-start min-h-12 medium:min-h-9 shrink-0 cursor-pointer rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700';
 const AV_IMG = 'h-10 w-10 shrink-0 rounded-full border border-slate-200 object-cover';
 const AV_TXT =
   'flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-sm font-bold text-white select-none';
-const ROW =
-  'flex flex-col gap-3 rounded-xl border p-3.5 medium:flex-row medium:items-center medium:justify-between wide:flex-col wide:items-stretch';
+const ROW = 'flex flex-col gap-2 rounded-xl border p-3';
 
 export function selectVisibleMembers(
   members: readonly GroupMember[],
@@ -51,6 +52,25 @@ function MemberAvatar({ member: m }: { readonly member: GroupMember }): ReactEle
   );
 }
 
+function RemoveMemberIcon(): ReactElement {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <line x1="22" y1="11" x2="16" y2="11" />
+    </svg>
+  );
+}
+
 interface MemberListRowProps {
   readonly member: GroupMember;
   readonly group: GroupDetail;
@@ -75,11 +95,7 @@ function MemberListRow({
   const tone = self ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-white';
   const rm = adminV && !isAdm && g.status !== 'ARCHIVED';
   const lv = !adminV && self && g.status === 'OPEN';
-  const act = (label: string, onClick: () => void) => (
-    <button type="button" disabled={isBusy} onClick={onClick} className={DANGER}>
-      {label}
-    </button>
-  );
+  const removeLabel = t('members.removeButton');
   return (
     <li
       data-member-uid={m.uid}
@@ -87,26 +103,46 @@ function MemberListRow({
       aria-current={self ? 'true' : undefined}
       className={`${ROW} ${tone}`}
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <MemberAvatar member={m} />
-        <div className="min-w-0 space-y-1">
-          <p className="break-words text-sm font-semibold text-slate-900">{m.displayName}</p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className={`${PILL} ${rCls}`}>
-              {t(isAdm ? 'dashboard.roleAdmin' : 'dashboard.roleMember')}
-            </span>
-            {!m.isParticipating && (
-              <span className={ORG}>{t('dashboard.nonParticipatingBadge')}</span>
-            )}
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <MemberAvatar member={m} />
+          <div className="min-w-0 space-y-1">
+            <p className="break-words text-sm font-semibold text-slate-900">{m.displayName}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`${PILL} ${rCls}`}>
+                {t(isAdm ? 'dashboard.roleAdmin' : 'dashboard.roleMember')}
+              </span>
+              {!m.isParticipating && (
+                <span className={ORG}>{t('dashboard.nonParticipatingBadge')}</span>
+              )}
+            </div>
           </div>
         </div>
+        {rm && (
+          <button
+            type="button"
+            disabled={isBusy}
+            aria-label={removeLabel}
+            title={removeLabel}
+            onClick={() => onRequestRemoveMember?.(m)}
+            className={REMOVE_ICON_BTN}
+          >
+            <RemoveMemberIcon />
+          </button>
+        )}
       </div>
-      {rm && act(t('members.removeButton'), () => onRequestRemoveMember?.(m))}
-      {lv && act(t('members.leaveButton'), () => onRequestLeaveGroup?.())}
+      {lv && (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => onRequestLeaveGroup?.()}
+          className={LEAVE_BTN}
+        >
+          {t('members.leaveButton')}
+        </button>
+      )}
       {!adminV && self && postDraw && (
-        <p className="max-w-xs wide:max-w-none text-xs text-slate-600">
-          {t('members.leaveDisabledPostDraw')}
-        </p>
+        <p className="text-xs text-slate-600">{t('members.leaveDisabledPostDraw')}</p>
       )}
     </li>
   );

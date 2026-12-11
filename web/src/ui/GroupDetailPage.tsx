@@ -189,7 +189,7 @@ function GroupParticipantWorkspace({
     <div className="grid grid-cols-1 items-start gap-6 wide:grid-cols-12">
       <div className="min-w-0 space-y-6 wide:col-span-8">
         <MyAssignmentCard group={g} assignmentState={assignmentState} t={t} />
-        <div className="grid grid-cols-1 items-start gap-6 expanded:grid-cols-2">
+        <div className="grid grid-cols-1 items-stretch gap-6 expanded:grid-cols-2">
           <GroupWishlistsCard group={g} wishlistsState={wishlistsState} locale={locale} t={t} />
           <MyWishlistCard group={g} wishlistsState={wishlistsState} locale={locale} t={t} />
         </div>
@@ -239,15 +239,11 @@ function GroupAdminControlsSection({
         </div>
         <p className="text-sm text-stone-600">{t('groups.adminControlsSubtitle')}</p>
       </div>
-      <div className="grid grid-cols-1 items-start gap-6 expanded:grid-cols-2">
-        <div className="min-w-0 space-y-6">
-          <GroupDrawCard {...drawProps} />
-          <GroupExclusionsCard group={g} exclusionsState={exclusionsState} t={t} />
-        </div>
-        <div className="min-w-0 space-y-6">
-          <GroupAdminSettingsPanel {...settingsProps} />
-          <GroupDangerZoneCard isBusy={isBusy} status={g.status} onAction={onDangerAction} t={t} />
-        </div>
+      <div className="grid grid-cols-1 items-stretch gap-6 expanded:grid-cols-2">
+        <GroupDrawCard {...drawProps} />
+        <GroupExclusionsCard group={g} exclusionsState={exclusionsState} t={t} />
+        <GroupAdminSettingsPanel {...settingsProps} />
+        <GroupDangerZoneCard isBusy={isBusy} status={g.status} onAction={onDangerAction} t={t} />
       </div>
     </section>
   );

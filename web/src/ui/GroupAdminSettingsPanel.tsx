@@ -112,7 +112,7 @@ export function GroupAdminSettingsPanel(p: GroupAdminSettingsPanelProps): ReactE
   };
   const btnK: I18nMessageKey = isBusy ? 'auth.submitting' : 'groups.saveChanges';
   return (
-    <section className="ui-card space-y-5">
+    <section className="ui-card flex h-full min-w-0 flex-col gap-5">
       <h3 className="text-lg font-semibold text-slate-900">{t('groups.settingsHeading')}</h3>
       <form noValidate onSubmit={(e) => void onSubmit(e)} className="space-y-4">
         <GroupMetadataFields {...fp} />

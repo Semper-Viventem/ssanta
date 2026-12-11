@@ -130,7 +130,7 @@ function WishlistSaveBar(p: {
 }): ReactElement {
   const { t } = p;
   return (
-    <div className="space-y-3 border-t border-stone-200 pt-4">
+    <div className="mt-auto space-y-3 border-t border-stone-200 pt-4">
       {p.saveErrorKey && (
         <p role="alert" className={ERR}>
           {t(p.saveErrorKey)}
@@ -374,7 +374,10 @@ export function MyWishlistCard({
   const draft = useMyWishlistDraft(group, ws);
   if (!group.currentUser.isParticipating) {
     return (
-      <section data-testid="my-wishlist-non-participating" className="ui-card space-y-2">
+      <section
+        data-testid="my-wishlist-non-participating"
+        className="ui-card flex h-full min-w-0 flex-col gap-2"
+      >
         <h3 className="text-lg font-semibold text-stone-900">{t('wishlists.mySectionTitle')}</h3>
         <p className="text-sm text-stone-600">{t('wishlists.nonParticipatingNotice')}</p>
       </section>
@@ -383,7 +386,7 @@ export function MyWishlistCard({
   const isArchived = group.status === 'ARCHIVED';
   const locked = isArchived || ws.isSaving || ws.status !== 'ready';
   return (
-    <section data-testid="my-wishlist-card" className="ui-card space-y-4">
+    <section data-testid="my-wishlist-card" className="ui-card flex h-full min-w-0 flex-col gap-4">
       <WishlistCardHeader
         itemCount={draft.items.length}
         updatedAt={ws.ownWishlist?.updatedAt}

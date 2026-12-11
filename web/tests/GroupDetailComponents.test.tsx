@@ -193,8 +193,12 @@ describe('ConfirmActionDialog & GroupDetail cards', () => {
     expect(screen.getByRole('img', { name: 'Bob Builder' })).toHaveTextContent('BB');
     const rmBtns = screen.getAllByRole('button', { name: en.members.removeButton });
     expect(rmBtns).toHaveLength(1);
+    const rmBtn = rmBtns[0]!;
+    expect(rmBtn.textContent?.trim()).toBe('');
+    expect(rmBtn).toHaveAttribute('title', en.members.removeButton);
+    expect(rmBtn.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     noBtn(en.members.leaveButton);
-    await u.click(rmBtns[0]!);
+    await u.click(rmBtn);
     expect(onRemove).toHaveBeenCalledWith(BOB);
     m.rerender(<GroupMemberList group={grp({ status: 'ARCHIVED' })} {...p} />);
     noBtn(en.members.removeButton);
