@@ -132,11 +132,17 @@ interface NotificationPrefs {
   anonymousQa: boolean;     // default true (A-15)
 }
 
+interface DrawFeasibilityDiagnostic {
+  kind: "MIN_PARTICIPANTS_NOT_MET" | "NO_VALID_RECIPIENT" | "NO_VALID_GIVER" | "EXCLUSION_CONFLICT";
+  affectedMemberUids: string[];
+}
+
 interface FeasibilitySummary {
   feasible: boolean;
   participatingCount: number;
   minRequired: number; // MIN_PARTICIPANTS_FOR_DRAW (3)
   reasonCode: "MIN_PARTICIPANTS_NOT_MET" | "DRAW_INFEASIBLE" | null;
+  diagnostic?: DrawFeasibilityDiagnostic | null;
 }
 
 interface WishlistItem {
@@ -735,7 +741,8 @@ List all group exclusion rules and real-time draw feasibility summary.
       "feasible": true,
       "participatingCount": 5,
       "minRequired": 3,
-      "reasonCode": null
+      "reasonCode": null,
+      "diagnostic": null
     }
   }
   ```
@@ -774,7 +781,8 @@ Create a gift exclusion rule between two participating members.
       "feasible": true,
       "participatingCount": 5,
       "minRequired": 3,
-      "reasonCode": null
+      "reasonCode": null,
+      "diagnostic": null
     }
   }
   ```
@@ -792,7 +800,8 @@ Delete a group exclusion rule and recompute feasibility.
       "feasible": true,
       "participatingCount": 5,
       "minRequired": 3,
-      "reasonCode": null
+      "reasonCode": null,
+      "diagnostic": null
     }
   }
   ```
@@ -808,8 +817,8 @@ Execute the initial Secret Santa draw for an `OPEN` group.
 - **Request Body:** None (or `{}`).
 - **Behavior:**
   - Strictly requires `status === "OPEN"` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `DRAWN` or `REDRAW_REQUIRED`).
-  - Validates `participatingCount >= MIN_PARTICIPANTS_FOR_DRAW` (`3`, `A-1`) -> else `422 MIN_PARTICIPANTS_NOT_MET`.
-  - Runs `@ssanta/shared` uniform exclusion-aware derangement solver (CSPRNG-backed, zero self-gifts, excluding non-participating Admin, honoring all exclusions) -> else `422 DRAW_INFEASIBLE`.
+  - Validates `participatingCount >= MIN_PARTICIPANTS_FOR_DRAW` (`3`, `A-1`) -> else `422 MIN_PARTICIPANTS_NOT_MET` with privacy-safe `details: { participatingCount, minRequired: 3 }`.
+  - Runs `@ssanta/shared` uniform exclusion-aware derangement solver (CSPRNG-backed, zero self-gifts, excluding non-participating Admin, honoring all exclusions) -> else `422 DRAW_INFEASIBLE` with privacy-safe `details: { diagnostic }` (`DrawFeasibilityDiagnostic`, opaque UIDs only; zero emails, display names, or exclusion pairs).
   - Atomically persists draw round (`roundNumber: 1`), per-participant assignments, and opaque random-ID Q&A threads; sets `inviteEnabled = false` (`A-3`) and `status = "DRAWN"`; writes privacy-safe `DRAW_EXECUTED` audit event.
   - Queues mandatory localized **Draw Ready** emails to all participating members (`PR-8`, `A-15`).
 - **Response (`201 Created`):**
@@ -838,7 +847,7 @@ Execute an Admin Re-Draw on a `DRAWN` or `REDRAW_REQUIRED` group (`PR-5`).
   *(Omitting `confirmRedraw` or passing `false` returns `400 VALIDATION_ERROR`.)*
 - **Behavior:**
   - Strictly requires `status === "DRAWN"` or `"REDRAW_REQUIRED"` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `OPEN`).
-  - Validates `participatingCount >= 3` (`422 MIN_PARTICIPANTS_NOT_MET`) and exclusion feasibility (`422 DRAW_INFEASIBLE`).
+  - Validates `participatingCount >= 3` (`422 MIN_PARTICIPANTS_NOT_MET` with privacy-safe `details: { participatingCount, minRequired: 3 }`) and exclusion feasibility (`422 DRAW_INFEASIBLE` with privacy-safe `details: { diagnostic }`, `DrawFeasibilityDiagnostic` using opaque UIDs only).
   - Samples uniformly and independently without forcing exclusion of prior-round pairings (`A-14`).
   - Atomically supersedes prior round, creates `roundNumber + 1` assignments and fresh opaque-ID Q&A threads, archives/hides prior-round Q&A threads (`A-4`), cancels pending debounced wishlist digests queued for prior Secret Santas (`A-7`), preserves per-group wishlists while atomically transferring `SANTA_ONLY` visibility to the newly assigned Santas (`PR-5`, `PR-6`), sets `status = "DRAWN"` and `inviteEnabled = false`, and logs privacy-safe `REDRAW_EXECUTED` audit event.
   - Queues mandatory localized **Re-Draw** emails to all participating members (`PR-8`, `A-15`).

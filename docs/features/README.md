@@ -18,7 +18,7 @@ docs/features/
 
 ## Feature Index
 
-Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & monorepo scaffold), and **M2** (authentication, profiles, groups, shareable invite links & short invite codes across `002`, `003`, and `004`) are complete; **Milestone M3** (`005-exclusions-and-draw`) is next. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
+Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & monorepo scaffold), and **M2** (authentication, profiles, groups, shareable invite links & short invite codes across `002`, `003`, and `004`) are complete; **Milestone M3** (`005-exclusions-and-draw`) is in progress. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
 
 | ID | Feature | Milestone | Status | Spec | Plan |
 | --- | --- | --- | --- | --- | --- |
@@ -26,4 +26,5 @@ Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & mo
 | `002` | Authentication, User Profiles & Firebase Runtime Wiring | M2 | Implemented | [spec.md](002-auth-and-profiles/spec.md) | [plan.md](002-auth-and-profiles/plan.md) |
 | `003` | Groups, Member Controls & Shareable Invite Links | M2 | Implemented | [spec.md](003-groups-and-invites/spec.md) | [plan.md](003-groups-and-invites/plan.md) |
 | `004` | Invite Codes & Join-by-Code Flow | M2 | Implemented | [spec.md](004-invite-codes/spec.md) | [plan.md](004-invite-codes/plan.md) |
-| *(Upcoming)* 005 | Exclusions, Draw & Re-Draw | M3 | Planned | — | — |
+| `005` | Exclusions, Secret Santa Draw & Re-Draw, Assignment Reveal & Opt-In Admin Match Graph | M3 | Approved | [spec.md](005-exclusions-and-draw/spec.md) | [plan.md](005-exclusions-and-draw/plan.md) |
+| *(Upcoming)* 006 | Wishlists & Anonymous Q&A | M4 | Planned | — | — |
