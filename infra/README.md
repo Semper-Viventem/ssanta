@@ -50,7 +50,7 @@ curl -i http://127.0.0.1:8080/api/v1/health
 Live GCP/Firebase provisioning happens in Milestone M5; the locked topology is:
 
 1. **Static SPA (`web/dist`):** Deployed to **Firebase Hosting** over global CDN with SPA fallback (`** -> /index.html`).
-2. **Backend API (`@ssanta/backend`):** Built from `infra/Dockerfile` and deployed to **Google Cloud Run** (`serviceId: ssanta-backend`, co-located in the same region as Cloud Firestore, e.g., `europe-west1`). Firebase Hosting rewrites `/api/**` to Cloud Run (see `firebase/firebase.json`), keeping web and API same-origin.
+2. **Backend API (`@ssanta/backend`):** Built from `infra/Dockerfile` and deployed to **Google Cloud Run** (`serviceId: ssanta-backend`, co-located in `us-central1` alongside Cloud Firestore `nam5` on `ssanta-7d0b4`). Firebase Hosting rewrites `/api/**` to Cloud Run (see `firebase/firebase.json`), keeping web and API same-origin.
 3. **Scheduled Background Jobs (M5):** **Cloud Scheduler** sends an authenticated `POST` to `POST /internal/jobs/flush-wishlist-digests` directly on the Cloud Run service URL every **5 minutes** using a Cloud Run IAM OIDC service-account token. Because `/internal/**` is outside Firebase Hosting's `/api/**` rewrite, it is never publicly reachable through the web domain.
 
 ---
