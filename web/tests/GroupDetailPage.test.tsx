@@ -65,6 +65,25 @@ const res = (r?: boolean, x?: object) => ({
   participatingCount: 2,
   ...x,
 });
+const M3_STUBS = () => {
+  const f: S.FeasibilitySummary = {
+    feasible: false,
+    participatingCount: 1,
+    minRequired: 3,
+    reasonCode: 'MIN_PARTICIPANTS_NOT_MET',
+    diagnostic: { kind: 'MIN_PARTICIPANTS_NOT_MET', affectedMemberUids: [] },
+  };
+  return {
+    listExclusions: ok({ exclusions: [], feasibility: f }),
+    getMyAssignment: ok({
+      drawId: 'd1',
+      roundNumber: 1,
+      giftee: { uid: 'u-a', displayName: 'Alice', avatarUrl: null },
+      gifteeWishlistSummary: null,
+      qaThreadId: 't1',
+    }),
+  };
+};
 const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient => {
   let hasActiveToken = true;
   return {
@@ -98,6 +117,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient => {
     }),
     archiveGroup: ok(ARCH),
     unarchiveGroup: ok({ id: 'g1', status: 'OPEN', preArchiveStatus: null, updatedAt: TS }),
+    ...M3_STUBS(),
     ...o,
   } as unknown as GroupsApiClient;
 };
@@ -255,7 +275,7 @@ describe('GroupDetailPage Admin settings & lifecycle', () => {
     await tap(u, g.archiveButton, g.archiveButton);
     await hasAlert(e.conflict);
     await tap(u, g.archiveButton, g.archiveButton);
-    await hasTxt(g.archivedReadOnlyNotice);
+    expect((await screen.findAllByText(g.archivedReadOnlyNotice)).length).toBeGreaterThan(0);
     expect(btn(g.saveChanges)).toBeDisabled();
     expect(btn(inv.disableLabel)).toBeDisabled();
     noBtn(m.removeButton);

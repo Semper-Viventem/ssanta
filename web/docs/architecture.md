@@ -15,7 +15,7 @@ web/
 │   │   ├── firebase-auth.ts          # firebase/app + firebase/auth ONLY (+ HMR-safe emulator connect)
 │   │   ├── http-client.ts            # Shared authenticated JSON/204 client, timeout & Retry-After parsing
 │   │   ├── api-client.ts             # GET/PATCH /api/v1/me typed adapter
-│   │   ├── groups-client.ts          # All 18 /api/v1/groups* & /api/v1/invites* Zod-validated adapters
+│   │   ├── groups-client.ts          # All 25 /api/v1/groups* & /api/v1/invites* Zod-validated adapters (incl. M3 exclusions/draw/reveal/disclose)
 │   │   ├── health-client.ts          # GET /api/v1/health Zod HTTP adapter
 │   │   └── i18n.ts                   # i18next setup & <html lang> / document.title sync
 │   ├── routes/
@@ -29,7 +29,10 @@ web/
 │   │   ├── use-profile-editor.ts     # Profile draft, client validation, external sync & minimal PATCH
 │   │   ├── use-groups-list.ts        # Dashboard GET /api/v1/groups hook with AbortController guard
 │   │   ├── use-create-group-form.ts  # Create Group state, shared validation & initialInvite handoff
-│   │   ├── use-group-detail.ts       # Group detail, Admin invite fetch, history.state scrub & mutations
+│   │   ├── use-group-detail.ts       # Group detail, Admin invite fetch, history.state scrub, mutations & applyDrawCompleted
+│   │   ├── use-group-exclusions.ts   # Admin-only exclusions CRUD & live feasibility refreshed on roster changes
+│   │   ├── use-group-draw.ts         # Admin draw/re-draw (in-flight lock) & strictly ephemeral match graph state
+│   │   ├── use-my-assignment.ts      # Participating-member GET /my-assignment hook (0 calls for non-participants)
 │   │   ├── use-invite-preview.ts     # Verified-only invite preview/join hook (0 API calls unauth, A-17)
 │   │   ├── use-join-by-code.ts       # Join-by-Code lookup, pasted-link detection & join state hook
 │   │   └── use-health-check.ts       # Unidirectional health hook + AbortController lifecycle
@@ -38,7 +41,8 @@ web/
 │   │   ├── AuthPage.tsx / EmailAuthForm.tsx / PasswordResetForm.tsx
 │   │   ├── VerifyEmailPage.tsx / EmailVerificationBanner.tsx / AuthStatusFeedback.tsx
 │   │   ├── DashboardPage.tsx / GroupSummaryCard.tsx / CreateGroupPage.tsx
-│   │   ├── GroupDetailPage.tsx       # Composes GroupHeaderCard, GroupMemberList, GroupInviteCard
+│   │   ├── GroupDetailPage.tsx       # Composes GroupHeaderCard, MyAssignmentCard, GroupDrawCard,
+│   │   │                             #   GroupExclusionsCard, GroupMemberList, GroupInviteCard
 │   │   │                             #   (with CopyableCredentialRow for link + code), GroupAdminSettingsPanel,
 │   │   │                             #   GroupDangerZoneCard, ConfirmActionDialog
 │   │   ├── InvitePreviewCard.tsx     # Shared stateless preview card + 4-branch !canJoin notices
@@ -47,7 +51,7 @@ web/
 │   │   ├── ProfilePage.tsx / ProfileAvatarPreview.tsx / ProfileNotificationSection.tsx
 │   │   └── LanguageSwitcher.tsx / HealthStatusBadge.tsx / types.ts
 │   └── App.tsx / main.tsx            # React Router v8 routes (/, /join, /groups/new, /groups/:groupId, /invite/:token, /profile, /auth, /verify-email)
-└── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, InvitePage & JoinByCodePage tests
+└── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, draw hooks, exclusions/draw/reveal UI, InvitePage & JoinByCodePage tests
 ```
 
 ## Key Design Invariants
@@ -56,3 +60,4 @@ web/
 - **Firebase Auth-Only Browser Perimeter & Invite Privacy (`A-17`):** Firebase Client SDK usage is strictly limited to `firebase/app` and `firebase/auth`. All persistent profile, group, member, and invite reads/writes go through `@ssanta/backend` (`/api/v1/me`, `/api/v1/groups*`, `/api/v1/invites*`). On `/invite/:token`, unauthenticated visitors see only a generic localized sign-in prompt with zero API calls, and unverified visitors redirect to `/verify-email?returnTo=...` before any invite metadata is fetched; `/join` is strictly gated behind verified authentication (`/auth?returnTo=%2Fjoin` and `/verify-email?returnTo=%2Fjoin`) and submits short invite codes exclusively via `POST` JSON bodies.
 - **CSS-Only Responsive Tokens:** `src/styles/theme.css` defines `--breakpoint-medium: 37.5rem` (`600px`), `--breakpoint-expanded: 52.5rem` (`840px`), and `--container-shell: 40rem` (`640px`), with `>= 48px` (`min-h-12`) interactive touch targets.
 - **Typed Localization:** UI components accept `TranslateFn = (key: I18nMessageKey, params?: Readonly<Record<string, string | number>>) => string`, preventing key typos and hardcoded copy while updating synchronously on locale changes.
+- **Ephemeral Admin Match Graph & Secrecy Boundaries:** Disclosed assignment pairs from `POST /api/v1/groups/:groupId/draw/disclose` are gated behind an explicit confirmation dialog on every view, kept strictly in component-local React `useState` inside `useGroupDraw` (never persisted to `localStorage`, `sessionStorage`, URL, or `history.state`), and automatically cleared on hide, re-draw, `activeDrawId`/group change, or unmount. Non-admin `MEMBER` views never render `GroupExclusionsCard` or `GroupDrawCard` and issue zero Admin API calls.

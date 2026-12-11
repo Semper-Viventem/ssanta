@@ -1,6 +1,6 @@
 # Technical Plan: 005 — Exclusions, Secret Santa Draw & Re-Draw, Assignment Reveal & Opt-In Admin Match Graph
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web` *(default-deny `firebase/firestore.rules` and `firebase/firestore.indexes.json` already cover all M3 collections and queries)*
 
@@ -65,11 +65,11 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
 - [x] `docs/features/005-exclusions-and-draw/spec.md` & `plan.md` *(passed independent fresh-context spec review with zero open High/Medium findings; marked Approved)*.
 - [x] `docs/features/README.md` & `docs/product/roadmap.md` *(updated to track M3 Feature `005` status)*.
 - [x] `docs/architecture/api-contract.md` §2, §3.6 & §3.7: Documented the backwards-compatible optional `diagnostic` property on `FeasibilitySummary`, example `feasibility` payloads, and privacy-safe `422` `details` shapes (`zero` breaking changes to any existing route, field, or status code).
-- [ ] Package-level docs updated inside their owning PRs:
+- [x] Package-level docs updated inside their owning PRs:
   - `shared/README.md` & `shared/docs/architecture.md` (PR 1)
   - `backend/README.md` & `backend/docs/architecture.md` (PR 3)
-  - `web/README.md` & `web/docs/architecture.md` (PR 5)
-- [ ] Completion changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-implement-feature-005-exclusions-and-draw.md` and Feature `005` status -> `Implemented` (PR 5).
+  - `web/README.md` & `web/docs/architecture.md` (PR 5b)
+- [x] Completion changelog entry in [docs/changelog/2026-12-11_0906-implement-feature-005-exclusions-and-draw.md](../../changelog/2026-12-11_0906-implement-feature-005-exclusions-and-draw.md) and Feature `005` status -> `Implemented` (PR 5b).
 
 ## 3. Detailed Design by Module
 
@@ -304,15 +304,16 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
   - PR 4: `groups-client.test.ts` (all 7 M3 endpoints + `AbortSignal` + Zod parsing); hook tests for `useGroupExclusions` (Admin-only gating, roster-change auto-reload), `useGroupDraw` (draw, re-draw, ephemeral `disclosedGraph` cleared on unmount/groupId change/re-draw/hide, zero web-storage writes), and `useMyAssignment` (fetches only when participating & effectively drawn, reloads on new `drawId`).
   - PR 5: Component & integration tests for `MyAssignmentCard` (festive reveal, non-participating Admin note, hidden pre-draw/in `REDRAW_REQUIRED`), `GroupExclusionsCard` (Admin-only, feasibility diagnostics resolving member names, bidirectional/one-way add/remove, archived disabled), `GroupDrawCard` (Draw/Re-Draw confirmation dialogs, Admin Match Graph confirmation dialog required every time, Hide button & unmount reset), and `GroupDetailPage` (`MEMBER` sees zero exclusion/draw/match-graph UI; `en`/`ru` localization parity).
 
-## 5. Planned Commit Stack
+## 5. Delivered Commit Stack
 
-All 5 stacked PRs stay strictly under **750 hand-written changed lines** each, with every PR independently compilable and 100% green across `npm run lint`, `npm run typecheck`, `npm run build`, and `npm test`:
+All stacked PRs stay strictly under **750 hand-written changed lines** each, with every PR independently compilable and 100% green across `npm run lint`, `npm run typecheck`, `npm run build`, and `npm test`:
 
-1. **PR 1 (`feat/005-pr01-shared-draw-matcher-and-contracts`, ~600 code+test lines):** `@ssanta/shared` `DrawStatus` & `FeasibilityDiagnosticKind` enums, `MAX_REJECTION_SAMPLING_ATTEMPTS` constant, pure `shared/src/domain/draw-matcher.ts` (Hopcroft-Karp feasibility + Hall diagnostics + exact-uniform rejection & residual perfect-matching CSPRNG solver + `normalizeExclusionRule`), `.strict()` `shared/src/contracts/exclusion.ts` & `shared/src/contracts/draw.ts`, synchronized `en`/`ru` i18n keys (`exclusions.*`, `draw.*`, `assignment.*`, `errors.*`), unit + statistical + `N=100` tests, and `shared/` docs.
-2. **PR 2 (`feat/005-pr02-backend-exclusions-and-draw-api`, ~640 code+test lines):** `backend/` Pino `SENSITIVE_LOG_FIELDS` additions, `AppError` 422/400 helpers, dedicated `DrawRepository` port (`backend/src/ports/draw-repository.ts`), `exclusion-use-cases.ts` & `draw-use-cases.ts`, `exclusions-route.ts` & `draw-route.ts`, `build-server.ts` wiring (`UNCONFIGURED_DRAW_REPOSITORY`, optional `randomInt`), and full HTTP contract/secrecy/zero-leak test suite (`T-05`–`T-10`, `T-13`, `T-14`) backed by `InMemoryDrawRepository`.
-3. **PR 3 (`feat/005-pr03-backend-firestore-draw-repository`, ~580 code+test lines):** `backend/` `FirestoreDrawRepository` (`backend/src/adapters/firestore-draw-repository.ts` + stored document parsers in `firestore-group-mappers.ts`), live `backend/src/index.ts` wiring, deterministic Fake Firestore atomic transaction & cleanup tests (exclusions, draw, re-draw, prior Q&A archival, pending digest cancellation, my-assignment, match-graph disclosure), and `backend/` docs.
-4. **PR 4 (`feat/005-pr04-web-draw-client-and-hooks`, ~520 code+test lines):** `web/` `GroupsApiClient` (7 new M3 endpoints + `groups-client.test.ts`), `useGroupDetail.applyDrawCompleted(summary)` atomic state updater (`group.status`, `group.activeDrawRound`, `group.invite.inviteEnabled`, and `inviteCredentials.inviteEnabled` — zero reload flash), `useGroupExclusions`, `useGroupDraw` (ephemeral match graph + synchronous ref-based in-flight guard), and `useMyAssignment` hooks + comprehensive hook unit tests.
-5. **PR 5 (`feat/005-pr05-web-exclusions-draw-and-reveal-ui`, ~660 code+test lines):** `web/` festive `MyAssignmentCard.tsx`, `GroupExclusionsCard.tsx`, `GroupDrawCard.tsx` (including Draw, Re-Draw, and Admin Match-Graph confirmation dialogs + ephemeral pairs panel), `GroupDetailPage.tsx` (wiring `isBusy={s.isBusy || drawState.isDrawing || drawState.isDisclosing}` to `ConfirmActionDialog`) & `GroupDetailRoute` integration, UI/secrecy/ephemerality tests, `web/` docs, Feature `005` status -> `Implemented`, and M3 completion changelog.
+1. **PR 1 (shared):** `@ssanta/shared` `DrawStatus` & `FeasibilityDiagnosticKind` enums, `MAX_REJECTION_SAMPLING_ATTEMPTS` constant, pure `shared/src/domain/draw-matcher.ts` (Hopcroft-Karp feasibility + Hall diagnostics + exact-uniform rejection & residual perfect-matching CSPRNG solver + `normalizeExclusionRule`), `.strict()` `shared/src/contracts/exclusion.ts` & `shared/src/contracts/draw.ts`, synchronized `en`/`ru` i18n keys (`exclusions.*`, `draw.*`, `assignment.*`, `errors.*`), unit + statistical + `N=100` tests, and `shared/` docs.
+2. **PR 2 (backend API/routes):** `backend/` Pino `SENSITIVE_LOG_FIELDS` additions, `AppError` 422/400 helpers, dedicated `DrawRepository` port (`backend/src/ports/draw-repository.ts`), `exclusion-use-cases.ts` & `draw-use-cases.ts`, `exclusions-route.ts` & `draw-route.ts`, `build-server.ts` wiring (`UNCONFIGURED_DRAW_REPOSITORY`, optional `randomInt`), and full HTTP contract/secrecy/zero-leak test suite (`T-05`–`T-10`, `T-13`, `T-14`) backed by `InMemoryDrawRepository`.
+3. **PR 3 (backend Firestore repo):** `backend/` `FirestoreDrawRepository` (`backend/src/adapters/firestore-draw-repository.ts` + `firestore-draw-mappers.ts`), live `backend/src/index.ts` wiring, deterministic Fake Firestore atomic transaction & cleanup tests (exclusions, draw, re-draw, prior Q&A archival, pending digest cancellation, my-assignment, match-graph disclosure), and `backend/` docs.
+4. **PR 4a (web client & hooks):** `web/` `GroupsApiClient` (7 new M3 endpoints + `groups-client.test.ts`), `useGroupDetail.applyDrawCompleted(summary)` atomic state updater (`group.status`, `group.activeDrawRound`, `group.invite.inviteEnabled`, and `inviteCredentials.inviteEnabled` — zero reload flash), `useGroupExclusions`, `useGroupDraw` (ephemeral match graph + synchronous ref-based in-flight guard), and `useMyAssignment` hooks + comprehensive hook unit tests.
+5. **PR 4b / 5a (web UI cards):** `web/` festive `MyAssignmentCard.tsx`, `GroupExclusionsCard.tsx` (with `FeasibilityBanner`), and `GroupDrawCard.tsx` (with ephemeral `MatchGraphPanel`) plus stateless UI component unit tests.
+6. **PR 5b (web page, tests & docs):** `web/` `GroupDetailPage.tsx` (wiring Draw, Re-Draw, and Admin Match-Graph confirmation dialogs and `isBusy={s.isBusy || drawState.isDrawing || drawState.isDisclosing}` to `ConfirmActionDialog`) & `GroupDetailRoute` integration, page/secrecy/ephemerality tests, `web/` docs, Feature `005` status -> `Implemented`, Milestone `M3` -> `Complete`, and M3 completion changelog.
 
 ## 6. Risks & Open Questions
 

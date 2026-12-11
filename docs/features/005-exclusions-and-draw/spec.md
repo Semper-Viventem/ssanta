@@ -1,6 +1,6 @@
 # Feature Specification: 005 — Exclusions, Secret Santa Draw & Re-Draw, Assignment Reveal & Opt-In Admin Match Graph
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Related Product Requirements:** `PR-3`, `PR-4`, `PR-5`, `A-1`, `A-3`, `A-4`, `A-6`, `A-7`, `A-9`, `A-12`, `A-13`, `A-14`, `A-16` (from [docs/product/requirements.md](../../product/requirements.md))
 - **Target Milestone:** `M3`
 - **Technical Plan:** [plan.md](plan.md)
@@ -27,7 +27,7 @@ Feature `005` delivers the core Secret Santa exchange engine across `@ssanta/sha
 
 ## 3. Functional Requirements & Acceptance Criteria
 
-- [ ] **AC-1 (Pure Exclusion-Aware Derangement Matcher & Feasibility Validator in `@ssanta/shared`):**
+- [x] **AC-1 (Pure Exclusion-Aware Derangement Matcher & Feasibility Validator in `@ssanta/shared`):**
   - `@ssanta/shared` exports a pure, framework- and IO-free matcher module (`shared/src/domain/draw-matcher.ts`) reusable across `backend/`, `web/`, and future mobile clients.
   - `checkDrawFeasibility({ participantUids, exclusions })`:
     - Treats `participantUids` as participating members only (excluding any non-participating Admin); rejects duplicate or empty UIDs.
@@ -43,7 +43,7 @@ Feature `005` delivers the core Secret Santa exchange engine across `@ssanta/sha
     - Runs `checkDrawFeasibility` first and fails fast with the structured `feasibility` summary if infeasible.
     - Uses fast exact-uniform Fisher-Yates rejection sampling first, falling back on dense/constrained graphs to randomized residual perfect-matching construction (shuffled candidate selection + single-augmenting-path feasibility oracle via Berge's theorem) that guarantees **100% completion** on every feasible graph up to `N = 100` in milliseconds with zero exponential backtracking and zero sorted-UID bias.
     - Self-verifies output invariants before returning: exact bijection of size `N` over `participantUids`, zero self-gifts, zero duplicate recipients, and zero violated exclusions.
-- [ ] **AC-2 (Admin-Only Gift Exclusion Endpoints — `GET`, `POST`, `DELETE /api/v1/groups/:groupId/exclusions`):**
+- [x] **AC-2 (Admin-Only Gift Exclusion Endpoints — `GET`, `POST`, `DELETE /api/v1/groups/:groupId/exclusions`):**
   - All three endpoints require Firebase Auth + verified email (`401 UNAUTHENTICATED` / `403 EMAIL_NOT_VERIFIED`) and verified group **`ADMIN`** role (`403 FORBIDDEN` for non-admin `MEMBER` per `A-13`; `404 NOT_FOUND` if group does not exist).
   - `GET /api/v1/groups/:groupId/exclusions` (`200 OK`, **`Cache-Control: no-store`**): returns `{ exclusions, feasibility }` where `exclusions` lists `{ id, sourceUid, targetUid, direction, createdAt }` and `feasibility` is live-computed from current participating members (`isParticipating === true`) and exclusions.
   - `POST /api/v1/groups/:groupId/exclusions` (`201 Created`, `Cache-Control: private, no-cache`):
@@ -57,7 +57,7 @@ Feature `005` delivers the core Secret Santa exchange engine across `@ssanta/sha
     - Returns `{ exclusion, feasibility }`.
   - `DELETE /api/v1/groups/:groupId/exclusions/:exclusionId` (`200 OK`, `Cache-Control: private, no-cache`):
     - Validates `GroupExclusionParamsSchema` (`{ groupId, exclusionId }`), rejects `ARCHIVED` with `409 GROUP_ARCHIVED`, returns `404 NOT_FOUND` if missing, deletes the rule (without invalidating an active `DRAWN` round), and returns `{ deletedId, feasibility }`.
-- [ ] **AC-3 (Atomic Initial Draw — `POST /api/v1/groups/:groupId/draw`):**
+- [x] **AC-3 (Atomic Initial Draw — `POST /api/v1/groups/:groupId/draw`):**
   - Requires verified group **`ADMIN`** (`403 FORBIDDEN` for non-admin `MEMBER`, `404 NOT_FOUND` if missing).
   - Strictly requires `status === 'OPEN'` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `DRAWN` or `REDRAW_REQUIRED`).
   - Inside a single atomic Firestore transaction:
@@ -69,7 +69,7 @@ Feature `005` delivers the core Secret Santa exchange engine across `@ssanta/sha
     - Updates `groups/{groupId}` (`status: 'DRAWN'`, `activeDrawId: drawId`, `drawCount: 1`, `inviteEnabled: false`, `updatedAt: now` — auto-pausing both invite link and short invite code per `A-3`).
     - Appends privacy-safe `DRAW_EXECUTED` audit event (`metadata: { drawId, roundNumber: 1, participantCount: N }` — zero pairings).
   - Returns `201 Created` (`Cache-Control: private, no-cache`) with `DrawRoundSummary` (`{ drawId, roundNumber: 1, status: 'DRAWN', participatingCount: N, inviteEnabled: false, drawnAt }`) — **never** returns assignments or pairings.
-- [ ] **AC-4 (Atomic Admin Re-Draw — `POST /api/v1/groups/:groupId/redraw`):**
+- [x] **AC-4 (Atomic Admin Re-Draw — `POST /api/v1/groups/:groupId/redraw`):**
   - Requires verified group **`ADMIN`** and `.strict()` request body `{ confirmRedraw: true }` (omitting or passing `false` returns `400 VALIDATION_ERROR` with `'errors.confirmRedrawRequired'`).
   - Allowed strictly when `status === 'DRAWN'` or `status === 'REDRAW_REQUIRED'` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `OPEN`).
   - Inside a single atomic Firestore transaction (max `4 + 4N <= 404` writes, strictly below Firestore's 500-write transaction limit):
@@ -83,20 +83,20 @@ Feature `005` delivers the core Secret Santa exchange engine across `@ssanta/sha
     - Updates `groups/{groupId}` (`status: 'DRAWN'`, `activeDrawId: newDrawId`, `drawCount: drawCount + 1`, `inviteEnabled: false`, `updatedAt: now`).
     - Appends privacy-safe `REDRAW_EXECUTED` audit event (`metadata: { drawId: newDrawId, roundNumber: nextRoundNumber, participantCount: N }` — zero pairings).
   - Returns `201 Created` (`Cache-Control: private, no-cache`) with `DrawRoundSummary` — **never** returns assignments or prior-round pairings.
-- [ ] **AC-5 (Self-Only Assignment Reveal — `GET /api/v1/groups/:groupId/my-assignment`):**
+- [x] **AC-5 (Self-Only Assignment Reveal — `GET /api/v1/groups/:groupId/my-assignment`):**
   - Requires verified group member (`403 FORBIDDEN` for non-member; `404 NOT_FOUND` if group missing).
   - Emits mandatory **`Cache-Control: no-store`**.
   - Returns `404 NOT_FOUND` when caller is a non-participating Admin (`isParticipating === false`, `A-6`).
   - Returns `409 CONFLICT` when group is `OPEN`, `REDRAW_REQUIRED`, or `ARCHIVED` from a non-`DRAWN` state.
   - When `status === 'DRAWN'` or `ARCHIVED` with `preArchiveStatus === 'DRAWN'` (`A-16`), reads strictly `draws/{activeDrawId}/assignments/{callerUid}` and returns `200 OK` `{ drawId, roundNumber, giftee: { uid, displayName, avatarUrl }, gifteeWishlistSummary, qaThreadId }` (where `gifteeWishlistSummary` is `null` if no wishlist exists yet, or `{ itemCount, visibility, updatedAt }` if one exists).
   - Never returns who is buying for the caller, other pairs, or any other thread ID.
-- [ ] **AC-6 (Opt-In Admin Match-Graph Disclosure — `POST /api/v1/groups/:groupId/draw/disclose`):**
+- [x] **AC-6 (Opt-In Admin Match-Graph Disclosure — `POST /api/v1/groups/:groupId/draw/disclose`):**
   - Requires verified group **`ADMIN`** (`403 FORBIDDEN` for non-admin `MEMBER` or non-member; `404 NOT_FOUND` if group missing).
   - Emits mandatory **`Cache-Control: no-store`**.
   - **Mandatory Server-Checked Confirmation:** After confirming Admin access, if `confirmSpoilSurprise` is omitted, `false`, or non-boolean, rejects with **`400 SPOILER_CONFIRMATION_REQUIRED`** (`messageKey: 'errors.spoilerConfirmationRequired'`) — even for a valid group Admin.
   - Requires effective drawn state (`status === 'DRAWN'` or `ARCHIVED` with `preArchiveStatus === 'DRAWN'`; otherwise `409 CONFLICT`).
   - Reads all `draws/{activeDrawId}/assignments/*` and `members/*`, atomically appends a privacy-safe `MATCH_GRAPH_DISCLOSED` audit event (`metadata: { drawId, roundNumber }` — zero pairs), and returns `200 OK` `{ drawId, roundNumber, pairs: [{ giver: { uid, displayName }, receiver: { uid, displayName } }] }`.
-- [ ] **AC-7 (Web Admin Exclusions, Draw/Re-Draw, Match-Graph Confirmation & Festive Assignment Reveal UI):**
+- [x] **AC-7 (Web Admin Exclusions, Draw/Re-Draw, Match-Graph Confirmation & Festive Assignment Reveal UI):**
   - **`MyAssignmentCard`** on `GroupDetailPage`:
     - For participating members and participating Admins when effectively drawn (`DRAWN` or `ARCHIVED` from `DRAWN`), fetches `GET /my-assignment` and renders a warm, festive reveal card showing **"You are Secret Santa for..."**, the giftee's avatar or initials fallback, display name, and draw round indicator.
     - Automatically refreshes if `activeDrawRound.drawId` changes after a Re-Draw, hides immediately if the group transitions to `REDRAW_REQUIRED`, and displays a clear organizer-only note for non-participating Admins in `DRAWN`.

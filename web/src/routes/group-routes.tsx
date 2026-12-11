@@ -6,9 +6,12 @@ import { useAuth } from '../state/AuthContext';
 import { buildAuthRedirectUrl } from '../state/return-to';
 import { useCreateGroupForm } from '../state/use-create-group-form';
 import { useGroupDetail, type InitialInviteCredentials } from '../state/use-group-detail';
+import { useGroupDraw } from '../state/use-group-draw';
+import { useGroupExclusions } from '../state/use-group-exclusions';
 import { useGroupsList } from '../state/use-groups-list';
 import { useInvitePreview } from '../state/use-invite-preview';
 import { useJoinByCode } from '../state/use-join-by-code';
+import { isGroupEffectivelyDrawn, useMyAssignment } from '../state/use-my-assignment';
 import { CreateGroupPage } from '../ui/CreateGroupPage';
 import { DashboardPage } from '../ui/DashboardPage';
 import { GroupDetailPage } from '../ui/GroupDetailPage';
@@ -88,7 +91,46 @@ export function GroupDetailRoute(p: {
     onClearInitialInvite,
     onGroupDeletedOrLeft,
   });
-  return <GroupDetailPage state={detail} locale={p.locale} t={p.t} />;
+  const g = detail.status === 'ready' ? detail.group : null;
+  const [gid, isAdmin, activeDrawId] = [
+    g?.id ?? null,
+    g?.currentUser.role === 'ADMIN',
+    g?.activeDrawRound?.drawId ?? null,
+  ];
+  const isEffectivelyDrawn = g ? isGroupEffectivelyDrawn(g.status, g.preArchiveStatus) : false;
+  const memberSyncKey = g
+    ? `${g.members.length}:${g.participatingCount}:${g.members
+        .filter((m) => m.isParticipating)
+        .map((m) => m.uid)
+        .join(',')}`
+    : '';
+  const exclusionsState = useGroupExclusions({
+    groupId: gid,
+    isAdmin,
+    memberSyncKey,
+    groupsApiClient: p.groupsApiClient,
+  });
+  const drawState = useGroupDraw({
+    groupId: gid,
+    isAdmin,
+    activeDrawId,
+    isEffectivelyDrawn,
+    groupsApiClient: p.groupsApiClient,
+    onDrawCompleted: detail.applyDrawCompleted,
+  });
+  const assignmentState = useMyAssignment({
+    groupId: gid,
+    groupStatus: g?.status ?? null,
+    preArchiveStatus: g?.preArchiveStatus ?? null,
+    isParticipating: g?.currentUser.isParticipating ?? false,
+    activeDrawId,
+    groupsApiClient: p.groupsApiClient,
+  });
+  return (
+    <GroupDetailPage
+      {...{ state: detail, exclusionsState, drawState, assignmentState, locale: p.locale, t: p.t }}
+    />
+  );
 }
 
 export function InviteRoute(p: {
