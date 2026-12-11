@@ -4,3 +4,7 @@ export * from './i18n/keys.js';
 export * from './contracts/common.js';
 export * from './contracts/health.js';
 export * from './contracts/profile.js';
+export * from './contracts/group-validation.js';
+export * from './contracts/member.js';
+export * from './contracts/group.js';
+export * from './contracts/invite.js';

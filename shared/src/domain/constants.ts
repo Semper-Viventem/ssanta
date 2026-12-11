@@ -11,14 +11,39 @@ export const MAX_INVITE_EMAILS_PER_GROUP = 100;
 export const MAX_INVITE_EMAILS_PER_REQUEST = 20;
 export const WISHLIST_DIGEST_DEBOUNCE_MINUTES = 15;
 export const MAX_BUDGET_AMOUNT = 1_000_000_000;
+export const BUDGET_DECIMAL_FACTOR = 100;
+export const ISO_CURRENCY_CODE_LENGTH = 3;
+export const MAX_GROUP_NAME_LENGTH = 100;
+export const MAX_GROUP_DESCRIPTION_LENGTH = 2000;
+export const MAX_FIRESTORE_DOC_ID_LENGTH = 128;
+export const MAX_INVITE_TOKEN_PARAM_LENGTH = 256;
 
 export const MAX_DISPLAY_NAME_LENGTH = 80;
 export const MAX_AVATAR_URL_LENGTH = 2048;
 export const FIRESTORE_BATCH_LIMIT = 500;
 
+export const INVITE_PREVIEW_RATE_LIMIT_MAX = 30;
+export const INVITE_PREVIEW_RATE_LIMIT_WINDOW_MS = 60_000;
+export const INVITE_JOIN_RATE_LIMIT_MAX = 20;
+export const INVITE_JOIN_RATE_LIMIT_WINDOW_MS = 60_000;
+
+const ASCII_CONTROL_MIN_CODE = 0x00;
+const ASCII_CONTROL_MAX_CODE = 0x1f;
+const ASCII_DELETE_CODE = 0x7f;
+
+export const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+export const ISO_CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/;
+export const FIRESTORE_RESERVED_DOC_ID_PATTERN = /^__.*__$/;
+export const ASCII_CONTROL_CHAR_PATTERN = new RegExp(
+  `[${String.fromCharCode(ASCII_CONTROL_MIN_CODE)}-${String.fromCharCode(ASCII_CONTROL_MAX_CODE)}${String.fromCharCode(ASCII_DELETE_CODE)}]`,
+);
+export const WHITESPACE_CHAR_PATTERN = /\s/;
+
 export const API_VERSION_PREFIX = '/api/v1';
 export const HEALTH_ENDPOINT_PATH = '/api/v1/health';
 export const ME_ENDPOINT_PATH = '/api/v1/me';
+export const GROUPS_ENDPOINT_PATH = '/api/v1/groups';
+export const INVITES_ENDPOINT_PATH = '/api/v1/invites';
 export const BACKEND_SERVICE_NAME = 'ssanta-backend';
 
 export const FIRESTORE_COLLECTIONS = {
