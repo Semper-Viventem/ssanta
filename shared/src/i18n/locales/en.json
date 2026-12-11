@@ -99,8 +99,6 @@
   "dashboard": {
     "greeting": "Welcome, {{name}}",
     "subtitle": "Your Secret Santa gift exchanges will appear here.",
-    "upcomingGroupsTitle": "Groups & invite links are coming next",
-    "upcomingGroupsBody": "Creating gift-exchange groups and joining via shareable invite links will arrive in the next milestone. You can review your profile settings in the meantime.",
     "openProfileAction": "Open profile settings",
     "createGroupAction": "Create group",
     "emptyTitle": "No gift exchanges yet",

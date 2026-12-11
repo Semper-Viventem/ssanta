@@ -12,6 +12,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { ApiClientError, type MeApiClient } from '../src/adapters/api-client';
+import type { GroupsApiClient } from '../src/adapters/groups-client';
 import {
   AuthClientError,
   type AuthClient,
@@ -92,10 +93,18 @@ function renderApp(opts: {
     ),
   };
   const healthFetcher = opts.health ?? vi.fn<HealthFetcher>().mockResolvedValue(SAMPLE_HEALTH);
+  const groupsApiClient = {
+    listGroups: vi.fn(async () => ({ groups: [] })),
+  } as unknown as GroupsApiClient;
   const view = render(
     <I18nextProvider i18n={createWebI18n(opts.locale ?? 'en')}>
       <MemoryRouter initialEntries={[opts.path ?? '/']}>
-        <App authClient={authClient} meApiClient={meApiClient} healthFetcher={healthFetcher} />
+        <App
+          authClient={authClient}
+          meApiClient={meApiClient}
+          groupsApiClient={groupsApiClient}
+          healthFetcher={healthFetcher}
+        />
       </MemoryRouter>
     </I18nextProvider>,
   );
@@ -137,7 +146,7 @@ describe('BootstrapShellPage localization', () => {
     expect(document.documentElement.lang).toBe('en');
     expect(document.title).toBe(en.app.title);
     expect(screen.getByRole('heading', { name: en.app.title })).toBeInTheDocument();
-    await screen.findByText(en.dashboard.upcomingGroupsTitle);
+    await screen.findByText(en.dashboard.emptyTitle);
     expect(screen.getByText('Welcome, Alice')).toBeInTheDocument();
     await screen.findByText(en.health.healthy);
 
