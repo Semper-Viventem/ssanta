@@ -2,9 +2,15 @@ import { createHash } from 'node:crypto';
 import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH, INVITE_TOKEN_BYTES } from '@ssanta/shared';
 import { describe, expect, it } from 'vitest';
 import { AesGcmInviteTokenCipher } from '../src/adapters/aes-gcm-invite-token-cipher.js';
+import { InviteCiphertextDecryptionError } from '../src/ports/invite-token-cipher.js';
 
 const TEST_KEY = Buffer.from('0123456789abcdef'.repeat(4), 'hex');
 const OTHER_KEY = Buffer.from('fedcba9876543210'.repeat(4), 'hex');
+
+function expectDecryptionError(fn: () => unknown, message: string): void {
+  expect(fn).toThrow(InviteCiphertextDecryptionError);
+  expect(fn).toThrow(message);
+}
 
 describe('AesGcmInviteTokenCipher', () => {
   it('rejects non-32-byte keys and generates unique 256-bit base64url tokens with SHA-256 hex', () => {
@@ -45,8 +51,12 @@ describe('AesGcmInviteTokenCipher', () => {
       return buf.toString('base64');
     };
 
-    expect(() => cipher.decryptToken(ct, 'grp-beta')).toThrow('Invalid invite token ciphertext');
-    expect(() => otherCipher.decryptToken(ct, 'grp-alpha')).toThrow(
+    expectDecryptionError(
+      () => cipher.decryptToken(ct, 'grp-beta'),
+      'Invalid invite token ciphertext',
+    );
+    expectDecryptionError(
+      () => otherCipher.decryptToken(ct, 'grp-alpha'),
       'Invalid invite token ciphertext',
     );
 
@@ -61,12 +71,15 @@ describe('AesGcmInviteTokenCipher', () => {
       '',
     ];
     for (const payload of invalid) {
-      expect(() => cipher.decryptToken(payload, 'grp-alpha')).toThrow(
+      expectDecryptionError(
+        () => cipher.decryptToken(payload, 'grp-alpha'),
         'Invalid invite token ciphertext',
       );
     }
   });
+});
 
+describe('AesGcmInviteTokenCipher invite codes', () => {
   it('generates canonical invite codes, round-trips AES-GCM with domain-separated AAD, and rejects cross-AAD swaps', () => {
     const cipher = new AesGcmInviteTokenCipher(TEST_KEY);
     const otherCipher = new AesGcmInviteTokenCipher(OTHER_KEY);
@@ -90,19 +103,26 @@ describe('AesGcmInviteTokenCipher', () => {
     expect(cipher.decryptInviteCode(codeCtB, 'grp-alpha')).toBe(code);
 
     const tokenCt = cipher.encryptToken(code, 'grp-alpha');
-    expect(() => cipher.decryptInviteCode(tokenCt, 'grp-alpha')).toThrow(
+    expectDecryptionError(
+      () => cipher.decryptInviteCode(tokenCt, 'grp-alpha'),
       'Invalid invite code ciphertext',
     );
-    expect(() => cipher.decryptToken(codeCtA, 'grp-alpha')).toThrow(
+    expectDecryptionError(
+      () => cipher.decryptToken(codeCtA, 'grp-alpha'),
       'Invalid invite token ciphertext',
     );
-    expect(() => cipher.decryptInviteCode(codeCtA, 'grp-beta')).toThrow(
+    expectDecryptionError(
+      () => cipher.decryptInviteCode(codeCtA, 'grp-beta'),
       'Invalid invite code ciphertext',
     );
-    expect(() => otherCipher.decryptInviteCode(codeCtA, 'grp-alpha')).toThrow(
+    expectDecryptionError(
+      () => otherCipher.decryptInviteCode(codeCtA, 'grp-alpha'),
       'Invalid invite code ciphertext',
     );
     expect(() => cipher.encryptInviteCode('', 'grp-alpha')).toThrow(/non-empty/i);
-    expect(() => cipher.decryptInviteCode(codeCtA, '')).toThrow('Invalid invite code ciphertext');
+    expectDecryptionError(
+      () => cipher.decryptInviteCode(codeCtA, ''),
+      'Invalid invite code ciphertext',
+    );
   });
 });

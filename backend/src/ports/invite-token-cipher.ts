@@ -1,3 +1,10 @@
+export class InviteCiphertextDecryptionError extends Error {
+  public constructor(message: string) {
+    super(message);
+    this.name = 'InviteCiphertextDecryptionError';
+  }
+}
+
 export interface InviteTokenCipher {
   generateToken(): string;
   hashToken(token: string): string;
