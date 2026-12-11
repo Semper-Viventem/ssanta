@@ -11,7 +11,7 @@ import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-rou
 import { createMeApiClient, type MeApiClient } from './adapters/api-client';
 import { createFirebaseAuthClient, type AuthClient } from './adapters/firebase-auth';
 import { createGroupsApiClient, type GroupsApiClient } from './adapters/groups-client';
-import { DashboardRoute } from './routes/group-routes';
+import { CreateGroupRoute, DashboardRoute } from './routes/group-routes';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { resolveAuthErrorMessageKey } from './state/auth-error-keys';
 import { buildAuthRedirectUrl, sanitizeReturnToPath } from './state/return-to';
@@ -102,6 +102,7 @@ function ShellRoutes({
       t={t}
     />
   );
+  const createEl = verified(<CreateGroupRoute groupsApiClient={groups} t={t} />);
   const profEl = u ? (
     <ProfileRoute profile={u} onSave={auth.updateProfile} onSignOut={signOut} t={t} />
   ) : (
@@ -133,6 +134,7 @@ function ShellRoutes({
         element={!u ? nav('/auth') : u.emailVerified ? nav(ret) : verify}
       />
       <Route path="/" element={verified(dash)} />
+      <Route path="/groups/new" element={createEl} />
       <Route path="/profile" element={profEl} />
       <Route path="*" element={nav('/')} />
     </Routes>
