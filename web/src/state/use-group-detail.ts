@@ -1,0 +1,334 @@
+import type * as S from '@ssanta/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import type { GroupsApiClient } from '../adapters/groups-client';
+import { ApiClientError } from '../adapters/http-client';
+import { resolveAuthErrorMessageKey } from './auth-error-keys';
+
+const [HTTP_FORBIDDEN, HTTP_NOT_FOUND] = [403, 404] as const;
+export type InitialInviteCredentials = {
+  readonly inviteToken: string;
+  readonly inviteUrl: string;
+};
+export type GroupDetailStatus = 'loading' | 'ready' | 'not-found' | 'forbidden' | 'error';
+export type InviteLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type GroupActionResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly errorKey: S.I18nMessageKey; readonly code?: S.ApiErrorCode };
+export interface UseGroupDetailOptions {
+  readonly groupId: string;
+  readonly groupsApiClient: GroupsApiClient;
+  readonly initialInvite?: InitialInviteCredentials | null;
+  readonly onClearInitialInvite?: () => void;
+  readonly onGroupDeletedOrLeft?: () => void;
+}
+interface Snap {
+  readonly status: GroupDetailStatus;
+  readonly group: S.GroupDetail | null;
+  readonly errorKey: S.I18nMessageKey | null;
+  readonly inviteStatus: InviteLoadStatus;
+  readonly inviteCredentials: S.InviteCredentials | null;
+  readonly inviteErrorKey: S.I18nMessageKey | null;
+}
+type InvFields = Pick<
+  S.InviteCredentials,
+  'inviteEnabled' | 'hasActiveToken' | 'inviteToken' | 'inviteUrl'
+>;
+type Updater = (prev: Snap) => Snap;
+interface TaskOutcome {
+  readonly updater?: Updater;
+  readonly after?: () => void;
+}
+interface LiveRefs {
+  mounted: boolean;
+  activeGroupId: string;
+  groupGen: number;
+  busy: boolean;
+  inviteUrl: string | null;
+  ctrl: AbortController | null;
+  req: number;
+  o: UseGroupDetailOptions;
+  seed: { readonly groupId: string; readonly invite: InitialInviteCredentials } | null;
+  scrubbed: InitialInviteCredentials | null;
+}
+const INIT: Snap = {
+  status: 'loading',
+  group: null,
+  errorKey: null,
+  inviteStatus: 'idle',
+  inviteCredentials: null,
+  inviteErrorKey: null,
+};
+const REVOKED: InvFields = {
+  inviteEnabled: false,
+  hasActiveToken: false,
+  inviteToken: null,
+  inviteUrl: null,
+};
+const rnd = (g: S.GroupDetail, st: S.GroupStatus) => (st === 'DRAWN' ? g.activeDrawRound : null);
+function loadFailure(e: unknown): Pick<Snap, 'status' | 'errorKey'> {
+  const errorKey = resolveAuthErrorMessageKey(e, 'common.unexpectedError');
+  if (e instanceof ApiClientError) {
+    if (e.statusCode === HTTP_NOT_FOUND || e.code === 'NOT_FOUND')
+      return { status: 'not-found', errorKey };
+    if (e.statusCode === HTTP_FORBIDDEN || e.code === 'FORBIDDEN')
+      return { status: 'forbidden', errorKey };
+  }
+  return { status: 'error', errorKey };
+}
+function patchInv(prev: Snap, p: InvFields, nextSt?: S.GroupStatus): Snap {
+  const g = prev.group;
+  const b = prev.inviteCredentials ?? g?.invite;
+  const keep = p.hasActiveToken && p.inviteToken === null && p.inviteUrl === null;
+  const inviteToken = keep ? (prev.inviteCredentials?.inviteToken ?? null) : p.inviteToken;
+  const inviteUrl = keep ? (prev.inviteCredentials?.inviteUrl ?? null) : p.inviteUrl;
+  const inviteCredentials = {
+    inviteEmailCount: b?.inviteEmailCount ?? 0,
+    inviteEmailCap: b?.inviteEmailCap ?? 1,
+    inviteEnabled: p.inviteEnabled,
+    hasActiveToken: p.hasActiveToken,
+    inviteToken,
+    inviteUrl,
+  };
+  const st = nextSt ?? g?.status;
+  const inv = g?.invite
+    ? { ...g.invite, inviteEnabled: p.inviteEnabled, hasActiveToken: p.hasActiveToken }
+    : null;
+  const group = g && st ? { ...g, status: st, activeDrawRound: rnd(g, st), invite: inv } : null;
+  return { ...prev, group, inviteStatus: 'ready', inviteCredentials, inviteErrorKey: null };
+}
+
+type RunFn = (task: () => Promise<TaskOutcome | Updater | void>) => Promise<GroupActionResult>;
+function buildActions(
+  id: string,
+  c: GroupsApiClient,
+  liveRef: { current: LiveRefs },
+  run: RunFn,
+  reloadInvite: () => void,
+) {
+  const upd =
+    (fn: (g: S.GroupDetail) => S.GroupDetail): Updater =>
+    (s) =>
+      s.group ? { ...s, group: fn(s.group) } : s;
+  const merge = (r: Partial<S.GroupDetail>) => upd((g) => ({ ...g, ...r }));
+  const inv =
+    (p: InvFields, st?: S.GroupStatus): Updater =>
+    (s) =>
+      patchInv(s, p, st);
+  const exit = () => liveRef.current.o.onGroupDeletedOrLeft?.();
+  const setRos = (
+    { status, participatingCount }: { status: S.GroupStatus; participatingCount: number },
+    fn: (g: S.GroupDetail) => Partial<S.GroupDetail>,
+  ) =>
+    upd((g) => ({ ...g, status, participatingCount, activeDrawRound: rnd(g, status), ...fn(g) }));
+  return {
+    updateGroup: (p: S.UpdateGroupRequest) =>
+      run(async () => ((g) => (s: Snap) => ({ ...s, group: g }))(await c.updateGroup(id, p))),
+    archiveGroup: () => run(async () => merge(await c.archiveGroup(id))),
+    unarchiveGroup: () => run(async () => merge(await c.unarchiveGroup(id))),
+    deleteGroup: () => run(async () => (await c.deleteGroup(id), { after: exit })),
+    leaveGroup: () => run(async () => (await c.leaveGroup(id), { after: exit })),
+    updateInviteSettings: (i: S.UpdateInviteSettingsRequest) =>
+      run(async () => {
+        const r = await c.updateGroupInviteSettings(id, i);
+        const after = () => {
+          if (r.inviteUrl !== null) liveRef.current.inviteUrl = r.inviteUrl;
+          else if (!r.hasActiveToken) liveRef.current.inviteUrl = null;
+          else if (liveRef.current.inviteUrl === null) reloadInvite();
+        };
+        return { updater: inv(r, r.status), after };
+      }),
+    rotateInvite: () =>
+      run(async () => {
+        const r = await c.rotateGroupInvite(id);
+        return {
+          updater: inv({ ...r, hasActiveToken: true }),
+          after: () => void (liveRef.current.inviteUrl = r.inviteUrl),
+        };
+      }),
+    revokeInvite: () =>
+      run(async () => {
+        await c.revokeGroupInvite(id);
+        return {
+          updater: inv(REVOKED),
+          after: () => void (liveRef.current.inviteUrl = null),
+        };
+      }),
+    updateAdminParticipation: (i: S.UpdateAdminParticipationRequest) =>
+      run(async () => {
+        const r = await c.updateAdminParticipation(id, i);
+        const p = r.isParticipating;
+        return setRos(r, (g) => ({
+          currentUser: { ...g.currentUser, isParticipating: p },
+          members: g.members.map((m) =>
+            m.uid === g.currentUser.uid ? { ...m, isParticipating: p } : m,
+          ),
+        }));
+      }),
+    removeMember: (u: string, i?: S.RemoveMemberRequest) =>
+      run(async () => {
+        const r = await c.removeMember(id, u, i);
+        return setRos(r, (g) => ({ members: g.members.filter((m) => m.uid !== r.removedUid) }));
+      }),
+  };
+}
+
+function useDetailActions(
+  id: string,
+  c: GroupsApiClient,
+  liveRef: { current: LiveRefs },
+  setSnap: Dispatch<SetStateAction<Snap>>,
+  reloadInvite: () => void,
+) {
+  const [isBusy, setIsBusy] = useState(false);
+  const [actionErrorKey, setActionErrorKey] = useState<S.I18nMessageKey | null>(null);
+  useEffect(() => {
+    setActionErrorKey(null);
+    setIsBusy(false);
+  }, [id]);
+  const run: RunFn = useCallback(
+    async (task) => {
+      if (liveRef.current.busy) return { ok: false, errorKey: 'errors.conflict' };
+      const [actionGroupId, actionGen] = [id, liveRef.current.groupGen];
+      const isCurrent = () =>
+        liveRef.current.mounted &&
+        liveRef.current.activeGroupId === actionGroupId &&
+        liveRef.current.groupGen === actionGen;
+      liveRef.current.busy = true;
+      setIsBusy(true);
+      setActionErrorKey(null);
+      try {
+        const res = await task();
+        if (!isCurrent()) return { ok: false, errorKey: 'common.unexpectedError' };
+        if (typeof res === 'function') setSnap(res);
+        else {
+          if (res?.updater) setSnap(res.updater);
+          res?.after?.();
+        }
+        return { ok: true };
+      } catch (e: unknown) {
+        const errorKey = resolveAuthErrorMessageKey(e, 'common.unexpectedError');
+        if (isCurrent()) setActionErrorKey(errorKey);
+        return e instanceof ApiClientError
+          ? { ok: false, errorKey, code: e.code }
+          : { ok: false, errorKey };
+      } finally {
+        if (isCurrent()) {
+          liveRef.current.busy = false;
+          setIsBusy(false);
+        }
+      }
+    },
+    [id, liveRef, setSnap],
+  );
+  const actions = useMemo(
+    () => buildActions(id, c, liveRef, run, reloadInvite),
+    [c, id, liveRef, reloadInvite, run],
+  );
+  const clearActionError = useCallback(() => setActionErrorKey(null), []);
+  return { isBusy, actionErrorKey, clearActionError, ...actions };
+}
+
+export type GroupDetailState = Snap &
+  ReturnType<typeof useDetailActions> & {
+    readonly reload: () => void;
+    readonly reloadInvite: () => void;
+  };
+
+export function useGroupDetail(o: UseGroupDetailOptions): GroupDetailState {
+  const { groupId: gid, groupsApiClient: client, initialInvite = null } = o;
+  const [snap, setSnap] = useState<Snap>(INIT);
+  const refs = useRef<LiveRefs>({
+    mounted: true,
+    activeGroupId: gid,
+    groupGen: 0,
+    busy: false,
+    inviteUrl: null,
+    ctrl: null,
+    req: 0,
+    o,
+    seed: initialInvite ? { groupId: gid, invite: initialInvite } : null,
+    scrubbed: null,
+  });
+  refs.current.o = o;
+  if (refs.current.activeGroupId !== gid) {
+    refs.current.activeGroupId = gid;
+    refs.current.groupGen += 1;
+    refs.current.busy = false;
+    refs.current.inviteUrl = null;
+  }
+  useEffect(() => {
+    if (!initialInvite) return;
+    refs.current.seed = { groupId: gid, invite: initialInvite };
+    if (refs.current.scrubbed !== initialInvite) {
+      refs.current.scrubbed = initialInvite;
+      refs.current.o.onClearInitialInvite?.();
+    }
+  }, [gid, initialInvite]);
+  const start = useCallback(() => {
+    refs.current.ctrl?.abort();
+    const ctrl = (refs.current.ctrl = new AbortController());
+    return [++refs.current.req, ctrl.signal] as const;
+  }, []);
+  const fetchInvite = useCallback(
+    (id: number, sig: AbortSignal): void => {
+      const set = (p: Partial<Snap>, url: string | null) => {
+        if (refs.current.req !== id || sig.aborted) return;
+        refs.current.inviteUrl = url;
+        setSnap((c) => ({ ...c, ...p }));
+      };
+      setSnap((c) => ({ ...c, inviteStatus: 'loading', inviteErrorKey: null }));
+      void client
+        .getGroupInvite(gid, sig)
+        .then((v) =>
+          set({ inviteStatus: 'ready', inviteCredentials: v, inviteErrorKey: null }, v.inviteUrl),
+        )
+        .catch((e: unknown) =>
+          set({ inviteStatus: 'error', inviteErrorKey: resolveAuthErrorMessageKey(e) }, null),
+        );
+    },
+    [client, gid],
+  );
+  const loadGroup = useCallback(
+    (useSeed: boolean): void => {
+      const [id, sig] = start();
+      const live = () => refs.current.req === id && !sig.aborted;
+      setSnap((c) => ({ ...c, status: 'loading', errorKey: null }));
+      void client
+        .getGroupDetail(gid, sig)
+        .then((group) => {
+          if (!live()) return;
+          const [isAdmin, seed] = [group.currentUser.role === 'ADMIN', refs.current.seed];
+          const okSeed =
+            useSeed && isAdmin && seed?.groupId === gid && group.invite?.hasActiveToken;
+          const creds = okSeed && group.invite ? { ...group.invite, ...seed.invite } : null;
+          const inviteStatus: InviteLoadStatus = creds ? 'ready' : isAdmin ? 'loading' : 'idle';
+          refs.current.inviteUrl = creds?.inviteUrl ?? null;
+          setSnap({ ...INIT, status: 'ready', group, inviteStatus, inviteCredentials: creds });
+          if (isAdmin && !creds) fetchInvite(id, sig);
+        })
+        .catch((e: unknown) => {
+          if (!live()) return;
+          refs.current.inviteUrl = null;
+          setSnap({ ...INIT, ...loadFailure(e) });
+        });
+    },
+    [client, fetchInvite, gid, start],
+  );
+  useEffect(() => {
+    refs.current.mounted = true;
+    loadGroup(true);
+    return () => (
+      (refs.current.mounted = false),
+      (refs.current.req += 1),
+      refs.current.ctrl?.abort()
+    );
+  }, [loadGroup]);
+  const reload = useCallback(() => ((refs.current.seed = null), loadGroup(false)), [loadGroup]);
+  const reloadInvite = useCallback(
+    () => ((refs.current.seed = null), fetchInvite(...start())),
+    [fetchInvite, start],
+  );
+  const actions = useDetailActions(gid, client, refs, setSnap, reloadInvite);
+  return { ...snap, ...actions, reload, reloadInvite };
+}
