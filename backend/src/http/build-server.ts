@@ -1,3 +1,5 @@
+import { randomInt as cryptoRandomInt } from 'node:crypto';
+import type { RandomIntFn } from '@ssanta/shared';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { AesGcmInviteTokenCipher } from '../adapters/aes-gcm-invite-token-cipher.js';
 import { ConsoleNotificationSender } from '../adapters/console-notification-sender.js';
@@ -6,13 +8,16 @@ import { AppError } from '../application/app-error.js';
 import type { ServerConfig } from '../config/env.js';
 import { createLoggerOptions } from '../config/logger.js';
 import { SystemClock, type Clock } from '../ports/clock.js';
+import type { DrawRepository } from '../ports/draw-repository.js';
 import type { GroupRepository } from '../ports/group-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { NotificationSender } from '../ports/notification-sender.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
+import { registerDrawRoutes } from './draw-route.js';
 import { registerErrorHandling } from './error-mapper.js';
+import { registerExclusionRoutes } from './exclusions-route.js';
 import { registerGroupRoutes } from './groups-route.js';
 import { registerHealthRoute } from './health-route.js';
 import { registerInviteRoutes } from './invites-route.js';
@@ -63,12 +68,25 @@ const UNCONFIGURED_GROUP_REPOSITORY: GroupRepository = {
   updateAdminParticipation: rejectUnconfigured,
 };
 
+const UNCONFIGURED_DRAW_REPOSITORY: DrawRepository = {
+  listExclusions: rejectUnconfigured,
+  createExclusion: rejectUnconfigured,
+  deleteExclusion: rejectUnconfigured,
+  executeDraw: rejectUnconfigured,
+  executeRedraw: rejectUnconfigured,
+  getMyAssignment: rejectUnconfigured,
+  discloseMatchGraph: rejectUnconfigured,
+};
+
+const defaultRandomInt: RandomIntFn = (maxExclusive) => cryptoRandomInt(0, maxExclusive);
+
 declare module 'fastify' {
   interface FastifyInstance {
     notificationSender: NotificationSender;
     tokenVerifier: TokenVerifier;
     userProfileRepository: UserProfileRepository;
     groupRepository: GroupRepository;
+    drawRepository: DrawRepository;
     inviteTokenCipher: InviteTokenCipher;
     rateLimiter: RateLimiter;
   }
@@ -81,6 +99,8 @@ export interface ServerDependencies {
   readonly tokenVerifier?: TokenVerifier;
   readonly userProfileRepository?: UserProfileRepository;
   readonly groupRepository?: GroupRepository;
+  readonly drawRepository?: DrawRepository;
+  readonly randomInt?: RandomIntFn;
   readonly inviteTokenCipher?: InviteTokenCipher;
   readonly rateLimiter?: RateLimiter;
   readonly logger?: FastifyBaseLogger;
@@ -106,6 +126,8 @@ export function buildServer(dependencies: ServerDependencies): FastifyInstance {
   const userProfileRepository =
     dependencies.userProfileRepository ?? UNCONFIGURED_USER_PROFILE_REPOSITORY;
   const groupRepository = dependencies.groupRepository ?? UNCONFIGURED_GROUP_REPOSITORY;
+  const drawRepository = dependencies.drawRepository ?? UNCONFIGURED_DRAW_REPOSITORY;
+  const randomInt = dependencies.randomInt ?? defaultRandomInt;
   const inviteTokenCipher =
     dependencies.inviteTokenCipher ??
     new AesGcmInviteTokenCipher(dependencies.config.inviteTokenEncryptionKey);
@@ -115,6 +137,7 @@ export function buildServer(dependencies: ServerDependencies): FastifyInstance {
   server.decorate('tokenVerifier', tokenVerifier);
   server.decorate('userProfileRepository', userProfileRepository);
   server.decorate('groupRepository', groupRepository);
+  server.decorate('drawRepository', drawRepository);
   server.decorate('inviteTokenCipher', inviteTokenCipher);
   server.decorate('rateLimiter', rateLimiter);
   registerSecurityHeaders(server);
@@ -139,6 +162,8 @@ export function buildServer(dependencies: ServerDependencies): FastifyInstance {
     rateLimiter,
   });
   registerMemberRoutes(server, { clock, tokenVerifier, groupRepository });
+  registerExclusionRoutes(server, { clock, tokenVerifier, drawRepository });
+  registerDrawRoutes(server, { clock, tokenVerifier, drawRepository, randomInt });
 
   return server;
 }
