@@ -144,7 +144,7 @@ describe('ProfilePage save, locale sync, sign-out, and verification states', () 
     const listbox = screen.getByRole('listbox', { name: ru.language.label });
     await user.click(within(listbox).getByRole('option', { name: ru.language.en }));
     await waitFor(() => expect(document.documentElement.lang).toBe('en'));
-    expect(lbl(en.profile.localeLabel)).toHaveValue('en');
+    await waitFor(() => expect(lbl(en.profile.localeLabel)).toHaveValue('en'));
   });
 
   it('renders Sign out in bottom account section and invokes signOut cleanly', async () => {

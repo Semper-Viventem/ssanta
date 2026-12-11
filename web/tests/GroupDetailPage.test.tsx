@@ -269,9 +269,10 @@ describe('GroupDetailPage Admin settings & lifecycle', () => {
     await tap(u, g.saveChanges);
     await hasTxt(g.savedNotice);
     hit(cl.updateGroup, expect.objectContaining({ budgetAmount: null, budgetCurrency: null }));
-    expect(lbl(g.budgetCurrencyLabel)).toHaveValue(S.DEFAULT_BUDGET_CURRENCY);
+    await waitFor(() => expect(lbl(g.budgetCurrencyLabel)).toHaveValue(S.DEFAULT_BUDGET_CURRENCY));
     await u.click(lbl(partRe));
     hit(cl.updateAdminParticipation, { isParticipating: true });
+    await waitFor(() => expect(lbl(partRe)).toBeChecked());
     await tap(u, g.archiveButton, g.archiveButton);
     await hasAlert(e.conflict);
     await tap(u, g.archiveButton, g.archiveButton);

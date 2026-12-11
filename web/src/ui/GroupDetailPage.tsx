@@ -1,5 +1,5 @@
 import type { GroupMember, I18nMessageKey, Locale } from '@ssanta/shared';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { GroupDetailState } from '../state/use-group-detail';
 import type { GroupDrawState } from '../state/use-group-draw';
@@ -22,6 +22,7 @@ type PendingConfirmation =
   | { readonly kind: 'remove-member'; readonly member: GroupMember; readonly redraw: boolean }
   | { readonly kind: SimpleKind | DrawConfirmKind | 'enable-invite-redraw' }
   | { readonly kind: 'toggle-admin-participation-redraw'; readonly nextParticipating: boolean };
+type PendingEntry = { readonly groupId: string | undefined; readonly value: PendingConfirmation };
 type Row = readonly [I18nMessageKey, I18nMessageKey, ConfirmDialogVariant, keyof GroupDetailState];
 type Spec = readonly [string, string, string, ConfirmDialogVariant, () => Promise<unknown>];
 const ERR = 'ui-msg border-rose-200 bg-rose-50 text-rose-900';
@@ -156,10 +157,12 @@ export function GroupDetailPage({
   locale,
   t,
 }: GroupDetailPageProps): ReactElement {
-  const [pending, setPending] = useState<PendingConfirmation | null>(null);
-  useEffect(() => setPending(null), [s.group?.id]);
+  const [pendingEntry, setPendingEntry] = useState<PendingEntry | null>(null);
   if (s.status !== 'ready' || !s.group) return renderStatus(s, t);
   const [g, isBusy] = [s.group, s.isBusy];
+  const pending = pendingEntry?.groupId === g.id ? pendingEntry.value : null;
+  const setPending = (value: PendingConfirmation | null) =>
+    setPendingEntry(value ? { groupId: g.id, value } : null);
   const [isAdmin, isDrawn] = [g.currentUser.role === 'ADMIN', g.status === 'DRAWN'];
   const ask = (kind: SimpleKind | DrawConfirmKind) => setPending({ kind });
   const onInv = (inviteEnabled: boolean) =>

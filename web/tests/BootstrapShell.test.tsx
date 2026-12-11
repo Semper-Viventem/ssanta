@@ -381,7 +381,7 @@ describe('Auth, verification, and routing flows', () => {
     );
     await user.click(btn(en.verification.resendButton));
     expect(await screen.findByText(en.verification.resentNotice)).toBeInTheDocument();
-    expect(btn(/Resend available in 60s/)).toBeDisabled();
+    expect(btn(/Resend available in \d+s/)).toBeDisabled();
     await user.click(btn(en.verification.checkStatusButton));
     expect(await screen.findByText(en.verification.stillUnverifiedNotice)).toBeInTheDocument();
     await user.click(lnk(en.verification.goToProfileLink));

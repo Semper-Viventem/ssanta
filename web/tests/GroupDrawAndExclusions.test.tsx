@@ -195,7 +195,7 @@ describe('Admin exclusions, draw, match-graph confirmation & ephemerality', () =
     await tap(u, dr.runDrawButton, dr.runDrawButton);
     expect(cl.executeDraw).toHaveBeenCalledWith('g1');
     const asgCard = await screen.findByTestId('my-assignment-card');
-    expect(within(asgCard).getByTestId('assigned-giftee-name')).toHaveTextContent('Carol');
+    expect(await within(asgCard).findByTestId('assigned-giftee-name')).toHaveTextContent('Carol');
     expect(within(asgCard).getByRole('img', { name: 'Carol' })).toHaveAttribute(
       'referrerPolicy',
       'no-referrer',

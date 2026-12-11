@@ -1,5 +1,5 @@
 import { MAX_DISPLAY_NAME_LENGTH, type I18nMessageKey } from '@ssanta/shared';
-import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useState, type FormEvent, type ReactElement } from 'react';
 import type { TranslateFn } from './types';
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,9 +31,13 @@ function validate(mode: 'sign-in' | 'register', v: EmailAuthValues): Errs {
 
 export function EmailAuthForm(p: EmailAuthFormProps): ReactElement {
   const { mode, busy, onSubmit, t } = p;
+  const [prevMode, setPrevMode] = useState(mode);
   const [vals, setVals] = useState(EMPTY);
   const [errs, setErrs] = useState<Errs>({});
-  useEffect(() => setErrs({}), [mode]);
+  if (prevMode !== mode) {
+    setPrevMode(mode);
+    setErrs({});
+  }
   const submit = (ev: FormEvent): void => {
     ev.preventDefault();
     if (busy) return;
