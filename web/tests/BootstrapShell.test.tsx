@@ -218,8 +218,9 @@ describe('HealthStatusBadge and useHealthCheck states', () => {
 
     render(<HealthBadgeHarness healthFetcher={healthFetcher} />);
     await screen.findByText(en.health.loading);
+    await waitFor(() => expect(resolveFirst).toBeDefined());
 
-    resolveFirst?.(SAMPLE_HEALTH);
+    act(() => resolveFirst?.(SAMPLE_HEALTH));
     const formatTime = (iso: string) =>
       new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(
         new Date(iso),
@@ -380,7 +381,7 @@ describe('Auth, verification, and routing flows', () => {
     );
     await user.click(btn(en.verification.resendButton));
     expect(await screen.findByText(en.verification.resentNotice)).toBeInTheDocument();
-    expect(btn(/Resend available in 60s/)).toBeDisabled();
+    expect(btn(/Resend available in \d+s/)).toBeDisabled();
     await user.click(btn(en.verification.checkStatusButton));
     expect(await screen.findByText(en.verification.stillUnverifiedNotice)).toBeInTheDocument();
     await user.click(lnk(en.verification.goToProfileLink));

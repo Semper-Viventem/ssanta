@@ -1,5 +1,5 @@
 import { HttpsUrlSchema } from '@ssanta/shared';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type { TranslateFn } from './types';
 
 const MAX_INITIALS_LENGTH = 2;
@@ -26,8 +26,8 @@ export function ProfileAvatarPreview({
   t,
 }: ProfileAvatarPreviewProps): ReactElement {
   const url = avatarUrl.trim();
-  const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => setImgFailed(false), [url]);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const imgFailed = failedUrl === url;
   const label = displayName.trim() || t('profile.displayNameLabel');
 
   if (url.length > 0 && HttpsUrlSchema.safeParse(url).success && !imgFailed) {
@@ -36,7 +36,7 @@ export function ProfileAvatarPreview({
         src={url}
         alt={label}
         referrerPolicy="no-referrer"
-        onError={() => setImgFailed(true)}
+        onError={() => setFailedUrl(url)}
         className="h-16 w-16 shrink-0 rounded-full border border-slate-200 object-cover"
       />
     );

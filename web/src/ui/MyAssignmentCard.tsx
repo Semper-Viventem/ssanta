@@ -1,5 +1,5 @@
 import { HttpsUrlSchema, type GifteeSummary, type GroupDetail } from '@ssanta/shared';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { isGroupEffectivelyDrawn, type MyAssignmentState } from '../state/use-my-assignment';
 import { deriveInitials } from './ProfileAvatarPreview';
 import type { TranslateFn } from './types';
@@ -24,11 +24,11 @@ export interface MyAssignmentCardProps {
 
 function GifteeAvatar({ giftee: g }: { readonly giftee: GifteeSummary }): ReactElement {
   const url = g.avatarUrl?.trim() ?? '';
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [url]);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = failedUrl === url;
   const a = { src: url, alt: g.displayName, referrerPolicy: 'no-referrer' as const };
   return url && HttpsUrlSchema.safeParse(url).success && !failed ? (
-    <img {...a} onError={() => setFailed(true)} className={IMG} />
+    <img {...a} onError={() => setFailedUrl(url)} className={IMG} />
   ) : (
     <div role="img" aria-label={g.displayName} className={INIT}>
       {deriveInitials(g.displayName)}

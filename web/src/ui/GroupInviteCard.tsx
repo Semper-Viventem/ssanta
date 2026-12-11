@@ -66,8 +66,11 @@ function CopyableCredentialRow(p: CopyableCredentialRowProps): ReactElement {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const copyGenRef = useRef(0);
+  const prevValueRef = useRef(p.value);
   const [copy, setCopy] = useState<CopyState>('idle');
   useEffect(() => {
+    if (prevValueRef.current === p.value) return;
+    prevValueRef.current = p.value;
     copyGenRef.current += 1;
     setCopy('idle');
     if (timerRef.current) {

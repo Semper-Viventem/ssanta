@@ -100,7 +100,8 @@ describe('DashboardPage', () => {
       mk({ listGroups: vi.fn(() => new Promise<S.ListGroupsResponse>((r) => (res = r))) }),
     );
     expect(screen.getByText(en.common.loading)).toBeInTheDocument();
-    res?.({ groups: [] });
+    await waitFor(() => expect(res).toBeDefined());
+    act(() => res?.({ groups: [] }));
     expect(await screen.findByText(en.dashboard.emptyTitle)).toBeInTheDocument();
     expect(screen.getByText(en.dashboard.christmasBannerTitle)).toBeInTheDocument();
     expect(lnk(en.dashboard.createGroupAction)).toHaveAttribute('href', '/groups/new');

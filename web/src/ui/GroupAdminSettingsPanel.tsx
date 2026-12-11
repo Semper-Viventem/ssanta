@@ -6,7 +6,7 @@ import {
   type Locale,
   type UpdateGroupRequest,
 } from '@ssanta/shared';
-import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useState, type FormEvent, type ReactElement } from 'react';
 import {
   buildBudgetPatch,
   validateGroupFields,
@@ -48,17 +48,30 @@ const toDraft = (g: SettingsFields): Draft => ({
 export function GroupAdminSettingsPanel(p: GroupAdminSettingsPanelProps): ReactElement {
   const { group: g, isBusy, locale = DEFAULT_LOCALE, onSave, onToggleParticipation, t } = p;
   const { id, name, description, budgetAmount, budgetCurrency, exchangeDate, status } = g;
+  const fieldsKey = JSON.stringify([
+    id,
+    name,
+    description,
+    budgetAmount,
+    budgetCurrency,
+    exchangeDate,
+  ]);
+  const statusKey = JSON.stringify([id, status]);
+  const [prevFieldsKey, setPrevFieldsKey] = useState(fieldsKey);
+  const [prevStatusKey, setPrevStatusKey] = useState(statusKey);
   const [draft, setDraft] = useState<Draft>(() => toDraft(g));
   const [errs, setErrs] = useState<FieldErrors>({});
   const [saved, setSaved] = useState(false);
   const off = status === 'ARCHIVED' || isBusy;
-  useEffect(() => {
-    setDraft(toDraft({ name, description, budgetAmount, budgetCurrency, exchangeDate }));
+  if (prevFieldsKey !== fieldsKey) {
+    setPrevFieldsKey(fieldsKey);
+    setDraft(toDraft(g));
     setErrs({});
-  }, [id, name, description, budgetAmount, budgetCurrency, exchangeDate]);
-  useEffect(() => {
+  }
+  if (prevStatusKey !== statusKey) {
+    setPrevStatusKey(statusKey);
     setSaved(false);
-  }, [id, status]);
+  }
   const set = (k: Field, raw: string): void => {
     setDraft((c) => ({ ...c, [k]: k === 'budgetCurrency' ? raw.toUpperCase() : raw }));
     setSaved(false);

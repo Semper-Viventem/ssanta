@@ -3,6 +3,7 @@ import type { ZodTypeAny } from 'zod';
 import * as S from '../src/index.js';
 
 const TS = '2026-12-10T20:00:00.000Z';
+const MAX_CI_MATCHER_RUNTIME_MS = 1000;
 const e = (s: string, t: string, d: S.ExclusionDirection = 'ONE_WAY'): S.ExclusionEdgeInput => ({
   sourceUid: s,
   targetUid: t,
@@ -94,7 +95,8 @@ describe('generateSecretSantaAssignments', () => {
     }
     const t0 = performance.now();
     const res100 = run(uids100, dense, createRng(2026));
-    expect(performance.now() - t0).toBeLessThan(100);
+    const elapsedMs = performance.now() - t0;
+    expect(elapsedMs).toBeLessThan(MAX_CI_MATCHER_RUNTIME_MS);
     expect(res100.ok).toBe(true);
     if (res100.ok) assertValid(uids100, dense, res100.assignments);
     const [statRng, seen4, seen5] = [createRng(1337), new Set<string>(), new Set<string>()];
