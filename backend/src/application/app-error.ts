@@ -70,6 +70,13 @@ export const inviteDisabledError = (): AppError =>
 export const groupArchivedError = (): AppError =>
   new AppError(STATUS_CONFLICT, 'GROUP_ARCHIVED', 'errors.groupArchived');
 
+export const qaThreadPausedError = (): AppError => conflictError('errors.qaThreadPaused');
+
+export const invalidPaginationCursorError = (): AppError =>
+  validationError('errors.invalidPaginationCursor', {
+    fields: [{ path: 'cursor', messageKey: 'errors.invalidPaginationCursor' }],
+  });
+
 export const unprocessableError = (
   code: Extract<ApiErrorCode, 'MIN_PARTICIPANTS_NOT_MET' | 'DRAW_INFEASIBLE'>,
   messageKey: I18nMessageKey,
