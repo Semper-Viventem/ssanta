@@ -12,6 +12,7 @@ const GRID = 'grid grid-cols-1 gap-4 medium:grid-cols-2';
 const ROW =
   'ui-card flex flex-col gap-4 medium:flex-row medium:items-center medium:justify-between';
 const CTA = 'ui-b1 inline-flex shrink-0 items-center justify-center';
+const CTA_SECONDARY = 'ui-b2 inline-flex shrink-0 items-center justify-center';
 
 export interface DashboardPageProps {
   readonly name: string;
@@ -33,9 +34,14 @@ export function DashboardPage(p: DashboardPageProps): ReactElement {
           <h2 className="text-xl font-semibold">{t('dashboard.greeting', { name: p.name })}</h2>
           <p className="text-sm text-slate-600">{t('dashboard.subtitle')}</p>
         </div>
-        <Link to="/groups/new" className={CTA}>
-          {t('dashboard.createGroupAction')}
-        </Link>
+        <div className="flex flex-wrap gap-2.5">
+          <Link to="/groups/new" className={CTA}>
+            {t('dashboard.createGroupAction')}
+          </Link>
+          <Link to="/join" className={CTA_SECONDARY}>
+            {t('dashboard.joinWithCodeAction')}
+          </Link>
+        </div>
       </section>
       {gs.status === 'loading' && (
         <section role="status" aria-live="polite" className="space-y-4">
@@ -59,9 +65,14 @@ export function DashboardPage(p: DashboardPageProps): ReactElement {
         <section className="ui-card space-y-4 text-center">
           <h3 className="text-lg font-semibold">{t('dashboard.emptyTitle')}</h3>
           <p className="mx-auto max-w-md text-sm text-slate-600">{t('dashboard.emptyBody')}</p>
-          <Link to="/groups/new" className={CTA}>
-            {t('dashboard.emptyCreateAction')}
-          </Link>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <Link to="/groups/new" className={CTA}>
+              {t('dashboard.emptyCreateAction')}
+            </Link>
+            <Link to="/join" className={CTA_SECONDARY}>
+              {t('dashboard.joinWithCodeAction')}
+            </Link>
+          </div>
         </section>
       )}
       {ready && gs.groups.length > 0 && (

@@ -104,6 +104,9 @@ describe('DashboardPage', () => {
     res?.({ groups: [] });
     expect(await screen.findByText(en.dashboard.emptyTitle)).toBeInTheDocument();
     expect(lnk(en.dashboard.emptyCreateAction)).toHaveAttribute('href', '/groups/new');
+    const emptyJoinLinks = screen.getAllByRole('link', { name: en.dashboard.joinWithCodeAction });
+    expect(emptyJoinLinks).toHaveLength(2);
+    emptyJoinLinks.forEach((el) => expect(el).toHaveAttribute('href', '/join'));
     v1.unmount();
 
     const listGroups = vi.fn<GroupsApiClient['listGroups']>().mockRejectedValueOnce(apiErr());
@@ -131,6 +134,7 @@ describe('DashboardPage', () => {
     open('/', mk({ listGroups: vi.fn(async () => ({ groups: [G_OPEN, G_DRAWN, G_ARCH] })) }));
     await screen.findByRole('heading', { name: 'Office Exchange' });
     const [d, st] = [en.dashboard, en.groups.status];
+    expect(lnk(d.joinWithCodeAction)).toHaveAttribute('href', '/join');
     const [c1, c2, c3] = [card('Office Exchange'), card('Family Santa'), card('Past Crew')];
     const [b, dt] = [formatBudget(50, 'USD', 'en')!, formatExchangeDate('2026-12-24', 'en')!];
     expect(c1).toHaveAttribute('data-has-active-assignment', 'false');
@@ -214,7 +218,9 @@ describe('CreateGroupPage', () => {
       isParticipating: false,
     };
     expect(client.createGroup).toHaveBeenCalledWith(exp);
-    const nav = { initialInvite: { inviteToken: 'raw-tok', inviteUrl: URL } };
+    const nav = {
+      initialInvite: { inviteToken: 'raw-tok', inviteUrl: URL, inviteCode: 'K9M4-X7P2' },
+    };
     expect(visited).toEqual(['grp-new', nav]);
   });
 });

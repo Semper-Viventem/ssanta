@@ -22,9 +22,10 @@ export interface InitialInviteNavState {
 function readInitialInvite(state: unknown): InitialInviteCredentials | null {
   const inv = (state as Partial<InitialInviteNavState> | null)?.initialInvite;
   if (!inv || typeof inv !== 'object') return null;
-  const { inviteToken: tok, inviteUrl: url } = inv as Record<string, unknown>;
+  const { inviteToken: tok, inviteUrl: url, inviteCode: code } = inv as Record<string, unknown>;
+  const inviteCode = typeof code === 'string' && code ? code : null;
   return typeof tok === 'string' && tok && typeof url === 'string' && url
-    ? { inviteToken: tok, inviteUrl: url }
+    ? { inviteToken: tok, inviteUrl: url, inviteCode }
     : null;
 }
 
@@ -53,8 +54,10 @@ export function CreateGroupRoute({
 }): ReactElement {
   const navigate = useNavigate();
   const onCreated = useCallback(
-    ({ group, inviteToken, inviteUrl }: CreateGroupResponse): void => {
-      const state: InitialInviteNavState = { initialInvite: { inviteToken, inviteUrl } };
+    ({ group, inviteToken, inviteUrl, inviteCode }: CreateGroupResponse): void => {
+      const state: InitialInviteNavState = {
+        initialInvite: { inviteToken, inviteUrl, inviteCode },
+      };
       void navigate(`/groups/${encodeURIComponent(group.id)}`, { state });
     },
     [navigate],

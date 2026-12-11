@@ -9,7 +9,7 @@ const [HTTP_FORBIDDEN, HTTP_NOT_FOUND] = [403, 404] as const;
 export type InitialInviteCredentials = {
   readonly inviteToken: string;
   readonly inviteUrl: string;
-  readonly inviteCode?: string | null;
+  readonly inviteCode: string | null;
 };
 export type GroupDetailStatus = 'loading' | 'ready' | 'not-found' | 'forbidden' | 'error';
 export type InviteLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -70,7 +70,6 @@ const REVOKED: InvFields = {
 const seedCreds = (inv: S.GroupAdminMeta, seed: InitialInviteCredentials): S.InviteCredentials => ({
   ...inv,
   ...seed,
-  inviteCode: seed.inviteCode ?? null,
 });
 const rnd = (g: S.GroupDetail, st: S.GroupStatus) => (st === 'DRAWN' ? g.activeDrawRound : null);
 function loadFailure(e: unknown): Pick<Snap, 'status' | 'errorKey'> {
