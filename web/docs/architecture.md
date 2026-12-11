@@ -15,7 +15,8 @@ web/
 │   │   ├── firebase-auth.ts          # firebase/app + firebase/auth ONLY (+ HMR-safe emulator connect)
 │   │   ├── http-client.ts            # Shared authenticated JSON/204 client, timeout & Retry-After parsing
 │   │   ├── api-client.ts             # GET/PATCH /api/v1/me typed adapter
-│   │   ├── groups-client.ts          # All 25 /api/v1/groups* & /api/v1/invites* Zod-validated adapters (incl. M3 exclusions/draw/reveal/disclose)
+│   │   ├── groups-client.ts          # Composes all 30 /api/v1/groups* & /api/v1/invites* Zod-validated adapters
+│   │   ├── wishlist-qa-client.ts     # M4 per-group wishlist & anonymous Q&A endpoint methods (5 endpoints)
 │   │   ├── health-client.ts          # GET /api/v1/health Zod HTTP adapter
 │   │   └── i18n.ts                   # i18next setup & <html lang> / document.title sync
 │   ├── routes/
@@ -23,7 +24,7 @@ web/
 │   ├── state/
 │   │   ├── AuthContext.tsx           # 5-state AuthStatus, registration displayName & locale sync
 │   │   ├── auth-error-keys.ts        # Maps AuthClientError & ApiClientError -> I18nMessageKey
-│   │   ├── formatters.ts             # Locale currency, UTC-safe ISO calendar date & timestamp formatters
+│   │   ├── formatters.ts             # Locale currency, wishlist price, UTC-safe ISO date & timestamp formatters
 │   │   ├── invite-input-parser.ts    # Strict pasted-link extractor & short invite-code parser
 │   │   ├── return-to.ts              # Open-redirect & auth-loop safe returnTo sanitizer
 │   │   ├── use-profile-editor.ts     # Profile draft, client validation, external sync & minimal PATCH
@@ -33,6 +34,9 @@ web/
 │   │   ├── use-group-exclusions.ts   # Admin-only exclusions CRUD & live feasibility refreshed on roster changes
 │   │   ├── use-group-draw.ts         # Admin draw/re-draw (in-flight lock) & strictly ephemeral match graph state
 │   │   ├── use-my-assignment.ts      # Participating-member GET /my-assignment hook (0 calls for non-participants)
+│   │   ├── use-group-wishlists.ts    # Per-group wishlists hook (reloads on draw/status/roster, aborts stale reads on save)
+│   │   ├── use-qa-thread-messages.ts # Single Q&A thread pagination, deterministic (createdAt, id) merge & send guard
+│   │   ├── use-group-qa.ts           # Dual-thread anonymous Q&A hook (0 calls when non-participating or not drawn)
 │   │   ├── use-invite-preview.ts     # Verified-only invite preview/join hook (0 API calls unauth, A-17)
 │   │   ├── use-join-by-code.ts       # Join-by-Code lookup, pasted-link detection & join state hook
 │   │   └── use-health-check.ts       # Unidirectional health hook + AbortController lifecycle
@@ -41,8 +45,10 @@ web/
 │   │   ├── AuthPage.tsx / EmailAuthForm.tsx / PasswordResetForm.tsx
 │   │   ├── VerifyEmailPage.tsx / EmailVerificationBanner.tsx / AuthStatusFeedback.tsx
 │   │   ├── DashboardPage.tsx / GroupSummaryCard.tsx / CreateGroupPage.tsx
-│   │   ├── GroupDetailPage.tsx       # Composes GroupHeaderCard, MyAssignmentCard, GroupDrawCard,
-│   │   │                             #   GroupExclusionsCard, GroupMemberList, GroupInviteCard
+│   │   ├── GroupDetailPage.tsx       # Composes GroupHeaderCard, MyAssignmentCard (with wishlist summary),
+│   │   │                             #   AnonymousQaCard + QaThreadPanel, GroupWishlistsCard,
+│   │   │                             #   MyWishlistCard + WishlistItemEditor + WishlistItemList,
+│   │   │                             #   GroupDrawCard, GroupExclusionsCard, GroupMemberList, GroupInviteCard
 │   │   │                             #   (with CopyableCredentialRow for link + code), GroupAdminSettingsPanel,
 │   │   │                             #   GroupDangerZoneCard, ConfirmActionDialog
 │   │   ├── InvitePreviewCard.tsx     # Shared stateless preview card + 4-branch !canJoin notices
@@ -51,7 +57,7 @@ web/
 │   │   ├── ProfilePage.tsx / ProfileAvatarPreview.tsx / ProfileNotificationSection.tsx
 │   │   └── LanguageSwitcher.tsx / HealthStatusBadge.tsx / types.ts
 │   └── App.tsx / main.tsx            # React Router v8 routes (/, /join, /groups/new, /groups/:groupId, /invite/:token, /profile, /auth, /verify-email)
-└── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, draw hooks, exclusions/draw/reveal UI, InvitePage & JoinByCodePage tests
+└── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, draw hooks, exclusions/draw/reveal UI, wishlist/Q&A client, hooks, UI & integration tests, InvitePage & JoinByCodePage tests
 ```
 
 ## Key Design Invariants
@@ -60,4 +66,4 @@ web/
 - **Firebase Auth-Only Browser Perimeter & Invite Privacy (`A-17`):** Firebase Client SDK usage is strictly limited to `firebase/app` and `firebase/auth`. All persistent profile, group, member, and invite reads/writes go through `@ssanta/backend` (`/api/v1/me`, `/api/v1/groups*`, `/api/v1/invites*`). On `/invite/:token`, unauthenticated visitors see only a generic localized sign-in prompt with zero API calls, and unverified visitors redirect to `/verify-email?returnTo=...` before any invite metadata is fetched; `/join` is strictly gated behind verified authentication (`/auth?returnTo=%2Fjoin` and `/verify-email?returnTo=%2Fjoin`) and submits short invite codes exclusively via `POST` JSON bodies.
 - **CSS-Only Responsive Tokens:** `src/styles/theme.css` defines `--breakpoint-medium: 37.5rem` (`600px`), `--breakpoint-expanded: 52.5rem` (`840px`), and `--container-shell: 40rem` (`640px`), with `>= 48px` (`min-h-12`) interactive touch targets.
 - **Typed Localization:** UI components accept `TranslateFn = (key: I18nMessageKey, params?: Readonly<Record<string, string | number>>) => string`, preventing key typos and hardcoded copy while updating synchronously on locale changes.
-- **Ephemeral Admin Match Graph & Secrecy Boundaries:** Disclosed assignment pairs from `POST /api/v1/groups/:groupId/draw/disclose` are gated behind an explicit confirmation dialog on every view, kept strictly in component-local React `useState` inside `useGroupDraw` (never persisted to `localStorage`, `sessionStorage`, URL, or `history.state`), and automatically cleared on hide, re-draw, `activeDrawId`/group change, or unmount. Non-admin `MEMBER` views never render `GroupExclusionsCard` or `GroupDrawCard` and issue zero Admin API calls.
+- **Ephemeral Admin Match Graph & Secrecy Boundaries:** Disclosed assignment pairs from `POST /api/v1/groups/:groupId/draw/disclose` are gated behind an explicit confirmation dialog on every view, kept strictly in component-local React `useState` inside `useGroupDraw` (never persisted to `localStorage`, `sessionStorage`, URL, or `history.state`), and automatically cleared on hide, re-draw, `activeDrawId`/group change, or unmount. Non-admin `MEMBER` views never render `GroupExclusionsCard` or `GroupDrawCard` and issue zero Admin API calls. Wishlist visibility filtering (`SANTA_ONLY` vs. `EVERYONE`) and anonymous Q&A Santa-identity masking are enforced server-side and reflected cleanly in the UI: non-participating Admins issue zero `/qa/threads` calls and see no wishlist editor controls, external wishlist URLs only render for validated `http://`/`https://` links with `rel="noopener noreferrer" target="_blank"`, and Giftee Q&A panels render strictly the localized `"Your Secret Santa"` alias with zero Santa identity fields.

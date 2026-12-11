@@ -4,7 +4,10 @@ import { Link } from 'react-router';
 import type { GroupDetailState } from '../state/use-group-detail';
 import type { GroupDrawState } from '../state/use-group-draw';
 import type { GroupExclusionsState } from '../state/use-group-exclusions';
+import type { GroupQaState } from '../state/use-group-qa';
+import type { GroupWishlistsState } from '../state/use-group-wishlists';
 import type { MyAssignmentState } from '../state/use-my-assignment';
+import { AnonymousQaCard } from './AnonymousQaCard';
 import { ConfirmActionDialog, type ConfirmDialogVariant } from './ConfirmActionDialog';
 import { GroupAdminSettingsPanel } from './GroupAdminSettingsPanel';
 import { GroupDangerZoneCard, type DangerZoneAction } from './GroupDangerZoneCard';
@@ -13,7 +16,9 @@ import { GroupExclusionsCard } from './GroupExclusionsCard';
 import { GroupHeaderCard } from './GroupHeaderCard';
 import { GroupInviteCard, type InviteAction } from './GroupInviteCard';
 import { GroupMemberList } from './GroupMemberList';
+import { GroupWishlistsCard } from './GroupWishlistsCard';
 import { MyAssignmentCard } from './MyAssignmentCard';
+import { MyWishlistCard } from './MyWishlistCard';
 import type { TranslateFn } from './types';
 
 type SimpleKind = 'leave-group' | DangerZoneAction | InviteAction;
@@ -43,6 +48,8 @@ export interface GroupDetailPageProps {
   readonly exclusionsState: GroupExclusionsState;
   readonly drawState: GroupDrawState;
   readonly assignmentState: MyAssignmentState;
+  readonly wishlistsState: GroupWishlistsState;
+  readonly qaState: GroupQaState;
   readonly locale: Locale;
   readonly t: TranslateFn;
 }
@@ -153,6 +160,8 @@ export function GroupDetailPage({
   exclusionsState,
   drawState,
   assignmentState,
+  wishlistsState,
+  qaState,
   locale,
   t,
 }: GroupDetailPageProps): ReactElement {
@@ -213,12 +222,15 @@ export function GroupDetailPage({
       )}
       <GroupHeaderCard group={g} locale={locale} t={t} />
       <MyAssignmentCard group={g} assignmentState={assignmentState} t={t} />
+      <AnonymousQaCard group={g} qaState={qaState} locale={locale} t={t} />
       {isAdmin && (
         <>
           <GroupDrawCard {...drawP} />
           <GroupExclusionsCard group={g} exclusionsState={exclusionsState} t={t} />
         </>
       )}
+      <GroupWishlistsCard group={g} wishlistsState={wishlistsState} locale={locale} t={t} />
+      <MyWishlistCard group={g} wishlistsState={wishlistsState} locale={locale} t={t} />
       <GroupMemberList {...memP} />
       {isAdmin && (
         <>

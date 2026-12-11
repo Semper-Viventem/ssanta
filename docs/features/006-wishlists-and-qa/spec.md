@@ -1,6 +1,6 @@
 # Feature Specification: 006 — Per-Group Wishlists, Visibility Controls & Dual-Thread Anonymous Q&A Messaging
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Related Product Requirements:** `PR-6`, `PR-7`, `A-2`, `A-4`, `A-6`, `A-7`, `A-9`, `A-12`, `A-13`, `A-15`, `A-16` (from [docs/product/requirements.md](../../product/requirements.md))
 - **Target Milestone:** `M4`
 - **Technical Plan:** [plan.md](plan.md)

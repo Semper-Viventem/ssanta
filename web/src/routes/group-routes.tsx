@@ -8,6 +8,8 @@ import { useCreateGroupForm } from '../state/use-create-group-form';
 import { useGroupDetail, type InitialInviteCredentials } from '../state/use-group-detail';
 import { useGroupDraw } from '../state/use-group-draw';
 import { useGroupExclusions } from '../state/use-group-exclusions';
+import { useGroupQa } from '../state/use-group-qa';
+import { useGroupWishlists } from '../state/use-group-wishlists';
 import { useGroupsList } from '../state/use-groups-list';
 import { useInvitePreview } from '../state/use-invite-preview';
 import { useJoinByCode } from '../state/use-join-by-code';
@@ -71,6 +73,64 @@ export function CreateGroupRoute({
   );
 }
 
+function useGroupDetailModules(
+  detail: ReturnType<typeof useGroupDetail>,
+  groupsApiClient: GroupsApiClient,
+) {
+  const g = detail.status === 'ready' ? detail.group : null;
+  const gid = g?.id ?? null;
+  const isAdmin = g?.currentUser.role === 'ADMIN';
+  const isParticipating = g?.currentUser.isParticipating ?? false;
+  const activeDrawId = g?.activeDrawRound?.drawId ?? null;
+  const isEffectivelyDrawn = g ? isGroupEffectivelyDrawn(g.status, g.preArchiveStatus) : false;
+  const memberSyncKey = g
+    ? `${g.members.length}:${g.participatingCount}:${g.members
+        .filter((m) => m.isParticipating)
+        .map((m) => m.uid)
+        .join(',')}`
+    : '';
+  const exclusionsState = useGroupExclusions({
+    groupId: gid,
+    isAdmin,
+    memberSyncKey,
+    groupsApiClient,
+  });
+  const drawState = useGroupDraw({
+    groupId: gid,
+    isAdmin,
+    activeDrawId,
+    isEffectivelyDrawn,
+    groupsApiClient,
+    onDrawCompleted: detail.applyDrawCompleted,
+  });
+  const assignmentState = useMyAssignment({
+    groupId: gid,
+    groupStatus: g?.status ?? null,
+    preArchiveStatus: g?.preArchiveStatus ?? null,
+    isParticipating,
+    activeDrawId,
+    groupsApiClient,
+  });
+  const wishlistsState = useGroupWishlists({
+    groupId: gid,
+    groupStatus: g?.status ?? null,
+    preArchiveStatus: g?.preArchiveStatus ?? null,
+    isParticipating,
+    activeDrawId,
+    memberSyncKey,
+    groupsApiClient,
+  });
+  const qaState = useGroupQa({
+    groupId: gid,
+    groupStatus: g?.status ?? null,
+    preArchiveStatus: g?.preArchiveStatus ?? null,
+    isParticipating,
+    activeDrawId,
+    groupsApiClient,
+  });
+  return { exclusionsState, drawState, assignmentState, wishlistsState, qaState };
+}
+
 export function GroupDetailRoute(p: {
   readonly locale: Locale;
   readonly groupsApiClient: GroupsApiClient;
@@ -91,46 +151,8 @@ export function GroupDetailRoute(p: {
     onClearInitialInvite,
     onGroupDeletedOrLeft,
   });
-  const g = detail.status === 'ready' ? detail.group : null;
-  const [gid, isAdmin, activeDrawId] = [
-    g?.id ?? null,
-    g?.currentUser.role === 'ADMIN',
-    g?.activeDrawRound?.drawId ?? null,
-  ];
-  const isEffectivelyDrawn = g ? isGroupEffectivelyDrawn(g.status, g.preArchiveStatus) : false;
-  const memberSyncKey = g
-    ? `${g.members.length}:${g.participatingCount}:${g.members
-        .filter((m) => m.isParticipating)
-        .map((m) => m.uid)
-        .join(',')}`
-    : '';
-  const exclusionsState = useGroupExclusions({
-    groupId: gid,
-    isAdmin,
-    memberSyncKey,
-    groupsApiClient: p.groupsApiClient,
-  });
-  const drawState = useGroupDraw({
-    groupId: gid,
-    isAdmin,
-    activeDrawId,
-    isEffectivelyDrawn,
-    groupsApiClient: p.groupsApiClient,
-    onDrawCompleted: detail.applyDrawCompleted,
-  });
-  const assignmentState = useMyAssignment({
-    groupId: gid,
-    groupStatus: g?.status ?? null,
-    preArchiveStatus: g?.preArchiveStatus ?? null,
-    isParticipating: g?.currentUser.isParticipating ?? false,
-    activeDrawId,
-    groupsApiClient: p.groupsApiClient,
-  });
-  return (
-    <GroupDetailPage
-      {...{ state: detail, exclusionsState, drawState, assignmentState, locale: p.locale, t: p.t }}
-    />
-  );
+  const modules = useGroupDetailModules(detail, p.groupsApiClient);
+  return <GroupDetailPage state={detail} {...modules} locale={p.locale} t={p.t} />;
 }
 
 export function InviteRoute(p: {
