@@ -2,10 +2,9 @@
 
 ## What Changed
 
-- Updated `firebase/firebase.json` Hosting rewrite target from placeholder `europe-west1` to `us-central1` so `ssanta-backend` on Cloud Run is co-located with the live `ssanta-7d0b4` Cloud Firestore database (`nam5`).
-- Added Firebase Hosting response headers in `firebase/firebase.json`:
-  - Global security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`), keeping Google Sign-In popups intact.
-  - `Cache-Control: no-cache` on `/index.html` and `Cache-Control: public, max-age=31536000, immutable` on content-hashed `/assets/**`.
+- Added root `firebase.json` (`"public": "web/dist"`, Firestore rules/indexes under `firebase/`, Cloud Run `/api/**` rewrite to `ssanta-backend` in `us-central1`, and security/caching headers) and root `.firebaserc` so `firebase deploy --only hosting` runs cleanly from the repository root without path traversal outside `firebase/`.
+- Added `.gcloudignore` to exclude `node_modules/`, `dist/`, `docs/`, and test files from `gcloud builds submit` staging uploads (reducing upload size from ~494 MB to < 1 MB).
+- Updated `firebase/firebase.json` Hosting rewrite target from placeholder `europe-west1` to `us-central1` so `ssanta-backend` on Cloud Run is co-located with the live `ssanta-7d0b4` Cloud Firestore database (`nam5`), and added matching security/caching headers.
 - Synchronized `firebase/docs/architecture.md` and `infra/README.md` with the `us-central1` region.
 
 ## Why

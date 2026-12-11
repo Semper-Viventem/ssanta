@@ -1,0 +1,20 @@
+# Exclude heavy dev/local artifacts from Cloud Build source uploads
+.git
+.github
+node_modules
+**/node_modules
+**/dist
+**/coverage
+docs
+web/src
+web/tests
+web/public
+firebase/tests
+backend/tests
+backend/scripts
+shared/tests
+.env
+.env.*
+**/.env
+**/.env.*
+*.log
