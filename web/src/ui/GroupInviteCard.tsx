@@ -18,6 +18,7 @@ const selectOnFocus = (e: { currentTarget: HTMLInputElement }) => e.currentTarge
 export interface GroupInviteCardProps {
   readonly state: GroupDetailState;
   readonly isArchived: boolean;
+  readonly embedded?: boolean;
   readonly onToggle: (nextEnabled: boolean) => void;
   readonly onAction: (action: InviteAction) => void;
   readonly t: TranslateFn;
@@ -27,6 +28,7 @@ interface CopyableCredentialRowProps {
   readonly value: string;
   readonly label: string;
   readonly showLabel?: boolean;
+  readonly embedded?: boolean;
   readonly inputClassName: string;
   readonly buttonClassName: string;
   readonly copyLabelKey: I18nMessageKey;
@@ -36,12 +38,17 @@ interface CopyableCredentialRowProps {
   readonly t: TranslateFn;
 }
 
-const getInviteBadge = (inv: InviteCredentials): readonly [I18nMessageKey, string] =>
-  !inv.hasActiveToken || !inv.inviteUrl
-    ? ['invites.revokedNotice', 'bg-slate-200 text-slate-800']
-    : inv.inviteEnabled
-      ? ['groups.status.OPEN', 'bg-emerald-100 text-emerald-900']
-      : ['invites.pausedNotice', 'bg-amber-100 text-amber-950'];
+const getInviteBadge = (
+  inv: InviteCredentials,
+  needsRegeneration: boolean,
+): readonly [I18nMessageKey, string] | null => {
+  if (!inv.hasActiveToken || !inv.inviteUrl) {
+    return needsRegeneration ? null : ['invites.revokedNotice', 'bg-slate-200 text-slate-800'];
+  }
+  return inv.inviteEnabled
+    ? ['groups.status.OPEN', 'bg-emerald-100 text-emerald-900']
+    : ['invites.pausedNotice', 'bg-amber-100 text-amber-950'];
+};
 
 async function copyCredentialValue(
   value: string,
@@ -60,46 +67,56 @@ async function copyCredentialValue(
   return 'fallback';
 }
 
-function CopyableCredentialRow(p: CopyableCredentialRowProps): ReactElement {
-  const inputId = useId();
-  const inputRef = useRef<HTMLInputElement | null>(null);
+const ROW_BASE = 'flex flex-col gap-2 medium:flex-row';
+const ROW_EMBEDDED = `${ROW_BASE} wide:flex-col`;
+
+function useCopyFeedback(
+  value: string,
+  inputRef: { readonly current: HTMLInputElement | null },
+): readonly [CopyState, () => Promise<void>] {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const copyGenRef = useRef(0);
-  const prevValueRef = useRef(p.value);
+  const prevValueRef = useRef(value);
   const [copy, setCopy] = useState<CopyState>('idle');
+  const clearTimer = () => {
+    if (!timerRef.current) return;
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+  };
   useEffect(() => {
-    if (prevValueRef.current === p.value) return;
-    prevValueRef.current = p.value;
+    if (prevValueRef.current === value) return;
+    prevValueRef.current = value;
     copyGenRef.current += 1;
     setCopy('idle');
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, [p.value]);
+    clearTimer();
+  }, [value]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       copyGenRef.current += 1;
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
+      clearTimer();
     };
   }, []);
   const handleCopy = async (): Promise<void> => {
     const gen = ++copyGenRef.current;
-    const next = await copyCredentialValue(p.value, inputRef.current);
+    const next = await copyCredentialValue(value, inputRef.current);
     if (!mountedRef.current || copyGenRef.current !== gen) return;
     setCopy(next);
-    if (timerRef.current) clearTimeout(timerRef.current);
+    clearTimer();
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       if (mountedRef.current && copyGenRef.current === gen) setCopy('idle');
     }, COPY_FEEDBACK_MS);
   };
+  return [copy, handleCopy] as const;
+}
+
+function CopyableCredentialRow(p: CopyableCredentialRowProps): ReactElement {
+  const inputId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [copy, handleCopy] = useCopyFeedback(p.value, inputRef);
   const copied = copy === 'copied';
   return (
     <div className="space-y-1.5">
@@ -108,7 +125,7 @@ function CopyableCredentialRow(p: CopyableCredentialRowProps): ReactElement {
           {p.label}
         </label>
       )}
-      <div className="flex flex-col gap-2 medium:flex-row">
+      <div className={p.embedded ? ROW_EMBEDDED : ROW_BASE}>
         <input
           ref={inputRef}
           id={p.showLabel ? inputId : undefined}
@@ -116,7 +133,7 @@ function CopyableCredentialRow(p: CopyableCredentialRowProps): ReactElement {
           value={p.value}
           aria-label={p.showLabel ? undefined : p.label}
           onFocus={selectOnFocus}
-          className={p.inputClassName}
+          className={`min-w-0 flex-1 ${p.inputClassName}`}
         />
         <button
           type="button"
@@ -140,8 +157,93 @@ function CopyableCredentialRow(p: CopyableCredentialRowProps): ReactElement {
   );
 }
 
+interface ActiveInviteCredentialsProps {
+  readonly url: string;
+  readonly title: string;
+  readonly invite: InviteCredentials;
+  readonly embedded: boolean;
+  readonly disabled: boolean;
+  readonly onToggle: (nextEnabled: boolean) => void;
+  readonly onAction: (action: InviteAction) => void;
+  readonly t: TranslateFn;
+}
+
+function ActiveInviteCredentials({
+  url,
+  title,
+  invite: inv,
+  embedded,
+  disabled,
+  onToggle,
+  onAction,
+  t,
+}: ActiveInviteCredentialsProps): ReactElement {
+  const toggleKey: I18nMessageKey = inv.inviteEnabled
+    ? 'invites.disableLabel'
+    : 'invites.enableLabel';
+  return (
+    <div className="space-y-4">
+      <CopyableCredentialRow
+        value={url}
+        label={title}
+        embedded={embedded}
+        inputClassName="ui-in font-mono text-xs"
+        buttonClassName="ui-b1"
+        copyLabelKey="invites.copyLink"
+        copiedNoticeKey="invites.copiedNotice"
+        fallbackNoticeKey="invites.copyFallbackNotice"
+        fallbackTestId="invite-copy-fallback"
+        t={t}
+      />
+      {inv.inviteCode !== null ? (
+        <CopyableCredentialRow
+          value={inv.inviteCode}
+          label={t('invites.codeLabel')}
+          showLabel
+          embedded={embedded}
+          inputClassName={CODE_INPUT}
+          buttonClassName="ui-b2"
+          copyLabelKey="invites.copyCode"
+          copiedNoticeKey="invites.codeCopiedNotice"
+          fallbackNoticeKey="invites.copyCodeFallbackNotice"
+          fallbackTestId="invite-code-copy-fallback"
+          t={t}
+        />
+      ) : (
+        <p className={MUTED}>{t('invites.legacyCodeHint')}</p>
+      )}
+      <div className="flex flex-wrap gap-2.5">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onToggle(!inv.inviteEnabled)}
+          className="ui-b2"
+        >
+          {t(toggleKey)}
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onAction('rotate-invite')}
+          className="ui-b2"
+        >
+          {t('invites.rotateButton')}
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onAction('revoke-invite')}
+          className={DANGER}
+        >
+          {t('invites.revokeButton')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function GroupInviteCard(p: GroupInviteCardProps): ReactElement {
-  const { state: s, isArchived, onToggle, onAction, t } = p;
+  const { state: s, isArchived, embedded = false, onToggle, onAction, t } = p;
   const [inv, disabled] = [s.inviteCredentials, isArchived || s.isBusy];
   const [url, title] = [inv?.inviteUrl ?? null, t('invites.sectionTitle')];
   const btn = (key: I18nMessageKey, onClick: () => void, cls = 'ui-b2', off = disabled) => (
@@ -149,12 +251,10 @@ export function GroupInviteCard(p: GroupInviteCardProps): ReactElement {
       {t(key)}
     </button>
   );
-  const badge = s.inviteStatus === 'ready' && inv ? getInviteBadge(inv) : null;
-  const toggleKey: I18nMessageKey = inv?.inviteEnabled
-    ? 'invites.disableLabel'
-    : 'invites.enableLabel';
-  return (
-    <section className="ui-card space-y-4">
+  const needsRegeneration = Boolean(s.group?.invite?.hasActiveToken || inv?.inviteEnabled);
+  const badge = s.inviteStatus === 'ready' && inv ? getInviteBadge(inv, needsRegeneration) : null;
+  const content = (
+    <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
         {badge && <span className={`${PILL} ${badge[1]}`}>{t(badge[0])}</span>}
@@ -175,47 +275,39 @@ export function GroupInviteCard(p: GroupInviteCardProps): ReactElement {
       {s.inviteStatus === 'ready' &&
         inv &&
         (!inv.hasActiveToken || !url ? (
-          <div className="space-y-3">
-            <p className={MUTED}>{t('invites.revokedNotice')}</p>
-            {btn('invites.enableAndGenerateButton', () => onToggle(true), 'ui-b1')}
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <CopyableCredentialRow
-              value={url}
-              label={title}
-              inputClassName="ui-in font-mono text-xs"
-              buttonClassName="ui-b1"
-              copyLabelKey="invites.copyLink"
-              copiedNoticeKey="invites.copiedNotice"
-              fallbackNoticeKey="invites.copyFallbackNotice"
-              fallbackTestId="invite-copy-fallback"
-              t={t}
-            />
-            {inv.inviteCode !== null ? (
-              <CopyableCredentialRow
-                value={inv.inviteCode}
-                label={t('invites.codeLabel')}
-                showLabel
-                inputClassName={CODE_INPUT}
-                buttonClassName="ui-b2"
-                copyLabelKey="invites.copyCode"
-                copiedNoticeKey="invites.codeCopiedNotice"
-                fallbackNoticeKey="invites.copyCodeFallbackNotice"
-                fallbackTestId="invite-code-copy-fallback"
-                t={t}
-              />
-            ) : (
-              <p className={MUTED}>{t('invites.legacyCodeHint')}</p>
-            )}
-            <div className="flex flex-wrap gap-2.5">
-              {btn(toggleKey, () => onToggle(!inv.inviteEnabled))}
-              {btn('invites.rotateButton', () => onAction('rotate-invite'))}
-              {btn('invites.revokeButton', () => onAction('revoke-invite'), DANGER)}
+          needsRegeneration ? (
+            <div className="space-y-3">
+              <p className={MUTED}>{t('invites.regenerateNotice')}</p>
+              {btn('invites.generateNewButton', () => onAction('rotate-invite'), 'ui-b1')}
             </div>
-          </div>
+          ) : (
+            <div className="space-y-3">
+              <p className={MUTED}>{t('invites.revokedNotice')}</p>
+              {btn('invites.enableAndGenerateButton', () => onToggle(true), 'ui-b1')}
+            </div>
+          )
+        ) : (
+          <ActiveInviteCredentials
+            url={url}
+            title={title}
+            invite={inv}
+            embedded={embedded}
+            disabled={disabled}
+            onToggle={onToggle}
+            onAction={onAction}
+            t={t}
+          />
         ))}
       <p className="text-xs text-slate-600">{t('invites.inviteEmailsComingSoon')}</p>
+    </>
+  );
+  return embedded ? (
+    <div data-testid="group-invite-section" className="space-y-4">
+      {content}
+    </div>
+  ) : (
+    <section data-testid="group-invite-section" className="ui-card space-y-4">
+      {content}
     </section>
   );
 }
