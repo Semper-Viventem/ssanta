@@ -35,6 +35,13 @@ function createMemoryLogCapture() {
 describe('redactInviteUrl', () => {
   it('scrubs invite tokens from API and web invite URLs case-insensitively', () => {
     expect(redactInviteUrl('/api/v1/invites/secretTok_123')).toBe('/api/v1/invites/[REDACTED]');
+    expect(redactInviteUrl('/api/v1/invites/codeSecret123')).toBe('/api/v1/invites/[REDACTED]');
+    expect(redactInviteUrl('/api/v1/invites/codeSecret123/join')).toBe(
+      '/api/v1/invites/[REDACTED]/join',
+    );
+    expect(redactInviteUrl('/api/v1/invites/code/preview')).toBe('/api/v1/invites/code/preview');
+    expect(redactInviteUrl('/api/v1/invites/code/join')).toBe('/api/v1/invites/code/join');
+    expect(redactInviteUrl('/API/V1/INVITES/CODE/preview')).toBe('/API/V1/INVITES/CODE/preview');
     expect(redactInviteUrl('/API/V1/INVITES/secretTok_123/join?lang=ru#top')).toBe(
       '/api/v1/invites/[REDACTED]/join?lang=ru#top',
     );
@@ -77,6 +84,11 @@ describe('Pino log redaction', () => {
       'Redaction verification entry',
     );
 
+    expect(SENSITIVE_LOG_FIELDS).toContain('inviteCode');
+    expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeHash');
+    expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeCiphertext');
+    expect(SENSITIVE_LOG_FIELDS).not.toContain('code');
+
     const rawOutput = capture.readRaw();
     for (const secret of secrets) expect(rawOutput).not.toContain(secret);
 
@@ -96,7 +108,9 @@ describe('Pino log redaction', () => {
       expect(payload[field]).toBe(REDACTED_LOG_CENSOR);
     }
   });
+});
 
+describe('Pino nested log redaction', () => {
   it('redacts sensitive fields and referer headers in two-level nested objects', () => {
     const capture = createMemoryLogCapture();
     const logger = createLogger('info', capture.stream);
@@ -108,13 +122,25 @@ describe('Pino log redaction', () => {
       'Bearer arbitrary-header-token',
       'session=arbitrary-header-cookie',
       'https://ssanta.example/invite/nested-referer-secret',
+      'K9M4-X7P2',
+      'nested-code-hash-secret',
+      'v1.nested.code.ciphertext',
     ];
 
     logger.info(
       {
         user: { profile: { email: secrets[0] } },
         group: { draw: { assignments: [{ giverUid: secrets[1], receiverUid: secrets[2] }] } },
-        body: { nested: { password: secrets[3], santaUid: secrets[1] } },
+        body: {
+          nested: {
+            password: secrets[3],
+            santaUid: secrets[1],
+            inviteCode: secrets[7],
+            inviteCodeHash: secrets[8],
+            inviteCodeCiphertext: secrets[9],
+          },
+        },
+        err: { code: 'VALIDATION_ERROR' },
         incoming: {
           headers: { authorization: secrets[4], cookie: secrets[5], referer: secrets[6] },
         },
@@ -131,6 +157,7 @@ describe('Pino log redaction', () => {
       cookie: REDACTED_LOG_CENSOR,
       referer: REDACTED_LOG_CENSOR,
     });
+    expect((entry?.['err'] as Record<string, unknown>)['code']).toBe('VALIDATION_ERROR');
   });
 });
 

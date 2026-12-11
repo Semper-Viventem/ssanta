@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { INVITE_TOKEN_BYTES } from '@ssanta/shared';
+import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH, INVITE_TOKEN_BYTES } from '@ssanta/shared';
 import { describe, expect, it } from 'vitest';
 import { AesGcmInviteTokenCipher } from '../src/adapters/aes-gcm-invite-token-cipher.js';
 
@@ -65,5 +65,44 @@ describe('AesGcmInviteTokenCipher', () => {
         'Invalid invite token ciphertext',
       );
     }
+  });
+
+  it('generates canonical invite codes, round-trips AES-GCM with domain-separated AAD, and rejects cross-AAD swaps', () => {
+    const cipher = new AesGcmInviteTokenCipher(TEST_KEY);
+    const otherCipher = new AesGcmInviteTokenCipher(OTHER_KEY);
+    const allowed = new Set(INVITE_CODE_ALPHABET);
+    const generated = new Set<string>();
+
+    for (let i = 0; i < 40; i += 1) {
+      const code = cipher.generateInviteCode();
+      expect(code).toHaveLength(INVITE_CODE_LENGTH);
+      for (const ch of code) expect(allowed.has(ch)).toBe(true);
+      generated.add(code);
+    }
+    expect(generated.size).toBeGreaterThan(35);
+
+    const code = cipher.generateInviteCode();
+    expect(cipher.hashToken(code)).toBe(createHash('sha256').update(code, 'utf8').digest('hex'));
+    const codeCtA = cipher.encryptInviteCode(code, 'grp-alpha');
+    const codeCtB = cipher.encryptInviteCode(code, 'grp-alpha');
+    expect(codeCtA).not.toBe(codeCtB);
+    expect(cipher.decryptInviteCode(codeCtA, 'grp-alpha')).toBe(code);
+    expect(cipher.decryptInviteCode(codeCtB, 'grp-alpha')).toBe(code);
+
+    const tokenCt = cipher.encryptToken(code, 'grp-alpha');
+    expect(() => cipher.decryptInviteCode(tokenCt, 'grp-alpha')).toThrow(
+      'Invalid invite code ciphertext',
+    );
+    expect(() => cipher.decryptToken(codeCtA, 'grp-alpha')).toThrow(
+      'Invalid invite token ciphertext',
+    );
+    expect(() => cipher.decryptInviteCode(codeCtA, 'grp-beta')).toThrow(
+      'Invalid invite code ciphertext',
+    );
+    expect(() => otherCipher.decryptInviteCode(codeCtA, 'grp-alpha')).toThrow(
+      'Invalid invite code ciphertext',
+    );
+    expect(() => cipher.encryptInviteCode('', 'grp-alpha')).toThrow(/non-empty/i);
+    expect(() => cipher.decryptInviteCode(codeCtA, '')).toThrow('Invalid invite code ciphertext');
   });
 });

@@ -3,7 +3,7 @@ import type { LogLevel } from './env.js';
 
 export const REDACTED_LOG_CENSOR = '[REDACTED]';
 
-const API_INVITE_URL_PATTERN = /\/api\/v1\/invites\/[^/?#]+/gi;
+const API_INVITE_URL_PATTERN = /\/api\/v1\/invites\/(?!code(?:\/|$))[^/?#]+/gi;
 const WEB_INVITE_URL_PATTERN = /\/invite\/[^/?#]+/gi;
 const REDACTED_API_INVITE_URL = `/api/v1/invites/${REDACTED_LOG_CENSOR}`;
 const REDACTED_WEB_INVITE_URL = `/invite/${REDACTED_LOG_CENSOR}`;
@@ -32,6 +32,9 @@ export const SENSITIVE_LOG_FIELDS = [
   'inviteUrl',
   'inviteTokenHash',
   'inviteTokenCiphertext',
+  'inviteCode',
+  'inviteCodeHash',
+  'inviteCodeCiphertext',
   'inviteTokenEncryptionKey',
   'INVITE_TOKEN_ENCRYPTION_KEY',
   'referer',
