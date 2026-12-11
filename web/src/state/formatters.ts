@@ -5,6 +5,7 @@ const UTC_MIDNIGHT_SUFFIX = 'T00:00:00.000Z';
 const SAMPLE_CURRENCY_AMOUNT = 0;
 const CURRENCY_PART_TYPE = 'currency';
 const CURRENCY_LABEL_SEPARATOR = ' — ';
+const MAX_PRICE_FRACTION_DIGITS = 2;
 
 export function formatCurrencyOptionLabel(code: string, locale: Locale): string {
   const normalized = code.trim().toUpperCase();
@@ -44,6 +45,35 @@ export function formatBudget(
     }).format(amount);
   } catch {
     return `${new Intl.NumberFormat(locale).format(amount)} ${normalizedCurrency}`;
+  }
+}
+
+export function formatWishlistPrice(
+  approxPrice: number | null,
+  itemCurrency: string | null,
+  groupBudgetCurrency: string | null,
+  locale: Locale,
+): string | null {
+  if (approxPrice === null || !Number.isFinite(approxPrice)) return null;
+  const rawCurrency = itemCurrency?.trim() || groupBudgetCurrency?.trim() || null;
+  if (!rawCurrency) {
+    return new Intl.NumberFormat(locale, {
+      style: 'decimal',
+      maximumFractionDigits: MAX_PRICE_FRACTION_DIGITS,
+    }).format(approxPrice);
+  }
+  const normalizedCurrency = rawCurrency.toUpperCase();
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: normalizedCurrency,
+    }).format(approxPrice);
+  } catch {
+    const formatted = new Intl.NumberFormat(locale, {
+      style: 'decimal',
+      maximumFractionDigits: MAX_PRICE_FRACTION_DIGITS,
+    }).format(approxPrice);
+    return `${formatted} ${normalizedCurrency}`;
   }
 }
 
