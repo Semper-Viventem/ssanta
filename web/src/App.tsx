@@ -11,7 +11,7 @@ import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-rou
 import { createMeApiClient, type MeApiClient } from './adapters/api-client';
 import { createFirebaseAuthClient, type AuthClient } from './adapters/firebase-auth';
 import { createGroupsApiClient, type GroupsApiClient } from './adapters/groups-client';
-import { CreateGroupRoute, DashboardRoute } from './routes/group-routes';
+import { CreateGroupRoute, DashboardRoute, GroupDetailRoute } from './routes/group-routes';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { resolveAuthErrorMessageKey } from './state/auth-error-keys';
 import { buildAuthRedirectUrl, sanitizeReturnToPath } from './state/return-to';
@@ -86,23 +86,16 @@ function ShellRoutes({
     !u ? nav(authTo) : !u.emailVerified ? nav(verifyTo) : el;
   const dash = u && (
     <DashboardRoute
-      name={u.displayName}
-      locale={locale}
-      groupsApiClient={groups}
+      {...{ name: u.displayName, locale, groupsApiClient: groups, t }}
       {...(f ? { healthFetcher: f } : {})}
-      t={t}
     />
   );
   const verify = u && (
     <VerifyEmailPage
-      email={u.email}
+      {...{ email: u.email, onCheck, onSignOut: signOut, t }}
       onResend={() => wrap(auth.sendVerificationEmail())}
-      onCheck={onCheck}
-      onSignOut={signOut}
-      t={t}
     />
   );
-  const createEl = verified(<CreateGroupRoute groupsApiClient={groups} t={t} />);
   const profEl = u ? (
     <ProfileRoute profile={u} onSave={auth.updateProfile} onSignOut={signOut} t={t} />
   ) : (
@@ -113,7 +106,10 @@ function ShellRoutes({
   ) : (
     <AuthPage actions={buildAuthActions(auth)} t={t} />
   );
-  const errEl = (
+  const detailEl = verified(<GroupDetailRoute locale={locale} groupsApiClient={groups} t={t} />);
+  const body = busy ? (
+    <AuthStatusFeedback kind="loading" t={t} />
+  ) : auth.status === 'profile-error' ? (
     <AuthStatusFeedback
       kind="error"
       errorKey={auth.profileErrorKey}
@@ -121,11 +117,6 @@ function ShellRoutes({
       onSignOut={signOut}
       t={t}
     />
-  );
-  const body = busy ? (
-    <AuthStatusFeedback kind="loading" t={t} />
-  ) : auth.status === 'profile-error' ? (
-    errEl
   ) : (
     <Routes>
       <Route path="/auth" element={authEl} />
@@ -134,7 +125,11 @@ function ShellRoutes({
         element={!u ? nav('/auth') : u.emailVerified ? nav(ret) : verify}
       />
       <Route path="/" element={verified(dash)} />
-      <Route path="/groups/new" element={createEl} />
+      <Route
+        path="/groups/new"
+        element={verified(<CreateGroupRoute groupsApiClient={groups} t={t} />)}
+      />
+      <Route path="/groups/:groupId" element={detailEl} />
       <Route path="/profile" element={profEl} />
       <Route path="*" element={nav('/')} />
     </Routes>
