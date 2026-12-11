@@ -144,10 +144,15 @@ All domain limits and invite-code constants below are defined as named constants
 | `MAX_GROUP_MEMBERS` | `100` | Caps total members per group so Re-Draw (`<= 404` writes) and Phase-1 group delete fit inside a single 500-write Firestore transaction. |
 | `MAX_EXCLUSIONS_PER_GROUP` | `250` | Bounds exclusion list reads and solver input size per group. |
 | `MAX_WISHLIST_ITEMS` | `50` | Caps `wishlists/{uid}.items` array size well below Firestore's 1 MiB document limit. |
+| `MAX_WISHLIST_ITEM_TITLE_LENGTH` | `160` | Max character length for `WishlistItem.title`. |
+| `MAX_WISHLIST_ITEM_URL_LENGTH` | `2048` | Max character length for optional `http://`/`https://` `WishlistItem.url`. |
 | `MAX_WISHLIST_ITEM_NOTES_LENGTH` | `1000` | Max character length for optional `WishlistItem.notes` free text. |
 | `MAX_QA_MESSAGE_LENGTH` | `2000` | Max character length for an anonymous Q&A message body. |
 | `DEFAULT_QA_PAGE_SIZE` | `50` | Default message count returned per page by `GET /qa/threads/:threadId/messages`. |
 | `MAX_QA_PAGE_SIZE` | `100` | Maximum `limit` query parameter accepted by `GET /qa/threads/:threadId/messages`. |
+| `MAX_QA_CURSOR_LENGTH` | `256` | Maximum raw length of the opaque base64url pagination `cursor` query parameter. |
+| `QA_MESSAGE_RATE_LIMIT_MAX` | `30` | Per-UID maximum `POST /api/v1/groups/:groupId/qa/threads/:threadId/messages` requests per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS` sliding window. |
+| `QA_MESSAGE_RATE_LIMIT_WINDOW_MS` | `600_000` | Sliding rate-limit window duration in milliseconds (10 minutes) for posting anonymous Q&A messages. |
 | `INVITE_TOKEN_BYTES` | `32` | 256 bits of CSPRNG entropy for unguessable shareable invite tokens. |
 | `INVITE_CODE_LENGTH` | `8` | Canonical unformatted length of a short human-typeable invite code (`XXXX-XXXX`). |
 | `INVITE_CODE_SEGMENT_LENGTH` | `4` | Character count per formatted display segment (`XXXX-XXXX`). |
@@ -337,7 +342,7 @@ Per-group gift wishlist with server-enforced visibility (`PR-6`, `A-2`, `A-6`).
 | `url` | `string \| null` | Nullable; valid `http://` or `https://` URL (`<= 2048` chars); rejects unsafe schemes (`javascript:`, `data:`, etc.). |
 | `notes` | `string \| null` | Nullable; trimmed free text (`1..MAX_WISHLIST_ITEM_NOTES_LENGTH` = `1000` chars when non-null; empty or whitespace-only input normalized to `null`). |
 | `approxPrice` | `number \| null` | Nullable; strictly positive finite decimal (`> 0`, `<= MAX_BUDGET_AMOUNT`, max 2 decimal places). |
-| `currency` | `string \| null` | Nullable; optional ISO 4217 3-letter uppercase code (`/^[A-Z]{3}$/`); `null` inherits `group.budgetCurrency`, or supplies an optional tag when the group has no configured currency (`PR-6`). |
+| `currency` | `string \| null` | Nullable; optional ISO 4217 3-letter uppercase code (`/^[A-Z]{3}$/`, empty or whitespace-only input normalized to `null`); `null` inherits `group.budgetCurrency`, or supplies an optional tag when the group has no configured currency (`PR-6`). Rejected if non-null while `approxPrice === null`. |
 | `createdAt` | `Timestamp` | Required; immutable per item (preserved by `PUT /wishlists/me` when incoming `item.id` matches an existing item). |
 | `updatedAt` | `Timestamp` | Required; updated when item is edited. |
 
@@ -414,7 +419,7 @@ Stores draw-scoped anonymous Q&A thread headers linking a Secret Santa and their
 
 - **Access Control & Lifecycle Invariants:**
   - **Eager Creation:** One `qaThreads/{threadId}` document is created per assignment inside the atomic Draw / Re-Draw transaction, eliminating lazy-creation race conditions.
-  - **Strict Pair Isolation & Prior-Round Lockout (`PR-7`, `A-4`):** Accessible **exclusively** when `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, AND (`callerUid === santaUid` or `callerUid === gifteeUid`). Every unauthorized caller (including non-pair group Admins) AND every prior-round thread lookup (`thread.drawId !== group.activeDrawId`) receives **`404 NOT_FOUND`** on both `GET` and `POST`.
+  - **Strict Pair Isolation & Prior-Round Lockout (`PR-7`, `A-4`, `A-6`):** Accessible **exclusively** when `caller.isParticipating === true`, `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, AND (`callerUid === santaUid` or `callerUid === gifteeUid`). Every unauthorized caller (including non-pair or post-draw opted-out group Admins) AND every prior-round thread lookup (`thread.drawId !== group.activeDrawId`) receives **`404 NOT_FOUND`** on both `GET` and `POST`.
   - **Invalidated Draw & Messaging Gating:** While `group.status === "REDRAW_REQUIRED"` (or `"ARCHIVED"` with `preArchiveStatus === "REDRAW_REQUIRED"`), `GET /qa/threads` returns `{ asSanta: null, asGiftee: null }` (aligned with `GET /my-assignment` so invalidated pairings are never exposed and deleted `members/{uid}` docs are never looked up). Posting new messages requires `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, AND `group.status === "DRAWN"` (derived wire status `"PAUSED"` in `REDRAW_REQUIRED` rejects `POST` with `409 CONFLICT`; `"ARCHIVED"` rejects `POST` with `409 GROUP_ARCHIVED`, per `PR-3`, `PR-7`, `A-16`).
   - **Giftee Reply Routing:** Giftee reply endpoints accept only `(groupId, threadId, body)` — never `santaUid`. `@ssanta/backend` verifies `thread.gifteeUid === callerUid` and resolves `thread.santaUid` strictly server-side to dispatch notifications.
 
@@ -447,13 +452,13 @@ Tracks debounced post-draw wishlist update email notifications so multi-item edi
 | `gifteeUid` | `string` | Required; wishlist owner who made edits. |
 | `santaUid` | `string` | **SECRET.** Assigned Secret Santa for `gifteeUid` in `drawId` (resolved via `qaThreads` index `(drawId, gifteeUid)`). |
 | `status` | `"PENDING" \| "SENT" \| "CANCELLED"` | Required; `"PENDING"` while debouncing, `"SENT"` once claimed and dispatched by the digest worker, `"CANCELLED"` on Re-Draw, Draw Invalidation, or Group Archival. |
-| `changeCount` | `number` | Required; positive integer tracking edits batched in the current pending window (reset to `1` if re-queued from `"SENT"` to `"PENDING"`). |
+| `changeCount` | `number` | Required; positive integer tracking edits batched in the current pending window (reset to `1` if re-queued from `"SENT"` or `"CANCELLED"` to `"PENDING"`). |
 | `sendAfterAt` | `Timestamp` | Required; sliding debounce deadline (`now + WISHLIST_DIGEST_DEBOUNCE_MINUTES`, default 15 min per `A-7`). |
 | `sentAt` | `Timestamp \| null` | Required; `null` until transitioned to `"SENT"`. |
 | `updatedAt` | `Timestamp` | Required; updated on every debounce slide or status transition. |
 
 - **Delivery & Cancellation Invariants:**
-  - Enqueued only when `group.status === "DRAWN"` (active draw) and the assigned Secret Santa has `users/{santaUid}.notificationPrefs.wishlistUpdates === true` (`A-15`).
+  - Enqueued only when `group.status === "DRAWN"` (active draw), the normalized `items` array actually changed (toggling `visibility` alone does not queue a redundant digest), and the assigned Secret Santa has `users/{santaUid}.notificationPrefs.wishlistUpdates !== false` (`A-15`).
   - An external scheduler (**Cloud Scheduler** on GCP / cron on VPS, invoking the non-public internal route `POST /internal/jobs/flush-wishlist-digests` every 5 minutes per [tech-stack.md](tech-stack.md) §6) triggers the digest sweeper reliably even when Cloud Run scales to zero. The sweeper queries `collectionGroup("wishlistDigests")` where `status == "PENDING" && sendAfterAt <= now`, claims each due document inside a transaction verifying `status === "PENDING"`, `sendAfterAt <= now`, `group.status === "DRAWN"`, `group.activeDrawId === digest.drawId`, and current `wishlistUpdates === true`, atomically transitions `status` to `"SENT"`, and dispatches a single localized digest email (using an idempotency key derived from `digestId + updatedAt`).
   - Transitioning a group to `"REDRAW_REQUIRED"`, executing a Re-Draw, or archiving the group atomically transitions all `"PENDING"` digests for the prior `drawId` to `"CANCELLED"` (`A-7`).
 

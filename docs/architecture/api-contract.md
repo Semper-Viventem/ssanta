@@ -102,17 +102,17 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
   - `GET /api/v1/invites/:token`
   - `POST /api/v1/invites/code/preview`
   - `PATCH /api/v1/groups/:groupId/invite` *(emitted unconditionally for defense-in-depth, and mandatory when regenerating a previously revoked token and code)*
-  - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `POST /api/v1/groups`, and `POST /api/v1/groups/:groupId/invite/rotate`.
+  - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `PUT /api/v1/groups/:groupId/wishlists/me`, `POST /api/v1/groups`, and `POST /api/v1/groups/:groupId/invite/rotate`.
 - **Security Headers on all responses:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
 
 ### 1.7 Rate Limiting & Named Bounds
 All numeric bounds are defined as named constants in `@ssanta/shared` or backend config (never magic numbers):
 - `MIN_PARTICIPANTS_FOR_DRAW = 3` (`A-1`), `MAX_GROUP_MEMBERS = 100`, `MAX_EXCLUSIONS_PER_GROUP = 250`, `MAX_BUDGET_AMOUNT = 1_000_000_000`
-- `MAX_WISHLIST_ITEMS = 50`, `MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000`
-- `MAX_QA_MESSAGE_LENGTH = 2000`, `DEFAULT_QA_PAGE_SIZE = 50`, `MAX_QA_PAGE_SIZE = 100`
+- `MAX_WISHLIST_ITEMS = 50`, `MAX_WISHLIST_ITEM_TITLE_LENGTH = 160`, `MAX_WISHLIST_ITEM_URL_LENGTH = 2048`, `MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000`
+- `MAX_QA_MESSAGE_LENGTH = 2000`, `DEFAULT_QA_PAGE_SIZE = 50`, `MAX_QA_PAGE_SIZE = 100`, `MAX_QA_CURSOR_LENGTH = 256`
 - `INVITE_CODE_LENGTH = 8`, `INVITE_CODE_SEGMENT_LENGTH = 4`, `INVITE_CODE_SEPARATOR = '-'`, `INVITE_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ'`, `MAX_INVITE_CODE_INPUT_LENGTH = 32`, `MAX_INVITE_CODE_GENERATION_ATTEMPTS = 5`
 - `MAX_INVITE_EMAILS_PER_GROUP = 100` (per-group lifetime cap, `A-18`) and `MAX_INVITE_EMAILS_PER_REQUEST = 20` (per-request batch cap)
-- Sliding-window rate limits enforced on `POST /groups/:groupId/invite/emails`, `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages`, returning `429 RATE_LIMITED` with `Retry-After`.
+- Sliding-window rate limits enforced on `POST /groups/:groupId/invite/emails`, `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages` (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), returning `429 RATE_LIMITED` with `Retry-After`.
 
 ---
 
@@ -993,6 +993,7 @@ Fetch the caller's own per-group wishlist (if participating) and all other membe
 #### `PUT /api/v1/groups/:groupId/wishlists/me`
 Create or replace the caller's own per-group wishlist (`PR-6`, `A-2`).
 - **Auth / Role:** Authenticated + Email-Verified + Participating Group Member (`403 FORBIDDEN` for non-participating Admin per `A-6`).
+- **Cache-Control:** `no-store`.
 - **Request Body:**
   ```json
   {
@@ -1010,17 +1011,17 @@ Create or replace the caller's own per-group wishlist (`PR-6`, `A-2`).
   }
   ```
   - `visibility`: `"SANTA_ONLY" | "EVERYONE"` (UI defaults new wishlists to `"SANTA_ONLY"`, `A-2`).
-  - `items`: array (`0..MAX_WISHLIST_ITEMS` = `50`):
-    - `title`: required trimmed string (`1..160` chars).
-    - `url`: optional valid `http:`/`https:` URL (`<= 2048` chars) or `null` (rejects `javascript:`, `data:`, etc.).
+  - `items`: array (`0..MAX_WISHLIST_ITEMS` = `50`; duplicate `item.id` values (when `id` is provided) within the same request are rejected with `400 VALIDATION_ERROR`):
+    - `title`: required trimmed string (`1..MAX_WISHLIST_ITEM_TITLE_LENGTH` = `160` chars).
+    - `url`: optional valid `http:`/`https:` URL (`<= MAX_WISHLIST_ITEM_URL_LENGTH` = `2048` chars) or `null` (empty or whitespace-only input is normalized to `null`; rejects `javascript:`, `data:`, etc.).
     - `notes`: optional trimmed string (`1..MAX_WISHLIST_ITEM_NOTES_LENGTH` = `1000` chars) or `null` (empty or whitespace-only input is normalized to `null`).
     - `approxPrice`: optional strictly positive finite decimal (`> 0`, `<= MAX_BUDGET_AMOUNT`, max 2 decimal places) or `null`.
-    - `currency`: optional ISO 4217 uppercase 3-letter code (`/^[A-Z]{3}$/`) or `null`.
-    - `id` & Timestamp Preservation: whenever an incoming `item.id` matches an existing item in `wishlists/{uid}.items`, the backend preserves that item's existing `createdAt` and updates its `updatedAt`; for newly added items (omitted `id` or unrecognized entry), the backend generates a fresh opaque UUIDv4 `id` and fresh `createdAt`/`updatedAt` timestamps.
+    - `currency`: optional ISO 4217 uppercase 3-letter code (`/^[A-Z]{3}$/`) or `null` (empty or whitespace-only input is trimmed and normalized to `null`; non-empty invalid strings are rejected with `400 VALIDATION_ERROR` and `errors.wishlistItemCurrencyInvalid`). `approxPrice !== null && currency === null` is valid (inherits `group.budgetCurrency` or renders as plain decimal); `approxPrice === null && currency !== null` is rejected with `400 VALIDATION_ERROR`.
+    - `id` & Timestamp Preservation: whenever an incoming `item.id` matches an existing item in `wishlists/{uid}.items`, the backend preserves that item's existing `createdAt` and updates its `updatedAt` when the item's fields changed; for newly added items (omitted `id` or unrecognized entry), the backend generates a fresh opaque UUIDv4 `id` and fresh `createdAt`/`updatedAt` timestamps.
 - **Behavior:**
   - Rejected with `409 GROUP_ARCHIVED` if `status === "ARCHIVED"`.
   - Allowed in `OPEN`, `DRAWN`, and `REDRAW_REQUIRED`.
-  - When `status === "DRAWN"`, schedules or extends a debounced **Wishlist Updated** email digest (`A-7`) to the caller's assigned Secret Santa (honoring the Santa's `notificationPrefs.wishlistUpdates`).
+  - When `status === "DRAWN"` and the normalized `items` list actually changed (added, edited, removed, or reordered items; visibility-only toggles do not queue redundant alerts), atomically schedules or extends a debounced `PENDING` `wishlistDigests/{drawId}_{gifteeUid}` record (`A-7`) for the caller's assigned Secret Santa (honoring the Santa's `notificationPrefs.wishlistUpdates`).
 - **Response (`200 OK`):** Updated `ownWishlist` DTO.
 - **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
 - **Secrecy Notes:** Response never indicates who the caller's Secret Santa is or whether an email digest was scheduled.
@@ -1041,7 +1042,7 @@ Firestore persists `qaThreads/{threadId}.status` using `QaThreadDocumentStatus =
 | `"ARCHIVED"` | `"DRAWN"` | `"ARCHIVED"` | `200 OK` `{ asSanta, asGiftee }` (`status: "ARCHIVED"`) | `200 OK` (`status: "ARCHIVED"`, read-only) | `409 GROUP_ARCHIVED` |
 | `"ARCHIVED"` | `"REDRAW_REQUIRED"` | `"ARCHIVED"` | `200 OK` `{ asSanta: null, asGiftee: null }` *(invalidated pairings withheld)* | `200 OK` (`status: "ARCHIVED"`, read-only transcript) | `409 GROUP_ARCHIVED` |
 
-> **Prior-Round & Non-Participant Lockout:** On **both** `GET` and `POST /api/v1/groups/:groupId/qa/threads/:threadId/messages`, the backend MUST verify `thread.groupId === groupId`, `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, AND `(caller.uid === thread.santaUid || caller.uid === thread.gifteeUid)` **before** checking `group.status` write gates. Any failure (including any prior-round thread from a superseded draw or any non-participant such as a non-pair group Admin) MUST return **`404 NOT_FOUND`** on every HTTP method so neither thread IDs nor prior rounds can be probed.
+> **Prior-Round & Non-Participant Lockout:** On **both** `GET` and `POST /api/v1/groups/:groupId/qa/threads/:threadId/messages`, the backend MUST verify `caller.isParticipating === true`, `thread.groupId === groupId`, `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, AND `(caller.uid === thread.santaUid || caller.uid === thread.gifteeUid)` **before** checking `group.status` write gates or looking up any `cursor` document. Any failure (including any prior-round thread from a superseded draw or any non-participant such as a non-pair or post-draw opted-out group Admin) MUST return **`404 NOT_FOUND`** on every HTTP method so neither thread IDs, message cursors, nor prior rounds can be probed.
 
 #### `GET /api/v1/groups/:groupId/qa/threads`
 Fetch the caller's up-to-2 active-round anonymous Q&A threads, explicitly separated by role (`PR-7`).
@@ -1078,11 +1079,12 @@ Fetch the caller's up-to-2 active-round anonymous Q&A threads, explicitly separa
 
 #### `GET /api/v1/groups/:groupId/qa/threads/:threadId/messages`
 Fetch messages for a specific anonymous Q&A thread.
-- **Auth / Role:** Authenticated + Email-Verified + Group Member + **Strict Active-Round Thread Participant (`thread.drawId === group.activeDrawId && thread.status === "ACTIVE" && (caller.uid === santaUid || caller.uid === gifteeUid)`)**. Every other group member — **including other participants and a non-pair group Admin** — and every prior-round thread request strictly receives **`404 NOT_FOUND`** to prevent thread-ID or prior-round probing.
+- **Auth / Role:** Authenticated + Email-Verified + Group Member + **Strict Active-Round Thread Participant (`caller.isParticipating === true && thread.drawId === group.activeDrawId && thread.status === "ACTIVE" && (caller.uid === santaUid || caller.uid === gifteeUid)`)**. Every other group member — **including other participants, a non-pair group Admin, and a post-draw opted-out Admin** — and every prior-round thread request strictly receives **`404 NOT_FOUND`** (evaluated before any `cursor` lookup) to prevent thread-ID, message-existence, or prior-round probing.
 - **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
 - **Query Params (optional):**
-  - `limit`: integer (`1..MAX_QA_PAGE_SIZE` = `100`, default `DEFAULT_QA_PAGE_SIZE` = `50`).
-  - `cursor`: opaque pagination cursor.
+  - `limit`: strict base-10 positive integer (`1..MAX_QA_PAGE_SIZE` = `100`, default `DEFAULT_QA_PAGE_SIZE` = `50`).
+  - `cursor`: opaque base64url pagination cursor (`<= MAX_QA_CURSOR_LENGTH` = `256` chars, matching `/^[A-Za-z0-9_-]+$/`); malformed or unknown/cross-thread cursors return `400 VALIDATION_ERROR` (`errors.invalidPaginationCursor`).
+- **Ordering:** Messages are returned in chronological ascending order (`createdAt ASC`, oldest first) with `nextCursor` advancing to subsequent pages (`null` on the last page).
 - **Response (`200 OK`):**
   ```json
   {
@@ -1108,12 +1110,12 @@ Fetch messages for a specific anonymous Q&A thread.
     "nextCursor": null
   }
   ```
-- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN` *(non-member of group)*, `404 NOT_FOUND` *(unknown thread, prior-round thread, or non-participant including non-pair Admin)*.
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN` *(non-member of group)*, `404 NOT_FOUND` *(unknown thread, prior-round thread, or non-participant including non-pair or post-draw opted-out Admin)*.
 - **Secrecy Notes:** **ZERO** sender UIDs, emails, display names, or avatars in any message DTO. Prior-round threads strictly return `404 NOT_FOUND` (`A-4`).
 
 #### `POST /api/v1/groups/:groupId/qa/threads/:threadId/messages`
 Send an anonymous message or reply within a Q&A thread.
-- **Auth / Role:** Authenticated + Email-Verified + Group Member + **Strict Active-Round Thread Participant (`thread.drawId === group.activeDrawId && thread.status === "ACTIVE" && (caller.uid === santaUid || caller.uid === gifteeUid)`)**.
+- **Auth / Role:** Authenticated + Email-Verified + Group Member + **Strict Active-Round Thread Participant (`caller.isParticipating === true && thread.drawId === group.activeDrawId && thread.status === "ACTIVE" && (caller.uid === santaUid || caller.uid === gifteeUid)`)**.
 - **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
 - **Request Body:**
   ```json
@@ -1124,9 +1126,9 @@ Send an anonymous message or reply within a Q&A thread.
   - `body`: required trimmed non-empty string (`1..MAX_QA_MESSAGE_LENGTH` = `2000` chars).
   - **NEVER** accepts `santaUid`, `gifteeUid`, `recipientUid`, or `senderRole` from the client.
 - **Behavior:**
-  - Enforces `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, and strict pair participation **first**; any non-participant (including a non-pair group Admin) and any prior-round thread strictly receives **`404 NOT_FOUND`**.
+  - Enforces `caller.isParticipating === true`, `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, and strict pair participation **first**; any non-participant (including a non-pair or post-draw opted-out group Admin) and any prior-round thread strictly receives **`404 NOT_FOUND`**.
   - Once active-round participation is verified, allowed strictly when `group.status === "DRAWN"` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `REDRAW_REQUIRED` / wire status `"PAUSED"`).
-  - Enforces per-user Q&A rate limit (`429 RATE_LIMITED`).
+  - Enforces per-UID Q&A rate limit (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min -> `429 RATE_LIMITED` with `Retry-After`).
   - Resolves sender role and counterpart strictly server-side, stores message with opaque random `id`, and triggers localized **New Anonymous Q&A Message** email via `NotificationSender` (honoring counterpart's `notificationPrefs.anonymousQa`). When notifying the Giftee, email `From`, `Reply-To`, subject, body, and deep link MUST omit all Santa identity fields (`PR-7`).
 - **Response (`201 Created`):**
   ```json
@@ -1138,7 +1140,7 @@ Send an anonymous message or reply within a Q&A thread.
     "createdAt": "2026-12-07T20:20:00.000Z"
   }
   ```
-- **Status Codes:** `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN` *(non-member of group)*, `404 NOT_FOUND` *(unknown thread, prior-round thread, or non-participant including non-pair Admin)*, `409 CONFLICT`, `409 GROUP_ARCHIVED`, `429 RATE_LIMITED`.
+- **Status Codes:** `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN` *(non-member of group)*, `404 NOT_FOUND` *(unknown thread, prior-round thread, or non-participant including non-pair or post-draw opted-out Admin)*, `409 CONFLICT`, `409 GROUP_ARCHIVED`, `429 RATE_LIMITED`.
 - **Secrecy Notes:** Response contains zero UIDs; backend never logs message `body` or `santaUid`.
 
 ---
@@ -1160,6 +1162,6 @@ Every endpoint implementation in Milestones `M2`–`M5` **MUST** ship with autom
 | **T-09** | M3 | `GET /groups/:groupId/my-assignment` | (a) Participating member in `DRAWN`; (b) Non-participating Admin; (c) Member in `OPEN` or `REDRAW_REQUIRED` | (a) `200 OK`; (b) `404 NOT_FOUND`; (c) `409 CONFLICT` | `200` response sets **`Cache-Control: no-store`** and contains strictly caller's single giftee (zero Santa identity or other pairs). |
 | **T-10** | M3 | `PATCH /invite` (`inviteEnabled: true`), `DELETE /members/:uid`, `PATCH /admin-participation`, `POST /leave` | (a) Admin mutating `DRAWN` roster without `confirmRedrawRequired: true`; (b) Admin mutating with `true`; (c) Member calling `/leave` in `DRAWN` or Admin calling `/leave` | (a) `409 CONFLICT`; (b) `200` + `status: "REDRAW_REQUIRED"`; (c) `409 CONFLICT` | Post-draw membership edits require confirmation, transition to `REDRAW_REQUIRED`, cancel all `PENDING` `wishlistDigests` for `activeDrawId`, pause Q&A, and atomically clean up orphaned exclusions (`PR-3`, `PR-4`, `A-7`, `A-9`). |
 | **T-11** | M4 | `GET /groups/:groupId/wishlists`, `PUT /groups/:groupId/wishlists/me` | (a) Other member or non-Santa Admin (even post-`disclose`) querying `SANTA_ONLY` wishlist; (b) Non-owner pre-draw or in `REDRAW_REQUIRED`; (c) Assigned Santa in `DRAWN`; (d) Non-participating Admin editing or viewing hidden draft | `SANTA_ONLY` omitted for (a)/(b); returned only for (c); `403 FORBIDDEN` on `PUT` for non-participating Admin | Server strips unauthorized `SANTA_ONLY` wishlists completely; Re-Draw atomically transfers `SANTA_ONLY` access and cancels prior pending debounced digests (`PR-6`, `A-6`, `A-7`). |
-| **T-12** | M4 | `GET /qa/threads`, `GET/POST /qa/threads/:threadId/messages` | (a) Giftee reading `asGiftee` thread & messages; (b) Giftee replying; (c) Third-party member or non-pair group `ADMIN`; (d) `GET` or `POST` on prior-round thread after Re-Draw; (e) `GET /qa/threads` in `REDRAW_REQUIRED` / `POST` in `REDRAW_REQUIRED` or `ARCHIVED` | (a)/(b) `200`/`201`; (c)/(d) strictly `404 NOT_FOUND`; (e) `200` `{ asSanta: null, asGiftee: null }` on `GET /qa/threads`, `409 CONFLICT` / `409 GROUP_ARCHIVED` on `POST` | All Q&A responses set **`Cache-Control: no-store`**; zero `santaUid`/`email`/`displayName`/`avatarUrl` in Giftee DTOs or outbound email payloads; `threadId` & message `id` are opaque (`PR-7`, `A-4`). |
+| **T-12** | M4 | `GET /qa/threads`, `GET/POST /qa/threads/:threadId/messages` | (a) Giftee reading `asGiftee` thread & messages; (b) Giftee replying; (c) Third-party member, non-pair group `ADMIN`, or post-draw opted-out `ADMIN`; (d) `GET` or `POST` on prior-round thread after Re-Draw; (e) `GET /qa/threads` in `REDRAW_REQUIRED` / `POST` in `REDRAW_REQUIRED` or `ARCHIVED` | (a)/(b) `200`/`201`; (c)/(d) strictly `404 NOT_FOUND`; (e) `200` `{ asSanta: null, asGiftee: null }` on `GET /qa/threads`, `409 CONFLICT` / `409 GROUP_ARCHIVED` on `POST` | All Q&A responses set **`Cache-Control: no-store`**; zero `santaUid`/`email`/`displayName`/`avatarUrl` in Giftee DTOs or outbound email payloads; `threadId` & message `id` are opaque (`PR-7`, `A-4`, `A-6`). |
 | **T-13** | M2–M5 | All mutating endpoints when `status === "ARCHIVED"` | Group `ADMIN` and `MEMBER` | `409 GROUP_ARCHIVED` (except `POST /unarchive` & confirmed `DELETE /groups/:groupId`) | Archival enforces strict read-only state reversibly (`A-16`). |
 | **T-14** | M2–M5 | All `4xx` / `5xx` responses & backend logger spy | Invalid payloads, auth failures, simulated internal error | Standardized `{ error: { code, messageKey, details? } }` | Zero stack traces, zero hardcoded user-facing prose, zero PII/emails/tokens/assignments/Q&A bodies in responses or logs (`architecture-guidelines.md` §5.3). |
