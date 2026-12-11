@@ -1,4 +1,5 @@
 export const MIN_PARTICIPANTS_FOR_DRAW = 3;
+export const MAX_REJECTION_SAMPLING_ATTEMPTS = 256;
 export const MAX_GROUP_MEMBERS = 100;
 export const MAX_EXCLUSIONS_PER_GROUP = 250;
 export const MAX_WISHLIST_ITEMS = 50;
