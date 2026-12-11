@@ -1,13 +1,19 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import { AesGcmInviteTokenCipher } from '../adapters/aes-gcm-invite-token-cipher.js';
 import { ConsoleNotificationSender } from '../adapters/console-notification-sender.js';
+import { InMemoryRateLimiter } from '../adapters/in-memory-rate-limiter.js';
 import { AppError } from '../application/app-error.js';
 import type { ServerConfig } from '../config/env.js';
 import { createLoggerOptions } from '../config/logger.js';
 import { SystemClock, type Clock } from '../ports/clock.js';
+import type { GroupRepository } from '../ports/group-repository.js';
+import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { NotificationSender } from '../ports/notification-sender.js';
+import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
 import { registerErrorHandling } from './error-mapper.js';
+import { registerGroupRoutes } from './groups-route.js';
 import { registerHealthRoute } from './health-route.js';
 import { registerMeRoutes } from './me-route.js';
 
@@ -31,11 +37,36 @@ const UNCONFIGURED_USER_PROFILE_REPOSITORY: UserProfileRepository = {
   updateWithMemberSnapshotFanout: () => Promise.reject(createUnconfiguredDependencyError()),
 };
 
+const rejectUnconfigured = (): Promise<never> =>
+  Promise.reject(createUnconfiguredDependencyError());
+
+const UNCONFIGURED_GROUP_REPOSITORY: GroupRepository = {
+  listUserGroups: rejectUnconfigured,
+  findGroupDetail: rejectUnconfigured,
+  createGroup: rejectUnconfigured,
+  updateGroup: rejectUnconfigured,
+  archiveGroup: rejectUnconfigured,
+  unarchiveGroup: rejectUnconfigured,
+  deleteGroup: rejectUnconfigured,
+  findInvitePreviewByTokenHash: rejectUnconfigured,
+  joinGroupByTokenHash: rejectUnconfigured,
+  getGroupInviteRecord: rejectUnconfigured,
+  rotateGroupInvite: rejectUnconfigured,
+  revokeGroupInvite: rejectUnconfigured,
+  updateGroupInviteEnabled: rejectUnconfigured,
+  leaveGroup: rejectUnconfigured,
+  removeMember: rejectUnconfigured,
+  updateAdminParticipation: rejectUnconfigured,
+};
+
 declare module 'fastify' {
   interface FastifyInstance {
     notificationSender: NotificationSender;
     tokenVerifier: TokenVerifier;
     userProfileRepository: UserProfileRepository;
+    groupRepository: GroupRepository;
+    inviteTokenCipher: InviteTokenCipher;
+    rateLimiter: RateLimiter;
   }
 }
 
@@ -45,6 +76,9 @@ export interface ServerDependencies {
   readonly notificationSender?: NotificationSender;
   readonly tokenVerifier?: TokenVerifier;
   readonly userProfileRepository?: UserProfileRepository;
+  readonly groupRepository?: GroupRepository;
+  readonly inviteTokenCipher?: InviteTokenCipher;
+  readonly rateLimiter?: RateLimiter;
   readonly logger?: FastifyBaseLogger;
 }
 
@@ -67,14 +101,30 @@ export function buildServer(dependencies: ServerDependencies): FastifyInstance {
   const tokenVerifier = dependencies.tokenVerifier ?? UNCONFIGURED_TOKEN_VERIFIER;
   const userProfileRepository =
     dependencies.userProfileRepository ?? UNCONFIGURED_USER_PROFILE_REPOSITORY;
+  const groupRepository = dependencies.groupRepository ?? UNCONFIGURED_GROUP_REPOSITORY;
+  const inviteTokenCipher =
+    dependencies.inviteTokenCipher ??
+    new AesGcmInviteTokenCipher(dependencies.config.inviteTokenEncryptionKey);
+  const rateLimiter = dependencies.rateLimiter ?? new InMemoryRateLimiter(clock);
 
   server.decorate('notificationSender', notificationSender);
   server.decorate('tokenVerifier', tokenVerifier);
   server.decorate('userProfileRepository', userProfileRepository);
+  server.decorate('groupRepository', groupRepository);
+  server.decorate('inviteTokenCipher', inviteTokenCipher);
+  server.decorate('rateLimiter', rateLimiter);
   registerSecurityHeaders(server);
   registerErrorHandling(server);
   registerHealthRoute(server, clock);
   registerMeRoutes(server, { clock, tokenVerifier, userProfileRepository });
+  registerGroupRoutes(server, {
+    appBaseUrl: dependencies.config.appBaseUrl,
+    clock,
+    tokenVerifier,
+    userProfileRepository,
+    groupRepository,
+    inviteTokenCipher,
+  });
 
   return server;
 }
