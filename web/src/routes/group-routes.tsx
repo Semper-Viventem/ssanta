@@ -1,16 +1,31 @@
 import type { CreateGroupResponse, Locale } from '@ssanta/shared';
 import { useCallback, type ReactElement } from 'react';
-import { useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import type { GroupsApiClient } from '../adapters/groups-client';
+import { useAuth } from '../state/AuthContext';
+import { buildAuthRedirectUrl } from '../state/return-to';
 import { useCreateGroupForm } from '../state/use-create-group-form';
+import { useGroupDetail, type InitialInviteCredentials } from '../state/use-group-detail';
 import { useGroupsList } from '../state/use-groups-list';
 import { useHealthCheck, type HealthFetcher } from '../state/use-health-check';
+import { useInvitePreview } from '../state/use-invite-preview';
 import { CreateGroupPage } from '../ui/CreateGroupPage';
 import { DashboardPage } from '../ui/DashboardPage';
+import { GroupDetailPage } from '../ui/GroupDetailPage';
+import { InvitePage, type InvitePageAuthMode } from '../ui/InvitePage';
 import type { TranslateFn } from '../ui/types';
 
 export interface InitialInviteNavState {
-  readonly initialInvite: { readonly inviteToken: string; readonly inviteUrl: string };
+  readonly initialInvite: InitialInviteCredentials;
+}
+
+function readInitialInvite(state: unknown): InitialInviteCredentials | null {
+  const inv = (state as Partial<InitialInviteNavState> | null)?.initialInvite;
+  if (!inv || typeof inv !== 'object') return null;
+  const { inviteToken: tok, inviteUrl: url } = inv as Record<string, unknown>;
+  return typeof tok === 'string' && tok && typeof url === 'string' && url
+    ? { inviteToken: tok, inviteUrl: url }
+    : null;
 }
 
 export function DashboardRoute(p: {
@@ -45,4 +60,66 @@ export function CreateGroupRoute({
     [navigate],
   );
   return <CreateGroupPage form={useCreateGroupForm(groupsApiClient, onCreated)} t={t} />;
+}
+
+export function GroupDetailRoute(p: {
+  readonly locale: Locale;
+  readonly groupsApiClient: GroupsApiClient;
+  readonly t: TranslateFn;
+}): ReactElement {
+  const { groupId = '' } = useParams();
+  const loc = useLocation();
+  const navigate = useNavigate();
+  const onClearInitialInvite = useCallback(
+    () => void navigate(loc.pathname, { replace: true, state: null }),
+    [navigate, loc.pathname],
+  );
+  const onGroupDeletedOrLeft = useCallback(() => void navigate('/', { replace: true }), [navigate]);
+  const detail = useGroupDetail({
+    groupId,
+    groupsApiClient: p.groupsApiClient,
+    initialInvite: readInitialInvite(loc.state),
+    onClearInitialInvite,
+    onGroupDeletedOrLeft,
+  });
+  return <GroupDetailPage state={detail} locale={p.locale} t={p.t} />;
+}
+
+export function InviteRoute(p: {
+  readonly locale: Locale;
+  readonly groupsApiClient: GroupsApiClient;
+  readonly t: TranslateFn;
+}): ReactElement {
+  const { token = '' } = useParams();
+  const auth = useAuth();
+  const navigate = useNavigate();
+  const invitePath = `/invite/${encodeURIComponent(token)}`;
+  const isBusy = auth.status === 'initializing' || auth.status === 'loading-profile';
+  const isAuth = auth.status === 'authenticated' && auth.profile !== null;
+  const isVerified = isAuth && auth.profile.emailVerified;
+  const toGroup = useCallback(
+    (gid: string) => void navigate(`/groups/${encodeURIComponent(gid)}`, { replace: true }),
+    [navigate],
+  );
+  const previewState = useInvitePreview({
+    token,
+    isVerified,
+    groupsApiClient: p.groupsApiClient,
+    onAlreadyMember: toGroup,
+    onJoined: toGroup,
+  });
+  if (isAuth && !auth.profile.emailVerified) {
+    return <Navigate to={buildAuthRedirectUrl(invitePath, '', '/verify-email')} replace />;
+  }
+  const authMode: InvitePageAuthMode = isBusy
+    ? 'auth-loading'
+    : isVerified
+      ? 'verified'
+      : 'unauthenticated';
+  return (
+    <InvitePage
+      {...{ authMode, previewState, locale: p.locale, t: p.t }}
+      signInUrl={buildAuthRedirectUrl(invitePath)}
+    />
+  );
 }

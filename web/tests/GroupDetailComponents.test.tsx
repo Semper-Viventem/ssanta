@@ -1,0 +1,209 @@
+import * as S from '@ssanta/shared';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { createWebI18n } from '../src/adapters/i18n';
+import { formatBudget, formatExchangeDate } from '../src/state/formatters';
+import { ConfirmActionDialog } from '../src/ui/ConfirmActionDialog';
+import { GroupAdminSettingsPanel } from '../src/ui/GroupAdminSettingsPanel';
+import { GroupHeaderCard } from '../src/ui/GroupHeaderCard';
+import { GroupMemberList } from '../src/ui/GroupMemberList';
+import type { TranslateFn } from '../src/ui/types';
+
+const en = S.I18N_RESOURCES.en.translation;
+const i18n = createWebI18n('en');
+const tr: TranslateFn = (k, p) => (p ? i18n.t(k, p) : i18n.t(k));
+const TS = '2026-12-10T18:30:00.000Z';
+const META = {
+  inviteEnabled: true,
+  hasActiveToken: true,
+  inviteEmailCount: 0,
+  inviteEmailCap: 100,
+};
+const ADM: S.GroupMember = {
+  uid: 'u-a',
+  displayName: 'Alice Admin',
+  avatarUrl: 'https://cdn.example/a.png',
+  role: 'ADMIN',
+  isParticipating: false,
+  joinedAt: TS,
+};
+const BOB: S.GroupMember = {
+  ...ADM,
+  uid: 'u-b',
+  displayName: 'Bob Builder',
+  avatarUrl: null,
+  role: 'MEMBER',
+  isParticipating: true,
+};
+const BASE: S.GroupDetail = {
+  id: 'g1',
+  name: 'Office Santa',
+  description: 'Handmade gifts',
+  status: 'OPEN',
+  preArchiveStatus: null,
+  budgetAmount: 50,
+  budgetCurrency: 'USD',
+  exchangeDate: '2026-12-24',
+  createdAt: TS,
+  updatedAt: TS,
+  currentUser: { uid: 'u-a', role: 'ADMIN', isParticipating: false },
+  members: [ADM, BOB],
+  participatingCount: 1,
+  activeDrawRound: null,
+  invite: META,
+};
+const grp = (o?: Partial<S.GroupDetail>): S.GroupDetail => ({ ...BASE, ...o });
+const DRAWN = grp({
+  status: 'DRAWN',
+  activeDrawRound: { drawId: 'd1', roundNumber: 2, drawnAt: TS },
+});
+const MEM = grp({
+  currentUser: { uid: 'u-b', role: 'MEMBER', isParticipating: true },
+  invite: null,
+});
+const btn = (n: string, r?: HTMLElement) =>
+  (r ? within(r) : screen).getByRole('button', { name: n });
+const noBtn = (n: string) =>
+  expect(screen.queryByRole('button', { name: n })).not.toBeInTheDocument();
+
+describe('ConfirmActionDialog focus management & GroupAdminSettingsPanel sync', () => {
+  it('moves focus into dialog, traps Tab/Shift+Tab, and restores focus on close', async () => {
+    const u = userEvent.setup();
+    const p = {
+      title: 'Confirm',
+      description: 'Are you sure?',
+      confirmLabel: 'Proceed',
+      onCancel: vi.fn(),
+      onConfirm: vi.fn(),
+      t: tr,
+    };
+    const Harness = ({ open }: { open: boolean }) => (
+      <div>
+        <button type="button">Trigger</button>
+        <ConfirmActionDialog {...p} open={open} />
+      </div>
+    );
+    const v = render(<Harness open={false} />);
+    const trigger = btn('Trigger');
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    v.rerender(<Harness open={true} />);
+    const dlg = screen.getByRole('dialog');
+    const [cancelBtn, confirmBtn] = [btn(en.common.cancel, dlg), btn('Proceed', dlg)];
+    expect(document.activeElement).toBe(cancelBtn);
+
+    await u.tab();
+    expect(document.activeElement).toBe(confirmBtn);
+    await u.tab();
+    expect(document.activeElement).toBe(cancelBtn);
+    await u.tab({ shift: true });
+    expect(document.activeElement).toBe(confirmBtn);
+
+    v.rerender(<Harness open={false} />);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('preserves unsaved GroupAdminSettingsPanel edits across unrelated updates and resets saved on status change', async () => {
+    const u = userEvent.setup();
+    const onSave = vi.fn(async () => ({ ok: true }) as const);
+    const onToggle = vi.fn();
+    const v = render(
+      <GroupAdminSettingsPanel
+        group={BASE}
+        isBusy={false}
+        onSave={onSave}
+        onToggleParticipation={onToggle}
+        t={tr}
+      />,
+    );
+    const nameInput = screen.getByLabelText(en.groups.nameLabel) as HTMLInputElement;
+    await u.clear(nameInput);
+    await u.type(nameInput, 'Unsaved Title');
+    v.rerender(
+      <GroupAdminSettingsPanel
+        group={{ ...BASE, invite: { ...META, inviteEnabled: false }, members: [ADM] }}
+        isBusy={false}
+        onSave={onSave}
+        onToggleParticipation={onToggle}
+        t={tr}
+      />,
+    );
+    expect(nameInput.value).toBe('Unsaved Title');
+
+    await u.click(btn(en.groups.saveChanges));
+    expect(await screen.findByText(en.groups.savedNotice)).toBeInTheDocument();
+    v.rerender(
+      <GroupAdminSettingsPanel
+        group={{ ...BASE, name: 'Unsaved Title', status: 'ARCHIVED' }}
+        isBusy={false}
+        onSave={onSave}
+        onToggleParticipation={onToggle}
+        t={tr}
+      />,
+    );
+    expect(screen.queryByText(en.groups.savedNotice)).not.toBeInTheDocument();
+  });
+});
+
+describe('ConfirmActionDialog & GroupDetail cards', () => {
+  it('handles dialog Escape, cancel/confirm, and busy lockout', async () => {
+    const u = userEvent.setup();
+    const [onCancel, onConfirm] = [vi.fn(), vi.fn()];
+    const p = { title: 'T', description: 'D', confirmLabel: 'Go', onCancel, onConfirm, t: tr };
+    const { rerender } = render(<ConfirmActionDialog {...p} open={false} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    rerender(<ConfirmActionDialog {...p} open={true} variant="danger" />);
+    const dlg = screen.getByRole('dialog');
+    expect(dlg).toHaveAttribute('aria-modal', 'true');
+    await u.click(btn(en.common.cancel, dlg));
+    await u.click(btn('Go', dlg));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(2);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    onCancel.mockClear();
+    rerender(<ConfirmActionDialog {...p} open={true} isBusy={true} />);
+    expect(btn(en.common.cancel)).toBeDisabled();
+    expect(btn(en.auth.submitting)).toBeDisabled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('confirm-dialog-backdrop'));
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('renders GroupHeaderCard and enforces GroupMemberList role/status actions', async () => {
+    const u = userEvent.setup();
+    const [b, d] = [formatBudget(50, 'USD', 'en')!, formatExchangeDate('2026-12-24', 'en')!];
+    const h = render(<GroupHeaderCard group={DRAWN} locale="en" t={tr} />);
+    const exp = ['Office Santa', en.groups.status.DRAWN, en.dashboard.nonParticipatingBadge, b, d];
+    exp.forEach((s) => expect(screen.getByText(s)).toBeInTheDocument());
+    expect(screen.getByTestId('active-draw-round')).toHaveTextContent('#2');
+    const nil = { description: null, budgetAmount: null, budgetCurrency: null, exchangeDate: null };
+    const rr = grp({ ...nil, status: 'REDRAW_REQUIRED' });
+    h.rerender(<GroupHeaderCard group={rr} locale="en" t={tr} />);
+    expect(screen.getByRole('status')).toHaveTextContent(en.groups.redrawRequiredNotice);
+    h.rerender(<GroupHeaderCard group={grp({ status: 'ARCHIVED' })} locale="en" t={tr} />);
+    expect(screen.getByRole('status')).toHaveTextContent(en.groups.archivedReadOnlyNotice);
+    h.unmount();
+    const [onRemove, onLeave] = [vi.fn(), vi.fn()];
+    const p = { onRequestRemoveMember: onRemove, onRequestLeaveGroup: onLeave, t: tr };
+    const m = render(<GroupMemberList group={BASE} {...p} />);
+    const img = screen.getByRole('img', { name: 'Alice Admin' });
+    expect(img).toHaveAttribute('referrerPolicy', 'no-referrer');
+    expect(screen.getByRole('img', { name: 'Bob Builder' })).toHaveTextContent('BB');
+    const rmBtns = screen.getAllByRole('button', { name: en.members.removeButton });
+    expect(rmBtns).toHaveLength(1);
+    noBtn(en.members.leaveButton);
+    await u.click(rmBtns[0]!);
+    expect(onRemove).toHaveBeenCalledWith(BOB);
+    m.rerender(<GroupMemberList group={grp({ status: 'ARCHIVED' })} {...p} />);
+    noBtn(en.members.removeButton);
+    m.rerender(<GroupMemberList group={MEM} {...p} />);
+    noBtn(en.members.removeButton);
+    await u.click(btn(en.members.leaveButton));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    m.rerender(<GroupMemberList group={{ ...MEM, status: 'DRAWN' }} {...p} />);
+    noBtn(en.members.leaveButton);
+    expect(screen.getByText(en.members.leaveDisabledPostDraw)).toBeInTheDocument();
+  });
+});
