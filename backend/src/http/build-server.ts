@@ -15,7 +15,9 @@ import type { UserProfileRepository } from '../ports/user-profile-repository.js'
 import { registerErrorHandling } from './error-mapper.js';
 import { registerGroupRoutes } from './groups-route.js';
 import { registerHealthRoute } from './health-route.js';
+import { registerInviteRoutes } from './invites-route.js';
 import { registerMeRoutes } from './me-route.js';
+import { registerMemberRoutes } from './members-route.js';
 
 const HTTP_STATUS_INTERNAL_SERVER_ERROR = 500;
 const CONTENT_TYPE_OPTIONS_HEADER = 'X-Content-Type-Options';
@@ -125,6 +127,16 @@ export function buildServer(dependencies: ServerDependencies): FastifyInstance {
     groupRepository,
     inviteTokenCipher,
   });
+  registerInviteRoutes(server, {
+    appBaseUrl: dependencies.config.appBaseUrl,
+    clock,
+    tokenVerifier,
+    userProfileRepository,
+    groupRepository,
+    inviteTokenCipher,
+    rateLimiter,
+  });
+  registerMemberRoutes(server, { clock, tokenVerifier, groupRepository });
 
   return server;
 }

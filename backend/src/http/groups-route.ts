@@ -10,13 +10,13 @@ import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
 import { createRequireAuthenticatedUser, requireVerifiedEmail } from './auth-hook.js';
 
-const HTTP_OK = 200;
+export const HTTP_OK = 200;
 const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const CACHE_CONTROL = 'Cache-Control';
-const CACHE_NO_STORE = 'no-store';
-const CACHE_PRIVATE_NO_CACHE = 'private, no-cache';
-const EMPTY_BODY_SCHEMA = z.object({}).strict();
+export const HTTP_NO_CONTENT = 204;
+export const CACHE_CONTROL = 'Cache-Control';
+export const CACHE_NO_STORE = 'no-store';
+export const CACHE_PRIVATE_NO_CACHE = 'private, no-cache';
+export const EMPTY_BODY_SCHEMA = z.object({}).strict();
 
 export interface GroupsRouteDependencies {
   readonly appBaseUrl: string;
@@ -27,20 +27,22 @@ export interface GroupsRouteDependencies {
   readonly inviteTokenCipher: InviteTokenCipher;
 }
 
-const sendJson = (
+export const sendJson = (
   reply: FastifyReply,
   status: number,
   payload: unknown,
   cacheControl = CACHE_PRIVATE_NO_CACHE,
 ): FastifyReply => reply.code(status).header(CACHE_CONTROL, cacheControl).send(payload);
 
+export const requireAuthUser = (req: FastifyRequest) => {
+  if (!req.authUser) throw unauthenticatedError();
+  return req.authUser;
+};
+
 export function registerGroupRoutes(server: FastifyInstance, deps: GroupsRouteDependencies): void {
   const preHandler = [createRequireAuthenticatedUser(deps.tokenVerifier), requireVerifiedEmail];
   const itemPath = `${GROUPS_ENDPOINT_PATH}/:groupId`;
-  const authUser = (req: FastifyRequest) => {
-    if (!req.authUser) throw unauthenticatedError();
-    return req.authUser;
-  };
+  const authUser = requireAuthUser;
   const itemCtx = (req: FastifyRequest) => ({
     authUser: authUser(req),
     groupId: GroupIdParamsSchema.parse(req.params).groupId,

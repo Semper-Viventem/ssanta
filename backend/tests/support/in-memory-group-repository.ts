@@ -16,11 +16,19 @@ export interface FakeGroupRecord {
   inviteEmailCount: number;
   activeDrawRound: Shared.ActiveDrawRound | null;
   members: Map<string, Shared.GroupMember>;
+  exclusions: Array<readonly [string, string]>;
 }
 
-const notImplemented = (): Promise<never> => Promise.reject(new Error('Not implemented in PR 3'));
+const ok = <T>(v: T): Promise<T> => Promise.resolve(v);
 const isDrawn = (m: GroupMeta) =>
   m.status === 'DRAWN' || (m.status === 'ARCHIVED' && m.preArchiveStatus === 'DRAWN');
+const countParticipating = (g: FakeGroupRecord) =>
+  [...g.members.values()].filter((m) => m.isParticipating).length;
+const purgeMemberExclusions = (g: FakeGroupRecord, uid: string): number => {
+  const before = g.exclusions.length;
+  g.exclusions = g.exclusions.filter(([a, b]) => a !== uid && b !== uid);
+  return before - g.exclusions.length;
+};
 
 function toDetail(g: FakeGroupRecord, c: Shared.GroupMember): Shared.GroupDetail {
   const members = [...g.members.values()].sort((a, b) =>
@@ -52,6 +60,10 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
 
   public seedMember(groupId: string, member: Shared.GroupMember): void {
     this.groups.get(groupId)?.members.set(member.uid, member);
+  }
+
+  public seedExclusion(groupId: string, uidA: string, uidB: string): void {
+    this.groups.get(groupId)?.exclusions.push([uidA, uidB]);
   }
 
   public seedDrawRound(groupId: string, round: Shared.ActiveDrawRound): void {
@@ -131,6 +143,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
       inviteEmailCount: 0,
       activeDrawRound: null,
       members: new Map([[admin.uid, admin]]),
+      exclusions: [],
     };
     this.groups.set(i.groupId, record);
     this.tokenIndex.set(i.inviteToken.tokenHash, i.groupId);
@@ -187,13 +200,137 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     return Promise.resolve();
   }
 
-  public findInvitePreviewByTokenHash = notImplemented;
-  public joinGroupByTokenHash = notImplemented;
-  public getGroupInviteRecord = notImplemented;
-  public rotateGroupInvite = notImplemented;
-  public revokeGroupInvite = notImplemented;
-  public updateGroupInviteEnabled = notImplemented;
-  public leaveGroup = notImplemented;
-  public removeMember = notImplemented;
-  public updateAdminParticipation = notImplemented;
+  private mutable(id: string, uid: string): FakeGroupRecord {
+    const g = this.requireAdmin(id, uid);
+    if (g.meta.status === 'ARCHIVED') throw Errors.groupArchivedError();
+    return g;
+  }
+  private setToken(g: FakeGroupRecord, tok: Repo.GeneratedInviteToken | null): void {
+    if (g.inviteTokenHash !== null) this.tokenIndex.delete(g.inviteTokenHash);
+    g.inviteTokenHash = tok?.tokenHash ?? null;
+    g.inviteTokenCiphertext = tok?.tokenCiphertext ?? null;
+    if (tok) this.tokenIndex.set(tok.tokenHash, g.meta.id);
+  }
+  private postDraw(g: FakeGroupRecord, confirm: boolean, now: Date): Shared.GroupStatus {
+    const status = g.meta.status === 'DRAWN' ? 'REDRAW_REQUIRED' : g.meta.status;
+    if (g.meta.status === 'DRAWN' && !confirm)
+      throw Errors.conflictError('errors.redrawConfirmationRequired');
+    g.meta = { ...g.meta, status, updatedAt: now.toISOString() };
+    return status;
+  }
+
+  public findInvitePreviewByTokenHash(hash: string, uid: string) {
+    this.callCount += 1;
+    const g = this.groups.get(this.tokenIndex.get(hash) ?? '');
+    if (!g) return ok(null);
+    const alreadyMember = g.members.has(uid);
+    const open = g.meta.status === 'OPEN' || g.meta.status === 'REDRAW_REQUIRED';
+    const { id: groupId, createdAt: _c, updatedAt: _u, preArchiveStatus: _p, ...rest } = g.meta;
+    void [_c, _u, _p];
+    const organizerDisplayName = g.members.get(g.adminUid)?.displayName ?? '';
+    const canJoin =
+      !alreadyMember && g.inviteEnabled && open && g.members.size < Shared.MAX_GROUP_MEMBERS;
+    const info = { organizerDisplayName, inviteEnabled: g.inviteEnabled, alreadyMember, canJoin };
+    return ok({ groupId, ...rest, ...info });
+  }
+  public joinGroupByTokenHash(hash: string, m: Repo.MemberSnapshotInput, now: Date) {
+    this.callCount += 1;
+    const g = this.groups.get(this.tokenIndex.get(hash) ?? '');
+    if (!g) throw Errors.notFoundError();
+    const groupId = g.meta.id;
+    if (g.members.has(m.uid)) return ok({ groupId, joined: false, alreadyMember: true });
+    if (g.meta.status === 'ARCHIVED') throw Errors.groupArchivedError();
+    if (!g.inviteEnabled || g.meta.status === 'DRAWN') throw Errors.inviteDisabledError();
+    if (g.members.size >= Shared.MAX_GROUP_MEMBERS) throw Errors.conflictError('errors.groupFull');
+    const joinedAt = now.toISOString();
+    g.meta = { ...g.meta, updatedAt: joinedAt };
+    g.members.set(m.uid, { ...m, role: 'MEMBER', isParticipating: true, joinedAt });
+    return ok({ groupId, joined: true, alreadyMember: false });
+  }
+  public getGroupInviteRecord(id: string, uid: string) {
+    this.callCount += 1;
+    const { meta, inviteEnabled, inviteTokenCiphertext, inviteEmailCount } = this.requireAdmin(
+      id,
+      uid,
+    );
+    const inviteEmailCap = Shared.MAX_INVITE_EMAILS_PER_GROUP;
+    const a = { groupId: meta.id, inviteEnabled, inviteTokenCiphertext };
+    return ok({ ...a, inviteEmailCount, inviteEmailCap });
+  }
+  public rotateGroupInvite(id: string, uid: string, next: Repo.GeneratedInviteToken, now: Date) {
+    this.callCount += 1;
+    const g = this.mutable(id, uid);
+    this.setToken(g, next);
+    const rotatedAt = now.toISOString();
+    g.meta = { ...g.meta, updatedAt: rotatedAt };
+    return ok({ inviteEnabled: g.inviteEnabled, rotatedAt });
+  }
+  public revokeGroupInvite(id: string, uid: string, now: Date) {
+    this.callCount += 1;
+    const g = this.mutable(id, uid);
+    this.setToken(g, null);
+    g.inviteEnabled = false;
+    g.meta = { ...g.meta, updatedAt: now.toISOString() };
+    const off = { inviteEnabled: false as const, hasActiveToken: false as const };
+    return ok({ groupId: g.meta.id, ...off });
+  }
+  public updateGroupInviteEnabled(
+    id: string,
+    uid: string,
+    i: Repo.UpdateInviteEnabledInput,
+    gen: () => Repo.GeneratedInviteToken,
+    now: Date,
+  ) {
+    this.callCount += 1;
+    const g = this.mutable(id, uid);
+    const status = i.inviteEnabled ? this.postDraw(g, i.confirmRedrawRequired, now) : g.meta.status;
+    if (!i.inviteEnabled) g.meta = { ...g.meta, updatedAt: now.toISOString() };
+    const generatedFreshToken = i.inviteEnabled && g.inviteTokenHash === null;
+    if (generatedFreshToken) this.setToken(g, gen());
+    g.inviteEnabled = i.inviteEnabled;
+    const base = { groupId: g.meta.id, status, inviteEnabled: g.inviteEnabled };
+    return ok({ ...base, hasActiveToken: g.inviteTokenHash !== null, generatedFreshToken });
+  }
+  public leaveGroup(id: string, uid: string, now: Date): Promise<void> {
+    this.callCount += 1;
+    const g = this.groups.get(id);
+    if (!g) throw Errors.notFoundError();
+    const m = g.members.get(uid);
+    if (!m) throw Errors.forbiddenError();
+    if (m.role === 'ADMIN') throw Errors.conflictError('errors.adminCannotLeave');
+    if (g.meta.status === 'ARCHIVED') throw Errors.groupArchivedError();
+    if (g.meta.status !== 'OPEN') throw Errors.conflictError('errors.cannotLeaveAfterDraw');
+    g.members.delete(uid);
+    purgeMemberExclusions(g, uid);
+    g.meta = { ...g.meta, updatedAt: now.toISOString() };
+    return ok(undefined);
+  }
+  public removeMember(id: string, uid: string, targetUid: string, confirm: boolean, now: Date) {
+    this.callCount += 1;
+    const g = this.mutable(id, uid);
+    if (targetUid === uid) throw Errors.validationError('errors.cannotRemoveAdmin');
+    if (!g.members.has(targetUid)) throw Errors.notFoundError();
+    const status = this.postDraw(g, confirm, now);
+    g.members.delete(targetUid);
+    const removedExclusionsCount = purgeMemberExclusions(g, targetUid);
+    const base = { groupId: g.meta.id, removedUid: targetUid, status };
+    return ok({ ...base, participatingCount: countParticipating(g), removedExclusionsCount });
+  }
+  public updateAdminParticipation(
+    id: string,
+    uid: string,
+    isParticipating: boolean,
+    confirm: boolean,
+    now: Date,
+  ) {
+    this.callCount += 1;
+    const g = this.mutable(id, uid);
+    const admin = g.members.get(uid)!;
+    const changed = admin.isParticipating !== isParticipating;
+    const status = changed ? this.postDraw(g, confirm, now) : g.meta.status;
+    if (changed) g.members.set(uid, { ...admin, isParticipating });
+    const removedExclusionsCount = changed && !isParticipating ? purgeMemberExclusions(g, uid) : 0;
+    const base = { groupId: g.meta.id, status, isParticipating };
+    return ok({ ...base, participatingCount: countParticipating(g), removedExclusionsCount });
+  }
 }

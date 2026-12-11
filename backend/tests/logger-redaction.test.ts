@@ -2,6 +2,7 @@ import { HEALTH_ENDPOINT_PATH } from '@ssanta/shared';
 import type { DestinationStream } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { ConsoleNotificationSender } from '../src/adapters/console-notification-sender.js';
+import { unauthenticatedError } from '../src/application/app-error.js';
 import { loadServerConfig } from '../src/config/env.js';
 import {
   REDACTED_LOG_CENSOR,
@@ -139,6 +140,7 @@ describe('Fastify route log redaction', () => {
     const server = buildServer({
       config: loadServerConfig({ NODE_ENV: 'test', LOG_LEVEL: 'info' }),
       logger: createLogger('info', capture.stream),
+      tokenVerifier: { verifyIdToken: () => Promise.reject(unauthenticatedError()) },
     });
     server.addHook('onRequest', (request, _reply, done) => {
       request.log.info(
@@ -158,7 +160,7 @@ describe('Fastify route log redaction', () => {
           referer: 'https://ssanta.example/invite/superSecretRefererToken456',
         },
       });
-      expect(inviteRes.statusCode).toBe(404);
+      expect(inviteRes.statusCode).toBe(401);
       expect((await server.inject({ method: 'GET', url: HEALTH_ENDPOINT_PATH })).statusCode).toBe(
         200,
       );
