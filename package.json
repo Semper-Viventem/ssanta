@@ -21,7 +21,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dev:backend": "npm run dev --workspace=@ssanta/backend",
-    "dev:web": "npm run dev --workspace=@ssanta/web"
+    "dev:web": "npm run dev --workspace=@ssanta/web",
+    "seed:members": "npm run seed:members --workspace=@ssanta/backend --"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

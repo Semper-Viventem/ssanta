@@ -30,6 +30,22 @@ npm run test --workspace=@ssanta/backend
 npm run dev --workspace=@ssanta/backend
 ```
 
+## Seeding Test Members (Local Dev & E2E)
+
+Populate a group with verified `@ssanta.test` (RFC 2606 reserved) accounts and clean them up afterward using `scripts/seed-group-members.ts` (refuses to run when `NODE_ENV=production` and automatically loads `backend/.env` for emulator or dev Firebase settings):
+
+```bash
+# Seed 5 members via short invite code, raw token, or invite URL
+npm run seed:members -- --code ABCD-EFGH
+npm run seed:members -- --token <rawToken> --count 8 --locale ru
+npm run seed:members -- --url http://localhost:5173/invite/<rawToken> --count 3
+
+# Clean up a seeded run (removes from group, deletes users/{uid} & Firebase Auth accounts)
+npm run seed:members -- --cleanup <runId> --group <groupId>
+```
+
+For automated E2E tests, import `seedTestMembers`, `cleanupSeededMembers`, and `assertNonProductionSeedEnv` directly from `backend/scripts/seed-group-members-lib.ts` with injected repositories and auth clients.
+
 ## Related Documentation
 
 - Package Architecture: [docs/architecture.md](docs/architecture.md)
