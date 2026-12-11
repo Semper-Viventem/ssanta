@@ -59,7 +59,12 @@ const err = (st: number, c: S.ApiErrorCode, k: S.I18nMessageKey) => new ApiClien
 const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
   ({
     getGroupDetail: ok(BASE),
-    getGroupInvite: ok({ ...META, inviteToken: 'srv', inviteUrl: `${U}srv` }),
+    getGroupInvite: ok({
+      ...META,
+      inviteToken: 'srv',
+      inviteUrl: `${U}srv`,
+      inviteCode: 'K9M4-X7P2',
+    }),
     archiveGroup: ok({ id: 'g1', status: 'ARCHIVED', preArchiveStatus: 'OPEN', updatedAt: TS }),
     unarchiveGroup: ok({ id: 'g1', status: 'OPEN', preArchiveStatus: null, updatedAt: TS }),
     removeMember: ok({
@@ -72,6 +77,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
     rotateGroupInvite: ok({
       inviteToken: 'rot',
       inviteUrl: `${U}rot`,
+      inviteCode: 'W8N3-Y6Q4',
       inviteEnabled: true,
       rotatedAt: TS,
     }),
@@ -157,6 +163,7 @@ describe('useGroupDetail isolation, busy guard & invite credential preservation'
       hasActiveToken: true,
       inviteToken: null,
       inviteUrl: null,
+      inviteCode: null,
     }));
     const c1 = mk({ updateGroupInviteSettings: toggle });
     const h1 = mount({ groupsApiClient: c1 });
@@ -178,6 +185,7 @@ describe('useGroupDetail isolation, busy guard & invite credential preservation'
         inviteEnabled: false,
         inviteToken: 'rec',
         inviteUrl: `${U}rec`,
+        inviteCode: 'K9M4-X7P2',
       });
     const c2 = mk({ getGroupInvite: getInv, updateGroupInviteSettings: toggle });
     const h2 = mount({ groupsApiClient: c2 });

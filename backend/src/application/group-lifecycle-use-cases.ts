@@ -97,7 +97,12 @@ export async function createGroup(p: CreateGroupParams): Promise<Shared.CreateGr
   const minted = minter.getLatest();
   if (minted === null) throw new Error('Expected minted invite credentials');
   const inviteToken = minted.rawToken;
-  const payload = { group, inviteToken, inviteUrl: buildInviteUrl(p.appBaseUrl, inviteToken) };
+  const payload = {
+    group,
+    inviteToken,
+    inviteUrl: buildInviteUrl(p.appBaseUrl, inviteToken),
+    inviteCode: Shared.formatInviteCode(minted.rawCode),
+  };
   return assertResponseSchema(Shared.CreateGroupResponseSchema, payload, 'create group');
 }
 

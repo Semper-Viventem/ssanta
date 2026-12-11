@@ -57,6 +57,7 @@ const cr = (t: string, inviteEnabled = true) => ({
   inviteEnabled,
   inviteToken: t,
   inviteUrl: U + t,
+  inviteCode: 'K9M4-X7P2',
 });
 const res = (r?: boolean, x?: object) => ({
   groupId: 'g1',
@@ -85,6 +86,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient => {
         hasActiveToken,
         inviteToken: regen ? 'tn' : null,
         inviteUrl: regen ? `${U}tn` : null,
+        inviteCode: regen ? 'W8N3-Y6Q4' : null,
       };
     }),
     rotateGroupInvite: vi.fn(async () => ((hasActiveToken = true), { ...cr('t2'), rotatedAt: TS })),

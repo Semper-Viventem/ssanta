@@ -155,9 +155,14 @@ describe('POST & GET /api/v1/groups', () => {
     expect(c1.inviteUrl).toBe(`${APP_BASE_URL}/invite/${c1.inviteToken}`);
     const stored = groupRepo.groups.get(c1.group.id);
     const decrypted = cipher.decryptToken(stored?.inviteTokenCiphertext ?? '', c1.group.id);
+    const decryptedCode = cipher.decryptInviteCode(stored?.inviteCodeCiphertext ?? '', c1.group.id);
     expect([stored?.inviteTokenHash, decrypted]).toEqual([
       cipher.hashToken(c1.inviteToken),
       c1.inviteToken,
+    ]);
+    expect([stored?.inviteCodeHash, Shared.formatInviteCode(decryptedCode)]).toEqual([
+      cipher.hashToken(decryptedCode),
+      c1.inviteCode,
     ]);
 
     nowIso = T2;
@@ -174,6 +179,7 @@ describe('POST & GET /api/v1/groups', () => {
       [c1.group.id, true],
     ]);
     expect(listRes.body).not.toContain(c1.inviteToken);
+    expect(listRes.body).not.toContain(c1.inviteCode);
     const bad = await req('POST', GROUPS, 'admin', { name: 'Bad', budgetAmount: 25 });
     expect(bad.statusCode).toBe(400);
   });

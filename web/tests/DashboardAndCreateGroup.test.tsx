@@ -48,7 +48,12 @@ const G_ARCH: S.GroupSummary = {
   name: 'Past Crew',
   status: 'ARCHIVED',
 };
-const CREATED = { group: { id: 'grp-new' }, inviteToken: 'raw-tok', inviteUrl: URL };
+const CREATED = {
+  group: { id: 'grp-new' },
+  inviteToken: 'raw-tok',
+  inviteUrl: URL,
+  inviteCode: 'K9M4-X7P2',
+};
 const apiErr = () => new ApiClientError(500, 'INTERNAL_ERROR', 'errors.internalError');
 const mk = (o?: Partial<GroupsApiClient>) =>
   ({

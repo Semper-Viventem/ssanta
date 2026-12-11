@@ -63,6 +63,7 @@ const FX = {
     group: DETAIL,
     inviteToken: 'tok',
     inviteUrl: INVITE_URL,
+    inviteCode: 'K9M4-X7P2',
   } satisfies S.CreateGroupResponse,
   archive: {
     id: 'grp_1',
@@ -76,7 +77,12 @@ const FX = {
     preArchiveStatus: null,
     updatedAt: TS,
   } satisfies S.UnarchiveGroupResponse,
-  invite: { ...INV_META, inviteToken: 'tok', inviteUrl: INVITE_URL } satisfies S.InviteCredentials,
+  invite: {
+    ...INV_META,
+    inviteToken: 'tok',
+    inviteUrl: INVITE_URL,
+    inviteCode: 'K9M4-X7P2',
+  } satisfies S.InviteCredentials,
   settings: {
     groupId: 'grp_1',
     status: 'REDRAW_REQUIRED',
@@ -84,10 +90,12 @@ const FX = {
     hasActiveToken: true,
     inviteToken: 'tok',
     inviteUrl: INVITE_URL,
+    inviteCode: 'K9M4-X7P2',
   } satisfies S.UpdateInviteSettingsResponse,
   rotate: {
     inviteToken: 'tok',
     inviteUrl: INVITE_URL,
+    inviteCode: 'K9M4-X7P2',
     inviteEnabled: true,
     rotatedAt: TS,
   } satisfies S.RotateInviteResponse,

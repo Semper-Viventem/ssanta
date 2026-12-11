@@ -3,6 +3,7 @@ import * as C from '../domain/constants.js';
 import { GroupStatusSchema } from '../domain/enums.js';
 import { GroupAdminMetaSchema } from './group.js';
 import * as V from './group-validation.js';
+import { InviteCodeSchema } from './invite-code.js';
 
 const InviteTokenParamValue = z
   .string()
@@ -20,6 +21,7 @@ export const InviteTokenParamsSchema = z.object({ token: InviteTokenParamValue }
 export const InviteCredentialsSchema = GroupAdminMetaSchema.extend({
   inviteToken: V.NonEmptyId.nullable(),
   inviteUrl: z.string().url().nullable(),
+  inviteCode: InviteCodeSchema.nullable(),
 }).strict();
 export const InvitePreviewSchema = z
   .object({
@@ -41,6 +43,7 @@ export const RotateInviteResponseSchema = z
   .object({
     inviteToken: V.NonEmptyId,
     inviteUrl: z.string().url(),
+    inviteCode: InviteCodeSchema,
     inviteEnabled: z.boolean(),
     rotatedAt: V.IsoTimestamp,
   })
@@ -63,6 +66,7 @@ export const UpdateInviteSettingsResponseSchema = z
     hasActiveToken: z.boolean(),
     inviteToken: V.NonEmptyId.nullable(),
     inviteUrl: z.string().url().nullable(),
+    inviteCode: InviteCodeSchema.nullable(),
   })
   .strict();
 

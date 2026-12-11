@@ -38,6 +38,26 @@ export function registerInviteRoutes(server: FastifyInstance, d: InvitesRouteDep
     groupId: S.GroupIdParamsSchema.parse(req.params).groupId,
   });
 
+  server.post(S.INVITES_CODE_PREVIEW_ENDPOINT_PATH, { preHandler }, async (req, reply) => {
+    const res = await UC.getInvitePreviewByCode({
+      ...d,
+      authUser: requireAuthUser(req),
+      input: req.body,
+    });
+    return sendJson(reply, HTTP_OK, res, CACHE_NO_STORE);
+  });
+
+  server.post(S.INVITES_CODE_JOIN_ENDPOINT_PATH, { preHandler }, async (req, reply) => {
+    const lang = req.headers['accept-language'];
+    const res = await UC.joinGroupByInviteCode({
+      ...d,
+      authUser: requireAuthUser(req),
+      input: req.body,
+      acceptLanguageHeader: typeof lang === 'string' ? lang : null,
+    });
+    return sendJson(reply, res.joined ? HTTP_CREATED : HTTP_OK, res);
+  });
+
   server.get(tokenPath, { preHandler }, async (req, reply) => {
     const rawToken = S.InviteTokenParamsSchema.parse(req.params).token;
     const res = await UC.getInvitePreview({ ...d, authUser: requireAuthUser(req), rawToken });
