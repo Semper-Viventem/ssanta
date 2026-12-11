@@ -1,0 +1,207 @@
+import * as Shared from '@ssanta/shared';
+import { Timestamp } from 'firebase-admin/firestore';
+import * as Errors from '../application/app-error.js';
+import type * as Repo from '../ports/group-repository.js';
+import * as M from './firestore-group-mappers.js';
+
+const C = Shared.FIRESTORE_COLLECTIONS;
+const INITIAL_COUNTS = { memberCount: 1, inviteEmailCount: 0, drawCount: 0 };
+const INITIAL_FLAGS = {
+  status: 'OPEN' as const,
+  preArchiveStatus: null,
+  inviteEnabled: true,
+  activeDrawId: null,
+};
+const NOT_IMPLEMENTED = 'Not implemented until PR 6';
+
+export interface PurgeErrorLogger {
+  error(payload: Record<string, unknown>, message: string): void;
+}
+const rejectNotImplemented = (): Promise<never> => Promise.reject(new Error(NOT_IMPLEMENTED));
+const parseOptDraw = <D>(s: M.DocSnap<D> | null) =>
+  s?.exists && s.data() !== undefined ? M.parseStoredDrawRound(s.data()) : null;
+const pickDefinedPatch = (p: Repo.UpdateGroupRecordPatch): Partial<M.StoredGroupDocument> =>
+  Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));
+
+export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.QueryLike<D, Q>>
+  implements Repo.GroupRepository
+{
+  public constructor(
+    private readonly firestore: M.GroupFirestoreClient<D, Q>,
+    private readonly logger?: PurgeErrorLogger,
+  ) {}
+
+  private groupRef = (id: string): D => this.firestore.collection(C.groups).doc(id);
+
+  private runAdminTx<T>(
+    groupId: string,
+    actorUid: string,
+    fn: (tx: M.TxLike<D, Q>, ref: D, group: M.StoredGroupDocument) => Promise<T>,
+  ): Promise<T> {
+    const ref = this.groupRef(groupId);
+    return this.firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const raw = snap.exists ? snap.data() : undefined;
+      if (raw === undefined) throw Errors.notFoundError();
+      const group = M.parseStoredGroup(raw);
+      if (group.adminUid !== actorUid) throw Errors.forbiddenError();
+      return fn(tx, ref, group);
+    });
+  }
+
+  public async listUserGroups(uid: string): Promise<readonly Shared.GroupSummary[]> {
+    const q = this.firestore.collectionGroup(C.members).where('uid', '==', uid);
+    const memberSnap = await q.orderBy('joinedAt', 'desc').get();
+    if (memberSnap.empty || memberSnap.docs.length === 0) return [];
+
+    const members = memberSnap.docs.map((doc) => M.parseStoredMember(doc.data()));
+    const snaps = await this.firestore.getAll(...members.map((m) => this.groupRef(m.groupId)));
+    const paired: Array<{ g: M.StoredGroupDocument; m: M.StoredMemberDocument }> = [];
+    for (let i = 0; i < members.length; i += 1) {
+      const raw = snaps[i]?.exists ? snaps[i]?.data() : undefined;
+      if (raw !== undefined && members[i] !== undefined) {
+        paired.push({ g: M.parseStoredGroup(raw), m: members[i]! });
+      }
+    }
+    paired.sort((a, b) => M.compareLex(b.m.joinedAt, a.m.joinedAt) || M.compareLex(a.g.id, b.g.id));
+    return paired.map(({ g, m }) => M.toGroupSummary(g, m));
+  }
+
+  public async createGroup(i: Repo.CreateGroupRecordInput): Promise<Shared.GroupDetail> {
+    const [ts, iso, ref] = [
+      Timestamp.fromDate(i.now),
+      i.now.toISOString(),
+      this.groupRef(i.groupId),
+    ];
+    const { groupId: id, name, description, budgetAmount, budgetCurrency, exchangeDate } = i;
+    const { tokenHash, tokenCiphertext } = i.inviteToken;
+    const f = { id, name, description, budgetAmount, budgetCurrency, exchangeDate };
+    const t = {
+      adminUid: i.admin.uid,
+      inviteTokenHash: tokenHash,
+      inviteTokenCiphertext: tokenCiphertext,
+    };
+    const group: M.StoredGroupDocument = {
+      ...INITIAL_COUNTS,
+      ...INITIAL_FLAGS,
+      ...f,
+      ...t,
+      createdAt: iso,
+      updatedAt: iso,
+    };
+    const s = { displayNameSnapshot: i.admin.displayName, avatarUrlSnapshot: i.admin.avatarUrl };
+    const m = {
+      role: 'ADMIN' as const,
+      isParticipating: i.isParticipating,
+      joinedAt: iso,
+      updatedAt: iso,
+    };
+    const admin: M.StoredMemberDocument = { uid: i.admin.uid, groupId: id, ...s, ...m };
+    const tokRef = this.firestore.collection(C.inviteTokens).doc(tokenHash);
+    const meta = { isParticipating: i.isParticipating };
+    await this.firestore.runTransaction((tx) => {
+      tx.set(ref, { ...group, createdAt: ts, updatedAt: ts });
+      tx.set(ref.collection(C.members).doc(admin.uid), { ...admin, joinedAt: ts, updatedAt: ts });
+      tx.set(tokRef, { groupId: id, active: true, createdAt: ts });
+      M.queueAuditEvent(tx, ref, id, 'GROUP_CREATED', admin.uid, meta, i.now);
+      return Promise.resolve();
+    });
+    return M.toGroupDetail(group, admin, [admin], null);
+  }
+
+  public async findGroupDetail(groupId: string, uid: string): Promise<Repo.FindGroupDetailResult> {
+    const ref = this.groupRef(groupId);
+    const [gSnap, mSnap] = await Promise.all([ref.get(), ref.collection(C.members).doc(uid).get()]);
+    if (!gSnap.exists || gSnap.data() === undefined) return { kind: 'not-found' };
+    if (!mSnap.exists || mSnap.data() === undefined) return { kind: 'forbidden' };
+
+    const [group, caller] = [M.parseStoredGroup(gSnap.data()), M.parseStoredMember(mSnap.data())];
+    const drawId = M.isEffectivelyDrawn(group) ? group.activeDrawId : null;
+    const [allSnap, drawSnap] = await Promise.all([
+      ref.collection(C.members).get(),
+      drawId !== null ? ref.collection(C.draws).doc(drawId).get() : Promise.resolve(null),
+    ]);
+    const members = allSnap.docs.map((doc) => M.parseStoredMember(doc.data()));
+    return { kind: 'ok', detail: M.toGroupDetail(group, caller, members, parseOptDraw(drawSnap)) };
+  }
+
+  public updateGroup(id: string, actorUid: string, patch: Repo.UpdateGroupRecordPatch, now: Date) {
+    return this.runAdminTx(id, actorUid, async (tx, ref, group) => {
+      if (group.status === 'ARCHIVED') throw Errors.groupArchivedError();
+      const allSnap = await tx.get(ref.collection(C.members));
+      const drawId = M.isEffectivelyDrawn(group) ? group.activeDrawId : null;
+      const drawSnap = drawId !== null ? await tx.get(ref.collection(C.draws).doc(drawId)) : null;
+      const members = allSnap.docs.map((doc) => M.parseStoredMember(doc.data()));
+      const actor = members.find((m) => m.uid === actorUid);
+      if (actor === undefined) throw Errors.forbiddenError();
+
+      const defined = pickDefinedPatch(patch);
+      const next: M.StoredGroupDocument = { ...group, ...defined, updatedAt: now.toISOString() };
+      if (!Shared.validateBudgetPair(next.budgetAmount, next.budgetCurrency)) {
+        const fields = [{ path: 'budgetAmount', messageKey: 'errors.budgetPairInvalid' }];
+        throw Errors.validationError('errors.budgetPairInvalid', { fields });
+      }
+      tx.update(ref, { ...defined, updatedAt: Timestamp.fromDate(now) });
+      return M.toGroupDetail(next, actor, members, parseOptDraw(drawSnap));
+    });
+  }
+
+  public archiveGroup(id: string, actorUid: string, now: Date) {
+    const [ts, updatedAt] = [Timestamp.fromDate(now), now.toISOString()];
+    return this.runAdminTx(id, actorUid, async (tx, ref, group) => {
+      if (group.status === 'ARCHIVED') throw Errors.groupArchivedError();
+      const preArchiveStatus: Shared.PreArchiveGroupStatus = group.status;
+      const dRef = ref.collection(C.wishlistDigests);
+      const digests = group.activeDrawId
+        ? await tx.get(
+            dRef.where('drawId', '==', group.activeDrawId).where('status', '==', 'PENDING'),
+          )
+        : null;
+      tx.update(ref, { status: 'ARCHIVED', preArchiveStatus, updatedAt: ts });
+      for (const doc of digests?.docs ?? [])
+        tx.update(doc.ref, { status: 'CANCELLED', updatedAt: ts });
+      M.queueAuditEvent(tx, ref, id, 'GROUP_ARCHIVED', actorUid, { preArchiveStatus }, now);
+      return { id, status: 'ARCHIVED' as const, preArchiveStatus, updatedAt };
+    });
+  }
+
+  public unarchiveGroup(id: string, actorUid: string, now: Date) {
+    const [ts, updatedAt] = [Timestamp.fromDate(now), now.toISOString()];
+    return this.runAdminTx(id, actorUid, (tx, ref, group) => {
+      if (group.status !== 'ARCHIVED' || group.preArchiveStatus === null)
+        throw Errors.conflictError();
+      const status = group.preArchiveStatus;
+      tx.update(ref, { status, preArchiveStatus: null, updatedAt: ts });
+      const meta = { restoredStatus: status };
+      M.queueAuditEvent(tx, ref, id, 'GROUP_UNARCHIVED', actorUid, meta, now);
+      return Promise.resolve({ id, status, preArchiveStatus: null, updatedAt });
+    });
+  }
+
+  public async deleteGroup(groupId: string, actorUid: string): Promise<void> {
+    await this.runAdminTx(groupId, actorUid, async (tx, ref, group) => {
+      const membersSnap = await tx.get(ref.collection(C.members));
+      if (group.inviteTokenHash !== null) {
+        tx.delete(this.firestore.collection(C.inviteTokens).doc(group.inviteTokenHash));
+      }
+      for (const doc of membersSnap.docs) tx.delete(doc.ref);
+      tx.delete(ref);
+    });
+    try {
+      await this.firestore.recursiveDelete(this.groupRef(groupId));
+    } catch (error: unknown) {
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      this.logger?.error({ groupId, phase: 'purge', errorName }, 'Failed to purge subcollections');
+    }
+  }
+
+  public findInvitePreviewByTokenHash = () => rejectNotImplemented();
+  public joinGroupByTokenHash = () => rejectNotImplemented();
+  public getGroupInviteRecord = () => rejectNotImplemented();
+  public rotateGroupInvite = () => rejectNotImplemented();
+  public revokeGroupInvite = () => rejectNotImplemented();
+  public updateGroupInviteEnabled = () => rejectNotImplemented();
+  public leaveGroup = () => rejectNotImplemented();
+  public removeMember = () => rejectNotImplemented();
+  public updateAdminParticipation = () => rejectNotImplemented();
+}
