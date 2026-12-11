@@ -1,6 +1,6 @@
 # Technical Plan: 003 — Groups, Member Controls & Shareable Invite Links
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web` *(plus source-of-truth doc sync in `docs/architecture/`)*
 
@@ -71,12 +71,12 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
 
 - [x] [docs/architecture/data-model.md](../../architecture/data-model.md) §3 & §4.2: Added `MAX_GROUP_NAME_LENGTH = 100`, `MAX_GROUP_DESCRIPTION_LENGTH = 2000`, and `ISO_CURRENCY_CODE_LENGTH = 3` to the §3 named-constants table, and updated `inviteTokenCiphertext` format notation in §4.2 to the versioned payload `v1.<ivB64>.<tagB64>.<ctB64>` *(landed on `master` prior to PR 1)*.
 - [x] [infra/README.md](../../../infra/README.md): Updated `APP_BASE_URL` target milestone from `M5` to `M2` *(landed on `master` prior to PR 1)*.
-- [ ] [docs/features/README.md](../README.md): Track Feature `003` status transitions (`Draft -> Approved -> Implemented`) and list upcoming Feature `004` (`M3`).
-- [ ] Package-level docs updated in their owning PRs:
+- [x] [docs/features/README.md](../README.md): Track Feature `003` status transitions (`Draft -> Approved -> Implemented`) and list upcoming Feature `004` (`M3`).
+- [x] Package-level docs updated in their owning PRs:
   - `shared/README.md` & `shared/docs/architecture.md` (PR 1)
   - `backend/README.md` & `backend/docs/architecture.md` (PR 6)
   - `web/README.md` & `web/docs/architecture.md` (PR 11)
-- [ ] Task changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-implement-feature-003-groups-and-invites.md` and Feature `003` `Implemented` status updates (PR 11).
+- [x] Task changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-implement-feature-003-groups-and-invites.md` and Feature `003` `Implemented` status updates (PR 11).
 
 ## 3. Detailed Design by Module
 
@@ -185,14 +185,14 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
       - `removeMember(groupId: string, actorUid: string, targetUid: string, confirmRedrawRequired: boolean, now: Date): Promise<RemoveMemberResult>`
       - `updateAdminParticipation(groupId: string, actorUid: string, isParticipating: boolean, confirmRedrawRequired: boolean, now: Date): Promise<UpdateAdminParticipationResult>`
 - **Adapters (`backend/src/adapters/`):**
-  - `invite-token-cipher.ts` (`AesGcmInviteTokenCipher` using Node `node:crypto`):
+  - `aes-gcm-invite-token-cipher.ts` (`AesGcmInviteTokenCipher` using Node `node:crypto`):
     - `generateRawToken()`: `randomBytes(INVITE_TOKEN_BYTES).toString('base64url')` (`INVITE_TOKEN_BYTES = 32`).
     - `hashToken(rawToken)`: `createHash('sha256').update(rawToken, 'utf8').digest('hex')`.
     - `encryptToken(rawToken, groupId)`: 12-byte random IV (`AES_GCM_IV_BYTES = 12`), `createCipheriv('aes-256-gcm', key, iv)`, `cipher.setAAD(Buffer.from(groupId, 'utf8'))`, output `v1.${iv.toString('base64')}.${authTag.toString('base64')}.${ciphertext.toString('base64')}`.
     - `decryptToken(payload, groupId)`: strictly validates 4 dot-delimited parts (`version === 'v1'`), exact 12-byte IV & 16-byte tag (`AES_GCM_AUTH_TAG_BYTES = 16`), binds `Buffer.from(groupId, 'utf8')` as AAD, and fails closed (throws generic `Error('Invalid invite token ciphertext')`, never leaking raw key/ciphertext) on any mismatch or tampering.
   - `in-memory-rate-limiter.ts` (`InMemoryRateLimiter`):
     - Tracks sliding-window timestamps per `bucketKey` (`invite-preview:<uid>`, `invite-join:<uid>`) with bounded map eviction (`MAX_RATE_LIMIT_BUCKETS = 10_000`) to prevent unbounded memory growth; when count reaches `limit`, returns `{ allowed: false, retryAfterSeconds }` with clamped `retryAfterSeconds = Math.max(1, Math.ceil(remainingMs / 1000))`.
-  - `firestore-group-repository.ts` + cohesive sub-helpers (`firestore-group-mappers.ts`, `firestore-group-invite-ops.ts`, `firestore-group-member-ops.ts` — keeping every file and function `< 100` physical lines!):
+  - `firestore-group-repository.ts` + cohesive sub-helpers (`firestore-group-mappers.ts`, `firestore-group-invite-member-ops.ts` — keeping every file and function `< 100` physical lines!):
     - Implements all 16 repository methods via `firestore.runTransaction(...)` matching [data-model.md](../../architecture/data-model.md) §7 verbatim:
       - **Read-before-write transaction discipline:** Every Firestore transaction executes all `tx.get(...)` calls before any `tx.set` / `tx.update` / `tx.delete` call (mandatory Cloud Firestore SDK rule!).
       - **Normative formulas & edge-case guarantees:**
@@ -226,7 +226,7 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
   - `use-create-group-form.ts`: manages Create Group fields (`name`, `description`, `budgetAmount`, `budgetCurrency`, `exchangeDate`, `isParticipating`), client-side localized validation (reusing `@ssanta/shared` `validateBudgetPair`, `isValidBudgetAmount`, `isValidIsoCalendarDate`), submits `POST /api/v1/groups`, and passes initial `{ inviteToken, inviteUrl }` in React Router navigation state to `/groups/:groupId`.
   - `use-group-detail.ts`: loads `GET /api/v1/groups/:groupId`, manages Admin on-demand invite fetch (`GET /api/v1/groups/:groupId/invite`, hydrated immediately from router navigation state `initialInvite` right after group creation and immediately clearing transient `initialInvite` from `history.state` via `navigate(location.pathname, { replace: true, state: null })` so raw credentials never linger in browser session history), and exposes typed mutations (`updateGroup`, `archiveGroup`, `unarchiveGroup`, `deleteGroup`, `rotateInvite`, `revokeInvite`, `setInviteEnabled`, `leaveGroup`, `removeMember`, `setAdminParticipation`) with per-action busy/error state and automatic state refresh.
   - `use-invite-preview.ts`: strictly invoked only for verified authenticated callers; loads `GET /api/v1/invites/:token`, exposes `joinGroup()` (`POST /api/v1/invites/:token/join`), and surfaces typed status (`loading`, `ready`, `not-found`, `rate-limited`, `error`).
-  - `formatters.ts`: pure locale-aware formatters (`formatGroupBudget(amount, currency, locale)` via `Intl.NumberFormat`, `formatIsoCalendarDate(isoDate, locale)` via `Intl.DateTimeFormat(..., { timeZone: 'UTC' })` preventing timezone drift).
+  - `formatters.ts`: pure locale-aware formatters (`formatBudget(amount, currency, locale)` via `Intl.NumberFormat`, `formatExchangeDate(isoDate, locale)` via `Intl.DateTimeFormat(..., { dateStyle: 'medium', timeZone: 'UTC' })` preventing timezone drift, plus `formatIsoTimestamp(isoTimestamp, locale, timeZone?)`).
 - **Stateless UI Components (`web/src/ui/` — every component `< 100` lines, zero hardcoded strings, zero `adapters/` imports):**
   - `ConfirmActionDialog.tsx`: reusable accessible confirmation dialog (`role="dialog"`, `aria-modal="true"`, Escape-key close, cancel + confirm buttons with `min-h-12` touch targets and warning/danger variants).
   - `DashboardPage.tsx` (replaces and deletes `DashboardPlaceholderPage.tsx` in PR 8): user greeting, **"Create group"** primary button (`/groups/new`), responsive grid of `GroupSummaryCard` items, empty-state onboarding card when `groups.length === 0`, error/retry state, and `HealthStatusBadge`.
@@ -295,7 +295,7 @@ Per [docs/workflow/development-workflow.md](../../workflow/development-workflow.
 
 ## 5. Planned Commit Stack & Stacked PR Plan
 
-Every PR is sized comfortably under the **750-line** hand-written source + test cap (~480–660 hand-written lines each), ships with self-contained automated tests (`AGENTS.md` §1.3), compiles cleanly, lints cleanly, and passes full CI independently (`master <- PR 1 <- PR 2 <- ... <- PR 11`):
+Every PR is sized strictly under the **750-line** hand-written additions + deletions cap, ships with self-contained automated tests (`AGENTS.md` §1.3), compiles cleanly, lints cleanly, and passes full CI independently across a **12-PR stack** (`master <- PR 1 <- PR 2a <- PR 2b <- PR 3 <- ... <- PR 11`, splitting the original PR 2 into PR 2a and PR 2b so every PR stays strictly under 750 lines):
 
 ### PR 1 — `feat/003-pr1-shared-group-invite-contracts` *(Base: `master` · Est. ~570 hand-written lines)*
 1. `feat(shared): add group, member, invite, and audit constants, .strict() DTO and path-parameter Zod schemas (FirestoreDocIdSchema, GroupIdParamsSchema, GroupMemberParamsSchema, InviteTokenParamsSchema), and biconditional/date validators`
@@ -305,15 +305,21 @@ Every PR is sized comfortably under the **750-line** hand-written source + test 
 
 *PR 1 Verification Gate:* `npm run format:check && npm run build && npm run lint && npm run typecheck && npm test`.
 
-### PR 2 — `feat/003-pr2-backend-crypto-ratelimit-ports` *(Base: `feat/003-pr1-shared-group-invite-contracts` · Est. ~590 hand-written lines)*
+### PR 2a — `feat/003-pr2a-backend-config-logging-errors` *(Base: `feat/003-pr1-shared-group-invite-contracts`)*
 1. `feat(backend): add fail-closed prod INVITE_TOKEN_ENCRYPTION_KEY and APP_BASE_URL config, dev --env-file loading, .env.example, and Fastify 5 serializers.req URL + referer log redaction`
-2. `feat(backend): add AppError helpers, Retry-After mapping, and InviteTokenCipher, RateLimiter, and GroupRepository ports`
-3. `feat(backend): add AesGcmInviteTokenCipher and InMemoryRateLimiter adapters`
-4. `test(backend): update existing production-config fixtures in backend/tests/env.test.ts with valid APP_BASE_URL and INVITE_TOKEN_ENCRYPTION_KEY, and add fail-closed env, strict key decoding, log redaction, AES-256-GCM AAD cipher, and rate-limiter unit tests`
+2. `feat(backend): add AppError helpers and Retry-After mapping`
+3. `test(backend): update existing production-config fixtures in backend/tests/env.test.ts with valid APP_BASE_URL and INVITE_TOKEN_ENCRYPTION_KEY, and add fail-closed env, strict key decoding, log redaction, and error-mapper unit tests`
 
-*PR 2 Verification Gate:* `npm run format:check && npm run build && npm run lint && npm run typecheck && npm test`.
+*PR 2a Verification Gate:* `npm run format:check && npm run build && npm run lint && npm run typecheck && npm test`.
 
-### PR 3 — `feat/003-pr3-backend-groups-lifecycle-api` *(Base: `feat/003-pr2-backend-crypto-ratelimit-ports` · Est. ~620 hand-written lines)*
+### PR 2b — `feat/003-pr2b-backend-ports-crypto-ratelimit` *(Base: `feat/003-pr2a-backend-config-logging-errors`)*
+1. `feat(backend): add InviteTokenCipher, RateLimiter, and GroupRepository ports`
+2. `feat(backend): add AesGcmInviteTokenCipher (aes-gcm-invite-token-cipher.ts) and InMemoryRateLimiter adapters`
+3. `test(backend): add AES-256-GCM AAD cipher and rate-limiter unit tests`
+
+*PR 2b Verification Gate:* `npm run format:check && npm run build && npm run lint && npm run typecheck && npm test`.
+
+### PR 3 — `feat/003-pr3-backend-groups-lifecycle-api` *(Base: `feat/003-pr2b-backend-ports-crypto-ratelimit` · Est. ~620 hand-written lines)*
 1. `feat(backend): add 7 group lifecycle use cases, groups-route.ts (with GroupIdParamsSchema path validation), and optional build-server.ts DI`
 2. `test(backend): add in-memory fake GroupRepository and Fastify inject contract tests for all 7 group lifecycle routes (including %2F, ., .., __reserved__, and control-char path-param 400 VALIDATION_ERROR tests)`
 
@@ -381,6 +387,6 @@ Every PR is sized comfortably under the **750-line** hand-written source + test 
 - **Timezone Drift on `exchangeDate` (`YYYY-MM-DD`):** Formatting date-only strings in the browser's local timezone can shift the displayed date by one day in negative UTC offsets.
   - *Mitigation:* Format `exchangeDate` strictly in `timeZone: 'UTC'` from `${exchangeDate}T00:00:00.000Z` in `web/src/state/formatters.ts` and cover UTC-offset safety in unit tests.
 - **`DELETE` Requests With Empty vs. JSON Bodies in Fastify:** Fastify rejects `DELETE` requests carrying `Content-Type: application/json` with a zero-byte body.
-  - *Mitigation:* `web/` sends `Content-Type: application/json` only when a request body is present (`DELETE /groups/:groupId` always sends `{ confirmDelete: true }`; `DELETE /groups/:groupId/members/:memberUid` sends `{ confirmRedrawRequired }` JSON body), and `backend/` parses `request.body ?? {}` on optional-body endpoints (`archive`, `unarchive`, `rotate`, `revoke`, `join`, `leave`, `removeMember`).
+  - *Mitigation:* `web/` sends `Content-Type: application/json` only when a request body is present (`DELETE /groups/:groupId` always sends `{ confirmDelete: true }`; `DELETE /groups/:groupId/members/:memberUid` sends `{ confirmRedrawRequired }` JSON body), and `backend/` parses `request.body === undefined ? {} : request.body` on optional-body endpoints (`archive`, `unarchive`, `rotate`, `revoke`, `join`, `leave`, `removeMember`) so omitted bodies default cleanly while explicit JSON `null` fails fast with `400 VALIDATION_ERROR`.
 - **PR Size Discipline Across Backend & Web Slices:** Keeping every PR under 750 hand-written source + test lines with self-contained tests prevents oversized review diffs and satisfies `AGENTS.md` §1.3.
-  - *Mitigation:* The plan splits Feature `003` into 11 focused, independently green, test-backed PRs (~480–660 hand-written lines each), separating backend ports/crypto (PR 2), lifecycle API (PR 3), invite/member API (PR 4), Firestore lifecycle repo (PR 5), Firestore invite/member repo (PR 6), web client/formatters (PR 7), dashboard/create (PR 8), group detail core components + tests (PR 9), group detail admin/invite cards, page & tests (PR 10), and invite flow/docs (PR 11).
+  - *Mitigation:* The plan splits Feature `003` into 12 focused, independently green, test-backed PRs (every single PR strictly under 750 additions + deletions), separating shared contracts (PR 1), backend config/logging/errors (PR 2a), ports/crypto/rate-limiter (PR 2b), lifecycle API (PR 3), invite/member API (PR 4), Firestore lifecycle repo (PR 5), Firestore invite/member repo (PR 6), web client/formatters (PR 7), dashboard/create (PR 8), group detail core components + tests (PR 9), group detail admin/invite cards, page & tests (PR 10), and invite flow/docs (PR 11).

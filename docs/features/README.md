@@ -18,11 +18,11 @@ docs/features/
 
 ## Feature Index
 
-Milestones **M0** (foundation documentation) and **M1** (tech stack, contracts & monorepo scaffold) are complete, and **Milestone M2** is underway. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
+Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & monorepo scaffold), and **M2** (authentication, user profiles, groups & shareable invite links) are complete, and **Milestone M3** is next. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
 
 | ID | Feature | Milestone | Status | Spec | Plan |
 | --- | --- | --- | --- | --- | --- |
 | `001` | Monorepo Scaffold, Shared Contracts, Emulator Rules & CI Baseline | M1 | Implemented | [spec.md](001-monorepo-scaffold/spec.md) | [plan.md](001-monorepo-scaffold/plan.md) |
 | `002` | Authentication, User Profiles & Firebase Runtime Wiring | M2 | Implemented | [spec.md](002-auth-and-profiles/spec.md) | [plan.md](002-auth-and-profiles/plan.md) |
-| `003` | Groups, Member Controls & Shareable Invite Links | M2 | Approved | [spec.md](003-groups-and-invites/spec.md) | [plan.md](003-groups-and-invites/plan.md) |
+| `003` | Groups, Member Controls & Shareable Invite Links | M2 | Implemented | [spec.md](003-groups-and-invites/spec.md) | [plan.md](003-groups-and-invites/plan.md) |
 | *(Upcoming)* 004 | Exclusions, Draw & Re-Draw | M3 | Planned | — | — |

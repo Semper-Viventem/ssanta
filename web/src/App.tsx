@@ -11,7 +11,12 @@ import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-rou
 import { createMeApiClient, type MeApiClient } from './adapters/api-client';
 import { createFirebaseAuthClient, type AuthClient } from './adapters/firebase-auth';
 import { createGroupsApiClient, type GroupsApiClient } from './adapters/groups-client';
-import { CreateGroupRoute, DashboardRoute, GroupDetailRoute } from './routes/group-routes';
+import {
+  CreateGroupRoute,
+  DashboardRoute,
+  GroupDetailRoute,
+  InviteRoute,
+} from './routes/group-routes';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { resolveAuthErrorMessageKey } from './state/auth-error-keys';
 import { buildAuthRedirectUrl, sanitizeReturnToPath } from './state/return-to';
@@ -130,6 +135,10 @@ function ShellRoutes({
         element={verified(<CreateGroupRoute groupsApiClient={groups} t={t} />)}
       />
       <Route path="/groups/:groupId" element={detailEl} />
+      <Route
+        path="/invite/:token"
+        element={<InviteRoute locale={locale} groupsApiClient={groups} t={t} />}
+      />
       <Route path="/profile" element={profEl} />
       <Route path="*" element={nav('/')} />
     </Routes>
