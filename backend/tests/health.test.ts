@@ -6,6 +6,7 @@ import {
 } from '@ssanta/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { rateLimitedError } from '../src/application/app-error.js';
 import { loadServerConfig } from '../src/config/env.js';
 import { buildServer } from '../src/http/build-server.js';
 import type { Clock } from '../src/ports/clock.js';
@@ -115,6 +116,26 @@ describe('API error handling and security headers', () => {
     expect(response.body).not.toContain('SyntaxError');
     expect(ApiErrorEnvelopeSchema.parse(response.json())).toEqual({
       error: { code: 'VALIDATION_ERROR', messageKey: 'errors.validationFailed' },
+    });
+  });
+
+  it('returns 429 RATE_LIMITED with clamped Retry-After header for rateLimitedError', async () => {
+    const server = createTestServer();
+    server.get('/api/v1/test-rate-limit', () => {
+      throw rateLimitedError(0.2);
+    });
+
+    const response = await server.inject({ method: 'GET', url: '/api/v1/test-rate-limit' });
+
+    expect(response.statusCode).toBe(429);
+    expect(response.headers['retry-after']).toBe('1');
+    expectSecurityHeaders(response.headers);
+    expect(ApiErrorEnvelopeSchema.parse(response.json())).toEqual({
+      error: {
+        code: 'RATE_LIMITED',
+        messageKey: 'errors.rateLimited',
+        details: { retryAfterSeconds: 1 },
+      },
     });
   });
 });

@@ -10,20 +10,25 @@
 shared/
 ├── src/
 │   ├── domain/
-│   │   ├── enums.ts        # GroupStatus, WishlistVisibility, ExclusionDirection, MemberRole, Locale
-│   │   └── constants.ts    # Domain limits, API paths, 12 FIRESTORE_COLLECTIONS
+│   │   ├── enums.ts            # GroupStatus, PreArchiveGroupStatus, AuditEventType, MemberRole, Locale, etc.
+│   │   └── constants.ts        # Domain limits, validation regexes, rate-limit bounds, API paths, collections
 │   ├── contracts/
-│   │   ├── common.ts       # 14 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
-│   │   ├── health.ts       # Strict HealthResponseSchema for GET /api/v1/health
-│   │   └── profile.ts      # NotificationPrefs, UserProfile, UpdateProfileRequest, HttpsUrl schemas
+│   │   ├── common.ts           # 14 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
+│   │   ├── health.ts           # Strict HealthResponseSchema for GET /api/v1/health
+│   │   ├── profile.ts          # NotificationPrefs, UserProfile, UpdateProfileRequest, HttpsUrl schemas
+│   │   ├── group-validation.ts # Calendar date, budget pair, description & FirestoreDocId validators
+│   │   ├── group.ts            # GroupIdParams, GroupSummary, GroupDetail, Create/Update/Archive/Delete schemas
+│   │   ├── invite.ts           # InviteTokenParams, InvitePreview, InviteCredentials, Rotate/Revoke/Toggle schemas
+│   │   └── member.ts           # GroupMemberParams, GroupMember, RemoveMember & AdminParticipation schemas
 │   ├── i18n/
-│   │   ├── locales/        # en.json & ru.json source bundles (1:1 key parity enforced by tests)
-│   │   └── keys.ts         # Recursive I18nMessageKey type, I18nMessageKeySchema, locale resolvers
-│   └── index.ts            # Package public barrel
+│   │   ├── locales/            # en.json & ru.json source bundles (1:1 key parity enforced by tests)
+│   │   └── keys.ts             # Recursive I18nMessageKey type, I18nMessageKeySchema, locale resolvers
+│   └── index.ts                # Package public barrel
 └── tests/
-    ├── contracts.test.ts   # Contract schemas, enums, limits, and Firestore collection constants
-    ├── i18n.test.ts        # en/ru key parity, non-empty values, and locale resolution
-    └── profile.test.ts     # Profile schemas, HTTPS URL validator, and Accept-Language resolver
+    ├── contracts.test.ts       # Contract schemas, enums, limits, and Firestore collection constants
+    ├── group-contracts.test.ts # Group/invite/member DTOs, path params, calendar date & budget validation
+    ├── i18n.test.ts            # en/ru key parity, non-empty values, and locale resolution
+    └── profile.test.ts         # Profile schemas, HTTPS URL validator, and Accept-Language resolver
 ```
 
 ## Key Design Invariants

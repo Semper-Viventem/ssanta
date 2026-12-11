@@ -10,15 +10,16 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { createMeApiClient, type MeApiClient } from './adapters/api-client';
 import { createFirebaseAuthClient, type AuthClient } from './adapters/firebase-auth';
+import { createGroupsApiClient, type GroupsApiClient } from './adapters/groups-client';
+import { CreateGroupRoute, DashboardRoute } from './routes/group-routes';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { resolveAuthErrorMessageKey } from './state/auth-error-keys';
 import { buildAuthRedirectUrl, sanitizeReturnToPath } from './state/return-to';
-import { useHealthCheck, type HealthFetcher } from './state/use-health-check';
+import type { HealthFetcher } from './state/use-health-check';
 import { useProfileEditor } from './state/use-profile-editor';
 import { AppShellLayout } from './ui/AppShellLayout';
 import { AuthPage } from './ui/AuthPage';
 import { AuthStatusFeedback } from './ui/AuthStatusFeedback';
-import { DashboardPlaceholderPage } from './ui/DashboardPlaceholderPage';
 import { ProfilePage } from './ui/ProfilePage';
 import { VerifyEmailPage } from './ui/VerifyEmailPage';
 import type { TranslateFn } from './ui/types';
@@ -26,30 +27,13 @@ import type { TranslateFn } from './ui/types';
 export interface AppProps {
   readonly authClient?: AuthClient;
   readonly meApiClient?: MeApiClient;
+  readonly groupsApiClient?: GroupsApiClient;
   readonly healthFetcher?: HealthFetcher;
 }
 const nav = (to: string): ReactElement => <Navigate to={to} replace />;
 const mapErr = (e: unknown, fb: I18nMessageKey = 'auth.errors.unknown') =>
   resolveAuthErrorMessageKey(e, fb);
 const wrap = (p: Promise<unknown>): Promise<I18nMessageKey | null> => p.then(() => null, mapErr);
-
-function DashRoute(p: {
-  readonly name: string;
-  readonly locale: Locale;
-  readonly f?: HealthFetcher;
-  readonly t: TranslateFn;
-}): ReactElement {
-  const { state, retry } = useHealthCheck(p.f);
-  return (
-    <DashboardPlaceholderPage
-      name={p.name}
-      locale={p.locale}
-      health={state}
-      onRetry={retry}
-      t={p.t}
-    />
-  );
-}
 
 function ProfileRoute(p: {
   readonly profile: UserProfile;
@@ -61,12 +45,23 @@ function ProfileRoute(p: {
   return <ProfilePage profile={p.profile} editor={editor} onSignOut={p.onSignOut} t={p.t} />;
 }
 
+function buildAuthActions(auth: ReturnType<typeof useAuth>) {
+  return {
+    google: () => wrap(auth.signInWithGoogle()),
+    signIn: (e: string, pw: string) => wrap(auth.signInWithEmail(e, pw)),
+    register: (e: string, pw: string, n: string) => wrap(auth.registerWithEmail(e, pw, n)),
+    reset: (e: string) => wrap(auth.sendPasswordReset(e)),
+  };
+}
+
 function ShellRoutes({
   locale,
+  groups,
   f,
   t,
 }: {
   readonly locale: Locale;
+  readonly groups: GroupsApiClient;
   readonly f?: HealthFetcher;
   readonly t: TranslateFn;
 }): ReactElement {
@@ -78,22 +73,26 @@ function ShellRoutes({
   const onLocale = (l: Locale): void => void auth.changeLocale(l).catch(() => undefined);
   const onCheck = () =>
     auth.refreshVerificationStatus().then(
-      (verified) => ({ verified, errorKey: null }),
+      (v) => ({ verified: v, errorKey: null }),
       (e: unknown) => ({ verified: false, errorKey: mapErr(e, 'common.unexpectedError') }),
     );
-  const actions = {
-    google: () => wrap(auth.signInWithGoogle()),
-    signIn: (e: string, pw: string) => wrap(auth.signInWithEmail(e, pw)),
-    register: (e: string, pw: string, n: string) => wrap(auth.registerWithEmail(e, pw, n)),
-    reset: (e: string) => wrap(auth.sendPasswordReset(e)),
-  };
   const authTo = buildAuthRedirectUrl(path, search);
   const verifyTo = buildAuthRedirectUrl(path, search, '/verify-email');
   const authVerify = buildAuthRedirectUrl(ret, '', '/verify-email');
   const u = auth.profile;
   const busy = auth.status === 'initializing' || auth.status === 'loading-profile';
   const canOut = auth.status === 'authenticated' && path !== '/profile' && path !== '/verify-email';
-  const dash = u && <DashRoute name={u.displayName} locale={locale} {...(f ? { f } : {})} t={t} />;
+  const verified = (el: ReactElement | null) =>
+    !u ? nav(authTo) : !u.emailVerified ? nav(verifyTo) : el;
+  const dash = u && (
+    <DashboardRoute
+      name={u.displayName}
+      locale={locale}
+      groupsApiClient={groups}
+      {...(f ? { healthFetcher: f } : {})}
+      t={t}
+    />
+  );
   const verify = u && (
     <VerifyEmailPage
       email={u.email}
@@ -102,6 +101,17 @@ function ShellRoutes({
       onSignOut={signOut}
       t={t}
     />
+  );
+  const createEl = verified(<CreateGroupRoute groupsApiClient={groups} t={t} />);
+  const profEl = u ? (
+    <ProfileRoute profile={u} onSave={auth.updateProfile} onSignOut={signOut} t={t} />
+  ) : (
+    nav(authTo)
+  );
+  const authEl = u ? (
+    nav(u.emailVerified ? ret : authVerify)
+  ) : (
+    <AuthPage actions={buildAuthActions(auth)} t={t} />
   );
   const errEl = (
     <AuthStatusFeedback
@@ -112,36 +122,22 @@ function ShellRoutes({
       t={t}
     />
   );
-  const routes = (
-    <Routes>
-      <Route
-        path="/auth"
-        element={u ? nav(u.emailVerified ? ret : authVerify) : <AuthPage actions={actions} t={t} />}
-      />
-      <Route
-        path="/verify-email"
-        element={!u ? nav('/auth') : u.emailVerified ? nav(ret) : verify}
-      />
-      <Route path="/" element={!u ? nav(authTo) : !u.emailVerified ? nav(verifyTo) : dash} />
-      <Route
-        path="/profile"
-        element={
-          u ? (
-            <ProfileRoute profile={u} onSave={auth.updateProfile} onSignOut={signOut} t={t} />
-          ) : (
-            nav(authTo)
-          )
-        }
-      />
-      <Route path="*" element={nav('/')} />
-    </Routes>
-  );
   const body = busy ? (
     <AuthStatusFeedback kind="loading" t={t} />
   ) : auth.status === 'profile-error' ? (
     errEl
   ) : (
-    routes
+    <Routes>
+      <Route path="/auth" element={authEl} />
+      <Route
+        path="/verify-email"
+        element={!u ? nav('/auth') : u.emailVerified ? nav(ret) : verify}
+      />
+      <Route path="/" element={verified(dash)} />
+      <Route path="/groups/new" element={createEl} />
+      <Route path="/profile" element={profEl} />
+      <Route path="*" element={nav('/')} />
+    </Routes>
   );
   return (
     <AppShellLayout
@@ -157,7 +153,12 @@ function ShellRoutes({
   );
 }
 
-export function App({ authClient, meApiClient, healthFetcher }: AppProps): ReactElement {
+export function App({
+  authClient,
+  meApiClient,
+  groupsApiClient,
+  healthFetcher,
+}: AppProps): ReactElement {
   const { t, i18n } = useTranslation();
   const getLocale = useCallback(
     () => resolveSupportedLocale(i18n.resolvedLanguage ?? i18n.language),
@@ -168,12 +169,17 @@ export function App({ authClient, meApiClient, healthFetcher }: AppProps): React
     () => meApiClient ?? createMeApiClient((r) => auth.getIdToken(r), undefined, getLocale),
     [auth, getLocale, meApiClient],
   );
+  const groups = useMemo(
+    () => groupsApiClient ?? createGroupsApiClient((r) => auth.getIdToken(r), undefined, getLocale),
+    [auth, getLocale, groupsApiClient],
+  );
   const translate = useCallback<TranslateFn>((k, p) => (p ? t(k, p) : t(k)), [t]);
   const onSync = useCallback((l: Locale): void => void i18n.changeLanguage(l), [i18n]);
   return (
     <AuthProvider authClient={auth} meClient={me} onLocaleSync={onSync}>
       <ShellRoutes
         locale={getLocale()}
+        groups={groups}
         {...(healthFetcher ? { f: healthFetcher } : {})}
         t={translate}
       />

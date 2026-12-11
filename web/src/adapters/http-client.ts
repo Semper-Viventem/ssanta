@@ -1,0 +1,136 @@
+import {
+  ApiErrorEnvelopeSchema,
+  type ApiErrorCode,
+  type I18nMessageKey,
+  type Locale,
+} from '@ssanta/shared';
+
+export const API_REQUEST_TIMEOUT_MS = 10_000;
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_NO_CONTENT = 204;
+const RETRY_AFTER_HEADER = 'Retry-After';
+const NUMERIC_SECONDS_PATTERN = /^\d+$/;
+
+export type IdTokenProvider = (forceRefresh?: boolean) => Promise<string | null>;
+export type LocaleProvider = () => Locale;
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+export interface ResponseSchema<T> {
+  safeParse(
+    data: unknown,
+  ): { readonly success: true; readonly data: T } | { readonly success: false };
+}
+
+export interface AuthenticatedHttpConfig {
+  readonly getIdToken: IdTokenProvider;
+  readonly fetcher?: typeof fetch | undefined;
+  readonly getLocale?: LocaleProvider | undefined;
+}
+
+export interface VoidRequestOptions {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly body?: unknown;
+  readonly signal?: AbortSignal | undefined;
+}
+
+export interface JsonRequestOptions<T> extends VoidRequestOptions {
+  readonly schema: ResponseSchema<T>;
+}
+
+export class ApiClientError extends Error {
+  readonly details?: Readonly<Record<string, unknown>>;
+  readonly retryAfterSeconds?: number;
+  constructor(
+    readonly statusCode: number,
+    readonly code: ApiErrorCode,
+    readonly messageKey: I18nMessageKey,
+    details?: Readonly<Record<string, unknown>>,
+    retryAfterSeconds?: number,
+  ) {
+    super(code);
+    this.name = 'ApiClientError';
+    if (details !== undefined) this.details = details;
+    if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+const unexpectedPayloadError = (statusCode: number, retryAfter?: number): ApiClientError =>
+  new ApiClientError(statusCode, 'INTERNAL_ERROR', 'common.unexpectedError', undefined, retryAfter);
+
+function parseRetryAfterSeconds(headers: Headers): number | undefined {
+  const raw = headers.get(RETRY_AFTER_HEADER)?.trim();
+  if (!raw || !NUMERIC_SECONDS_PATTERN.test(raw)) return undefined;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+async function parseErrorResponse(response: Response): Promise<ApiClientError> {
+  const retryAfter = parseRetryAfterSeconds(response.headers);
+  try {
+    const parsed = ApiErrorEnvelopeSchema.safeParse(await response.json());
+    if (parsed.success) {
+      const { code, messageKey, details } = parsed.data.error;
+      return new ApiClientError(response.status, code, messageKey, details, retryAfter);
+    }
+  } catch {
+    // Fall back to sanitized generic error key on non-JSON responses.
+  }
+  return unexpectedPayloadError(response.status, retryAfter);
+}
+
+async function executeAuthenticatedRequest(
+  config: AuthenticatedHttpConfig,
+  options: VoidRequestOptions,
+): Promise<Response> {
+  const token = (await config.getIdToken())?.trim();
+  if (!token) {
+    throw new ApiClientError(HTTP_UNAUTHORIZED, 'UNAUTHENTICATED', 'errors.unauthenticated');
+  }
+  const exec: typeof fetch = config.fetcher ?? ((input, init) => globalThis.fetch(input, init));
+  const controller = new AbortController();
+  const forwardAbort = (): void => controller.abort();
+  if (options.signal?.aborted) forwardAbort();
+  else options.signal?.addEventListener('abort', forwardAbort, { once: true });
+  const timer = setTimeout(forwardAbort, API_REQUEST_TIMEOUT_MS);
+  try {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(config.getLocale ? { 'Accept-Language': config.getLocale() } : {}),
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    };
+    const init: RequestInit = { method: options.method, headers, signal: controller.signal };
+    if (options.body !== undefined) init.body = JSON.stringify(options.body);
+    const response = await exec(options.path, init);
+    if (!response.ok) throw await parseErrorResponse(response);
+    return response;
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener('abort', forwardAbort);
+  }
+}
+
+export async function authenticatedJsonRequest<T>(
+  config: AuthenticatedHttpConfig,
+  options: JsonRequestOptions<T>,
+): Promise<T> {
+  const response = await executeAuthenticatedRequest(config, options);
+  if (response.status === HTTP_NO_CONTENT) throw unexpectedPayloadError(response.status);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw unexpectedPayloadError(response.status);
+  }
+  const parsed = options.schema.safeParse(payload);
+  if (!parsed.success) throw unexpectedPayloadError(response.status);
+  return parsed.data;
+}
+
+export async function authenticatedNoContentRequest(
+  config: AuthenticatedHttpConfig,
+  options: VoidRequestOptions,
+): Promise<void> {
+  await executeAuthenticatedRequest(config, options);
+}

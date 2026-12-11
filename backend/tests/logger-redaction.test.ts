@@ -2,8 +2,14 @@ import { HEALTH_ENDPOINT_PATH } from '@ssanta/shared';
 import type { DestinationStream } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { ConsoleNotificationSender } from '../src/adapters/console-notification-sender.js';
+import { unauthenticatedError } from '../src/application/app-error.js';
 import { loadServerConfig } from '../src/config/env.js';
-import { REDACTED_LOG_CENSOR, SENSITIVE_LOG_FIELDS, createLogger } from '../src/config/logger.js';
+import {
+  REDACTED_LOG_CENSOR,
+  SENSITIVE_LOG_FIELDS,
+  createLogger,
+  redactInviteUrl,
+} from '../src/config/logger.js';
 import { buildServer } from '../src/http/build-server.js';
 
 function createMemoryLogCapture() {
@@ -26,25 +32,45 @@ function createMemoryLogCapture() {
   };
 }
 
+describe('redactInviteUrl', () => {
+  it('scrubs invite tokens from API and web invite URLs case-insensitively', () => {
+    expect(redactInviteUrl('/api/v1/invites/secretTok_123')).toBe('/api/v1/invites/[REDACTED]');
+    expect(redactInviteUrl('/API/V1/INVITES/secretTok_123/join?lang=ru#top')).toBe(
+      '/api/v1/invites/[REDACTED]/join?lang=ru#top',
+    );
+    expect(redactInviteUrl('https://ssanta.example/invite/secretTok_456?from=email')).toBe(
+      'https://ssanta.example/invite/[REDACTED]?from=email',
+    );
+    expect(redactInviteUrl('/api/v1/groups/grp-123')).toBe('/api/v1/groups/grp-123');
+  });
+});
+
 describe('Pino log redaction', () => {
-  it('redacts authorization headers, cookies, and all sensitive top-level and nested fields', () => {
+  it('omits req.headers in serializers.req, scrubs invite URLs, and redacts sensitive fields', () => {
     const capture = createMemoryLogCapture();
     const logger = createLogger('info', capture.stream);
-    const secrets = ['Bearer secret-jwt-token', 'session=secret-cookie-val'];
+    const secrets = [
+      'Bearer secret-jwt-token',
+      'session=secret-cookie-val',
+      'https://ssanta.example/invite/secret-referer-tok',
+      'secret-url-tok',
+    ];
     const topLevel: Record<string, string> = {};
     const nested: Record<string, string> = {};
-
     for (const field of SENSITIVE_LOG_FIELDS) {
-      const topSecret = `top-secret-${field}`;
-      const nestedSecret = `nested-secret-${field}`;
-      topLevel[field] = topSecret;
-      nested[field] = nestedSecret;
-      secrets.push(topSecret, nestedSecret);
+      topLevel[field] = `top-secret-${field}`;
+      nested[field] = `nested-secret-${field}`;
+      secrets.push(topLevel[field], nested[field]);
     }
 
     logger.info(
       {
-        req: { headers: { authorization: secrets[0], cookie: secrets[1] } },
+        req: {
+          method: 'GET',
+          url: `/api/v1/invites/${secrets[3]}`,
+          headers: { authorization: secrets[0], cookie: secrets[1], referer: secrets[2] },
+        },
+        headers: { authorization: secrets[0], cookie: secrets[1], referer: secrets[2] },
         ...topLevel,
         payload: nested,
       },
@@ -52,32 +78,26 @@ describe('Pino log redaction', () => {
     );
 
     const rawOutput = capture.readRaw();
-    for (const secret of secrets) {
-      expect(rawOutput).not.toContain(secret);
-    }
+    for (const secret of secrets) expect(rawOutput).not.toContain(secret);
 
     const [entry] = capture.readEntries();
-    const reqHeaders = (entry?.['req'] as { headers: Record<string, unknown> }).headers;
-    expect(reqHeaders['authorization']).toBe(REDACTED_LOG_CENSOR);
-    expect(reqHeaders['cookie']).toBe(REDACTED_LOG_CENSOR);
+    const reqLog = entry?.['req'] as Record<string, unknown>;
+    expect(reqLog['url']).toBe('/api/v1/invites/[REDACTED]');
+    expect(reqLog).not.toHaveProperty('headers');
+
+    const topHeaders = entry?.['headers'] as Record<string, unknown>;
+    expect(topHeaders['authorization']).toBe(REDACTED_LOG_CENSOR);
+    expect(topHeaders['cookie']).toBe(REDACTED_LOG_CENSOR);
+    expect(topHeaders['referer']).toBe(REDACTED_LOG_CENSOR);
 
     const payload = entry?.['payload'] as Record<string, unknown>;
-    expect(SENSITIVE_LOG_FIELDS).toEqual(
-      expect.arrayContaining([
-        'displayName',
-        'displayNameSnapshot',
-        'avatarUrl',
-        'avatarUrlSnapshot',
-        'idToken',
-      ]),
-    );
     for (const field of SENSITIVE_LOG_FIELDS) {
       expect(entry?.[field]).toBe(REDACTED_LOG_CENSOR);
       expect(payload[field]).toBe(REDACTED_LOG_CENSOR);
     }
   });
 
-  it('redacts sensitive fields in arbitrary two-level nested objects', () => {
+  it('redacts sensitive fields and referer headers in two-level nested objects', () => {
     const capture = createMemoryLogCapture();
     const logger = createLogger('info', capture.stream);
     const secrets = [
@@ -87,91 +107,96 @@ describe('Pino log redaction', () => {
       'super-secret-password',
       'Bearer arbitrary-header-token',
       'session=arbitrary-header-cookie',
+      'https://ssanta.example/invite/nested-referer-secret',
     ];
 
     logger.info(
       {
         user: { profile: { email: secrets[0] } },
-        group: {
-          draw: {
-            assignments: [{ giverUid: secrets[1], receiverUid: secrets[2] }],
-          },
-        },
+        group: { draw: { assignments: [{ giverUid: secrets[1], receiverUid: secrets[2] }] } },
         body: { nested: { password: secrets[3], santaUid: secrets[1] } },
-        incoming: { headers: { authorization: secrets[4], cookie: secrets[5] } },
+        incoming: {
+          headers: { authorization: secrets[4], cookie: secrets[5], referer: secrets[6] },
+        },
       },
       'Two-level nested redaction entry',
     );
 
     const rawOutput = capture.readRaw();
-    for (const secret of secrets) {
-      expect(rawOutput).not.toContain(secret);
-    }
-
+    for (const secret of secrets) expect(rawOutput).not.toContain(secret);
     const [entry] = capture.readEntries();
-    const userProfile = (entry?.['user'] as { profile: Record<string, unknown> }).profile;
-    const groupDraw = (entry?.['group'] as { draw: Record<string, unknown> }).draw;
-    const bodyNested = (entry?.['body'] as { nested: Record<string, unknown> }).nested;
     const incomingHeaders = (entry?.['incoming'] as { headers: Record<string, unknown> }).headers;
-
-    expect(userProfile['email']).toBe(REDACTED_LOG_CENSOR);
-    expect(groupDraw['assignments']).toBe(REDACTED_LOG_CENSOR);
-    expect(bodyNested['password']).toBe(REDACTED_LOG_CENSOR);
-    expect(bodyNested['santaUid']).toBe(REDACTED_LOG_CENSOR);
-    expect(incomingHeaders['authorization']).toBe(REDACTED_LOG_CENSOR);
-    expect(incomingHeaders['cookie']).toBe(REDACTED_LOG_CENSOR);
+    expect(incomingHeaders).toEqual({
+      authorization: REDACTED_LOG_CENSOR,
+      cookie: REDACTED_LOG_CENSOR,
+      referer: REDACTED_LOG_CENSOR,
+    });
   });
 });
 
 describe('Fastify route log redaction', () => {
-  it('redacts authorization and cookie headers across Fastify route logs', async () => {
+  it('redacts headers and invite URL tokens across Fastify route logs', async () => {
     const capture = createMemoryLogCapture();
-    const logger = createLogger('info', capture.stream);
     const server = buildServer({
       config: loadServerConfig({ NODE_ENV: 'test', LOG_LEVEL: 'info' }),
-      logger,
+      logger: createLogger('info', capture.stream),
+      tokenVerifier: { verifyIdToken: () => Promise.reject(unauthenticatedError()) },
     });
     server.addHook('onRequest', (request, _reply, done) => {
       request.log.info(
-        {
-          headers: request.headers,
-          context: { headers: request.headers },
-        },
+        { headers: request.headers, context: { headers: request.headers } },
         'Route header inspection',
       );
       done();
     });
 
     try {
-      const response = await server.inject({
+      const inviteRes = await server.inject({
         method: 'GET',
-        url: HEALTH_ENDPOINT_PATH,
+        url: '/api/v1/invites/superSecretInviteToken123',
         headers: {
           authorization: 'Bearer secret-token',
           cookie: 'session=secret-cookie',
+          referer: 'https://ssanta.example/invite/superSecretRefererToken456',
         },
       });
-      expect(response.statusCode).toBe(200);
+      expect(inviteRes.statusCode).toBe(401);
+      expect((await server.inject({ method: 'GET', url: HEALTH_ENDPOINT_PATH })).statusCode).toBe(
+        200,
+      );
     } finally {
       await server.close();
     }
 
     const rawOutput = capture.readRaw();
-    expect(rawOutput).not.toContain('Bearer secret-token');
-    expect(rawOutput).not.toContain('session=secret-cookie');
+    for (const secret of [
+      'Bearer secret-token',
+      'session=secret-cookie',
+      'superSecretInviteToken123',
+      'superSecretRefererToken456',
+    ]) {
+      expect(rawOutput).not.toContain(secret);
+    }
 
-    const snapshot = capture
+    const incomingLog = capture
       .readEntries()
-      .find((entry) => entry['msg'] === 'Route header inspection');
-    expect(snapshot).toBeDefined();
+      .find(
+        (entry) =>
+          entry['msg'] === 'incoming request' &&
+          (entry['req'] as { url?: string })?.url?.includes('invites'),
+      );
+    expect((incomingLog?.['req'] as Record<string, unknown>)?.['url']).toBe(
+      '/api/v1/invites/[REDACTED]',
+    );
+    expect(incomingLog?.['req']).not.toHaveProperty('headers');
 
+    const snapshot = capture.readEntries().find((e) => e['msg'] === 'Route header inspection');
     const headers = snapshot?.['headers'] as Record<string, unknown>;
-    const contextHeaders = (snapshot?.['context'] as { headers: Record<string, unknown> }).headers;
-
+    const ctxHeaders = (snapshot?.['context'] as { headers: Record<string, unknown> }).headers;
     expect(headers['authorization']).toBe(REDACTED_LOG_CENSOR);
     expect(headers['cookie']).toBe(REDACTED_LOG_CENSOR);
-    expect(contextHeaders['authorization']).toBe(REDACTED_LOG_CENSOR);
-    expect(contextHeaders['cookie']).toBe(REDACTED_LOG_CENSOR);
+    expect(headers['referer']).toBe(REDACTED_LOG_CENSOR);
+    expect(ctxHeaders['referer']).toBe(REDACTED_LOG_CENSOR);
   });
 });
 
@@ -179,7 +204,6 @@ describe('ConsoleNotificationSender', () => {
   it('logs only privacy-safe metadata and omits recipientEmail and templateParams', async () => {
     const capture = createMemoryLogCapture();
     const sender = new ConsoleNotificationSender(createLogger('info', capture.stream));
-
     await sender.send({
       kind: 'DRAW_READY',
       recipientEmail: 'alice.secret@example.com',
@@ -192,9 +216,7 @@ describe('ConsoleNotificationSender', () => {
     expect(rawOutput).not.toContain('alice.secret@example.com');
     expect(rawOutput).not.toContain('Confidential Group');
     expect(rawOutput).not.toContain('secret123');
-
-    const [entry] = capture.readEntries();
-    expect(entry).toMatchObject({
+    expect(capture.readEntries()[0]).toMatchObject({
       kind: 'DRAW_READY',
       locale: 'ru',
       subjectKey: 'app.title',

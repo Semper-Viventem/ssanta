@@ -4,6 +4,29 @@ export const GROUP_STATUSES = ['OPEN', 'DRAWN', 'REDRAW_REQUIRED', 'ARCHIVED'] a
 export type GroupStatus = (typeof GROUP_STATUSES)[number];
 export const GroupStatusSchema = z.enum(GROUP_STATUSES);
 
+export const PRE_ARCHIVE_GROUP_STATUSES = ['OPEN', 'DRAWN', 'REDRAW_REQUIRED'] as const;
+export type PreArchiveGroupStatus = (typeof PRE_ARCHIVE_GROUP_STATUSES)[number];
+export const PreArchiveGroupStatusSchema = z.enum(PRE_ARCHIVE_GROUP_STATUSES);
+
+export const AUDIT_EVENT_TYPES = [
+  'GROUP_CREATED',
+  'INVITE_LINK_ROTATED',
+  'INVITE_LINK_REVOKED',
+  'INVITE_EMAILS_SENT',
+  'MEMBER_JOINED',
+  'MEMBER_LEFT',
+  'MEMBER_REMOVED',
+  'ADMIN_PARTICIPATION_TOGGLED',
+  'DRAW_EXECUTED',
+  'DRAW_INVALIDATED',
+  'REDRAW_EXECUTED',
+  'MATCH_GRAPH_DISCLOSED',
+  'GROUP_ARCHIVED',
+  'GROUP_UNARCHIVED',
+] as const;
+export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
+export const AuditEventTypeSchema = z.enum(AUDIT_EVENT_TYPES);
+
 export const WISHLIST_VISIBILITIES = ['SANTA_ONLY', 'EVERYONE'] as const;
 export type WishlistVisibility = (typeof WISHLIST_VISIBILITIES)[number];
 export const WishlistVisibilitySchema = z.enum(WISHLIST_VISIBILITIES);

@@ -1,8 +1,11 @@
 import type { Logger } from 'pino';
+import { AesGcmInviteTokenCipher } from './adapters/aes-gcm-invite-token-cipher.js';
 import { ConsoleNotificationSender } from './adapters/console-notification-sender.js';
 import { createFirebaseAdminClients } from './adapters/firebase-admin.js';
 import { FirebaseTokenVerifier } from './adapters/firebase-token-verifier.js';
+import { FirestoreGroupRepository } from './adapters/firestore-group-repository.js';
 import { FirestoreUserProfileRepository } from './adapters/firestore-user-profile-repository.js';
+import { InMemoryRateLimiter } from './adapters/in-memory-rate-limiter.js';
 import { loadServerConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { buildServer } from './http/build-server.js';
@@ -36,13 +39,23 @@ function registerShutdownSignals(closeServer: () => Promise<void>, logger: Logge
 async function startServer(): Promise<void> {
   const config = loadServerConfig(process.env);
   const logger = createLogger(config.logLevel);
+  const clock = new SystemClock();
   const { auth, firestore } = createFirebaseAdminClients(config);
+  if (config.usedDevFallbackEncryptionKey) {
+    logger.warn(
+      { nodeEnv: config.nodeEnv },
+      'Using deterministic non-production dev fallback for INVITE_TOKEN_ENCRYPTION_KEY',
+    );
+  }
   const server = buildServer({
     config,
-    clock: new SystemClock(),
+    clock,
     notificationSender: new ConsoleNotificationSender(logger),
     tokenVerifier: new FirebaseTokenVerifier(auth),
     userProfileRepository: new FirestoreUserProfileRepository(firestore),
+    groupRepository: new FirestoreGroupRepository(firestore, logger),
+    inviteTokenCipher: new AesGcmInviteTokenCipher(config.inviteTokenEncryptionKey),
+    rateLimiter: new InMemoryRateLimiter(clock),
     logger,
   });
   registerShutdownSignals(() => server.close(), logger);
