@@ -19,10 +19,14 @@ Build from the **repository root** so all workspace manifests are in the build c
 docker build -f infra/Dockerfile -t ssanta-backend .
 ```
 
-Run the production container locally and verify `GET /api/v1/health`:
+Run the production container locally and verify `GET /api/v1/health` (`infra/Dockerfile` defaults to `NODE_ENV=production`, where `APP_BASE_URL` and `INVITE_TOKEN_ENCRYPTION_KEY` are fail-closed required; pass `-e NODE_ENV=development` instead for quick local dev smoke checks):
 
 ```bash
-docker run --rm -p 8080:8080 -e LOG_LEVEL=info ssanta-backend
+docker run --rm -p 8080:8080 \
+  -e LOG_LEVEL=info \
+  -e APP_BASE_URL=https://example.com \
+  -e INVITE_TOKEN_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  ssanta-backend
 curl -i http://127.0.0.1:8080/api/v1/health
 ```
 
@@ -100,10 +104,10 @@ Never commit `.env*` files or secrets to Git. Inject production secrets via **GC
 | `HOST` | M1 | `0.0.0.0` | HTTP bind interface |
 | `LOG_LEVEL` | M1 | `info` | Pino structured log threshold (`debug`, `info`, `warn`, `error`) |
 | `FIREBASE_PROJECT_ID` | M2 | Required in prod | Target Firebase / GCP project for `firebase-admin` |
-| `INVITE_TOKEN_ENCRYPTION_KEY` | M2 | Secret (32 bytes) | AES-256-GCM key encrypting active group invite tokens at rest |
+| `INVITE_TOKEN_ENCRYPTION_KEY` | M2 | Secret (32 bytes) | AES-256-GCM key encrypting active group invite tokens at rest (introduced in M2 / Feature `003` alongside `APP_BASE_URL`) |
+| `APP_BASE_URL` | M2 | Required in prod (HTTPS origin); defaults to `http://localhost:5173` in local dev/test | Public HTTPS origin used to construct shareable invite URLs (introduced in M2 / Feature `003`) and notification links (M5) |
 | `RESEND_API_KEY` | M5 | Secret | Resend API credential behind `NotificationSender` port |
 | `EMAIL_FROM_ADDRESS` | M5 | Required in prod | Verified custom-domain sender address for Resend |
-| `APP_BASE_URL` | M5 | Required in prod | Public HTTPS origin used in invite and notification links |
 | `INTERNAL_JOB_SECRET` | M5 (VPS) | Secret (VPS only) | Authenticates internal cron calls when not using Cloud Run IAM OIDC |
 
 ---

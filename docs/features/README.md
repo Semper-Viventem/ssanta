@@ -24,4 +24,5 @@ Milestones **M0** (foundation documentation) and **M1** (tech stack, contracts &
 | --- | --- | --- | --- | --- | --- |
 | `001` | Monorepo Scaffold, Shared Contracts, Emulator Rules & CI Baseline | M1 | Implemented | [spec.md](001-monorepo-scaffold/spec.md) | [plan.md](001-monorepo-scaffold/plan.md) |
 | `002` | Authentication, User Profiles & Firebase Runtime Wiring | M2 | Implemented | [spec.md](002-auth-and-profiles/spec.md) | [plan.md](002-auth-and-profiles/plan.md) |
-| *(Upcoming)* 003 | Groups, Member Controls & Shareable Invite Links | M2 | Planned | — | — |
+| `003` | Groups, Member Controls & Shareable Invite Links | M2 | Approved | [spec.md](003-groups-and-invites/spec.md) | [plan.md](003-groups-and-invites/plan.md) |
+| *(Upcoming)* 004 | Exclusions, Draw & Re-Draw | M3 | Planned | — | — |

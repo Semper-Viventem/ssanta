@@ -146,6 +146,9 @@ All numeric limits below are defined as named constants in `@ssanta/shared` (nev
 | `MAX_INVITE_EMAILS_PER_REQUEST` | `20` | Maximum recipient email addresses accepted in a single `POST /invite/emails` request. |
 | `WISHLIST_DIGEST_DEBOUNCE_MINUTES` | `15` | Quiet window for batching post-draw wishlist edit emails (`A-7`). |
 | `MAX_BUDGET_AMOUNT` | `1_000_000_000` | Upper bound for `budgetAmount` and `approxPrice` major-unit decimal values. |
+| `ISO_CURRENCY_CODE_LENGTH` | `3` | 3-letter uppercase ISO 4217 currency code length (`budgetCurrency`, `WishlistItem.currency`). |
+| `MAX_GROUP_NAME_LENGTH` | `100` | Max length of `groups/{groupId}.name`. |
+| `MAX_GROUP_DESCRIPTION_LENGTH` | `2000` | Max length of `groups/{groupId}.description`. |
 | `MAX_DISPLAY_NAME_LENGTH` | `80` | Max length of `users/{uid}.displayName` (and `displayNameSnapshot`). |
 | `MAX_AVATAR_URL_LENGTH` | `2048` | Max length of `users/{uid}.avatarUrl` (HTTPS only when non-null). |
 | `FIRESTORE_BATCH_LIMIT` | `500` | Maximum operations per Firestore `WriteBatch` (used for chunked profile snapshot fan-out in §4.1). |
@@ -193,7 +196,7 @@ Stores group configuration, lifecycle state, active draw pointer, and invite met
 | `preArchiveStatus` | `"OPEN" \| "DRAWN" \| "REDRAW_REQUIRED" \| null` | Required; strictly `null` when `status !== "ARCHIVED"`, and non-null prior status when `status === "ARCHIVED"` (`A-16`). |
 | `inviteEnabled` | `boolean` | Required; `true` on creation; atomically set `false` on Draw/Re-Draw completion (`A-3`). Joining requires `status in ["OPEN", "REDRAW_REQUIRED"] && inviteEnabled && inviteTokenHash !== null`. |
 | `inviteTokenHash` | `string \| null` | **Server-Only.** 64-char lowercase hex `SHA-256(rawToken)` of active invite link, or `null` when revoked. |
-| `inviteTokenCiphertext` | `string \| null` | **Server-Only.** AES-256-GCM ciphertext (`<ivB64>.<tagB64>.<ctB64>`) of active raw invite token encrypted with server key (`INVITE_TOKEN_ENCRYPTION_KEY`) binding `groupId` as Additional Authenticated Data (AAD) to prevent cross-group ciphertext transplant. Enables the verified Admin to retrieve the active link on demand or send invite emails without storing plaintext tokens. `null` iff `inviteTokenHash === null`. |
+| `inviteTokenCiphertext` | `string \| null` | **Server-Only.** Versioned AES-256-GCM ciphertext (`v1.<ivB64>.<tagB64>.<ctB64>`) with a 12-byte random IV encrypting the active raw invite token under server key (`INVITE_TOKEN_ENCRYPTION_KEY`) and binding `groupId` as Additional Authenticated Data (AAD) to prevent cross-group ciphertext transplant. Enables the verified Admin to retrieve the active link on demand or send invite emails without storing plaintext tokens. `null` iff `inviteTokenHash === null`. |
 | `inviteEmailCount` | `number` | Required; integer starting at `0`, capped at `MAX_INVITE_EMAILS_PER_GROUP` (`100`, `A-18`). |
 | `activeDrawId` | `string \| null` | Required; `null` while `"OPEN"`, opaque `drawId` once drawn (points to `ACTIVE` or `INVALIDATED` draw). |
 | `drawCount` | `number` | Required; integer starting at `0`, incremented by `1` per Draw / Re-Draw. |
