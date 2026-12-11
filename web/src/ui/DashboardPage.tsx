@@ -21,7 +21,7 @@ export interface DashboardPageProps {
 
 function ChristmasBanner({ t }: { readonly t: TranslateFn }): ReactElement {
   return (
-    <section className="ui-holiday-banner">
+    <section className="ui-holiday-banner bg-emerald-900 bg-linear-to-br from-emerald-900 via-emerald-800 to-rose-900 text-white">
       <svg
         aria-hidden="true"
         viewBox="0 0 120 120"
