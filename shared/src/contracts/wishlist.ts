@@ -1,0 +1,143 @@
+import { z } from 'zod';
+import * as C from '../domain/constants.js';
+import { WishlistVisibilitySchema } from '../domain/enums.js';
+import * as V from './group-validation.js';
+import { HttpsUrlSchema } from './profile.js';
+
+const TITLE_ERR = 'errors.wishlistItemTitleInvalid';
+const URL_ERR = 'errors.wishlistItemUrlInvalid';
+const NOTES_ERR = 'errors.wishlistItemNotesInvalid';
+const PRICE_ERR = 'errors.wishlistItemPriceInvalid';
+const CURRENCY_ERR = 'errors.wishlistItemCurrencyInvalid';
+const PRICE_CURRENCY_ERR = 'errors.wishlistItemPriceCurrencyInvalid';
+const DUPLICATE_ID_ERR = 'errors.wishlistDuplicateItemId';
+const TOO_MANY_ITEMS_ERR = 'errors.wishlistTooManyItems';
+
+const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
+const blankToNull = (v: unknown): unknown => (typeof v === 'string' && v.trim() === '' ? null : v);
+
+export function isValidHttpOrHttpsUrl(value: string): boolean {
+  if (C.ASCII_CONTROL_CHAR_PATTERN.test(value)) return false;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > C.MAX_WISHLIST_ITEM_URL_LENGTH) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const HttpOrHttpsUrlSchema = z
+  .string({ invalid_type_error: URL_ERR })
+  .refine((v) => !C.ASCII_CONTROL_CHAR_PATTERN.test(v), URL_ERR)
+  .pipe(
+    z
+      .string()
+      .trim()
+      .min(1, URL_ERR)
+      .max(C.MAX_WISHLIST_ITEM_URL_LENGTH, URL_ERR)
+      .refine(isValidHttpOrHttpsUrl, URL_ERR),
+  );
+export const NullableWishlistUrlSchema = z.preprocess(blankToNull, HttpOrHttpsUrlSchema.nullable());
+
+const WishlistNotesSchema = z
+  .string({ invalid_type_error: NOTES_ERR })
+  .trim()
+  .min(1, NOTES_ERR)
+  .max(C.MAX_WISHLIST_ITEM_NOTES_LENGTH, NOTES_ERR);
+export const NullableWishlistNotesSchema = z.preprocess(
+  blankToNull,
+  WishlistNotesSchema.nullable(),
+);
+
+export const WishlistApproxPriceSchema = z
+  .number({ invalid_type_error: PRICE_ERR })
+  .refine(V.isValidBudgetAmount, PRICE_ERR);
+export const WishlistCurrencySchema = z
+  .string({ invalid_type_error: CURRENCY_ERR })
+  .trim()
+  .length(C.ISO_CURRENCY_CODE_LENGTH, CURRENCY_ERR)
+  .regex(C.ISO_CURRENCY_CODE_PATTERN, CURRENCY_ERR);
+export const NullableWishlistCurrencySchema = z.preprocess(
+  blankToNull,
+  WishlistCurrencySchema.nullable(),
+);
+
+export const WishlistItemInputSchema = strict({
+  id: V.FirestoreDocIdSchema.optional(),
+  title: z
+    .string({ required_error: TITLE_ERR, invalid_type_error: TITLE_ERR })
+    .trim()
+    .min(1, TITLE_ERR)
+    .max(C.MAX_WISHLIST_ITEM_TITLE_LENGTH, TITLE_ERR),
+  url: NullableWishlistUrlSchema.optional().default(null),
+  notes: NullableWishlistNotesSchema.optional().default(null),
+  approxPrice: WishlistApproxPriceSchema.nullable().optional().default(null),
+  currency: NullableWishlistCurrencySchema.optional().default(null),
+}).refine((item) => !(item.approxPrice === null && item.currency !== null), {
+  message: PRICE_CURRENCY_ERR,
+  path: ['currency'],
+});
+
+export const PutMyWishlistRequestSchema = strict({
+  visibility: WishlistVisibilitySchema,
+  items: z
+    .array(WishlistItemInputSchema)
+    .max(C.MAX_WISHLIST_ITEMS, TOO_MANY_ITEMS_ERR)
+    .superRefine((items, ctx) => {
+      const seenIds = new Set<string>();
+      for (let i = 0; i < items.length; i += 1) {
+        const id = items[i]?.id;
+        if (id === undefined) continue;
+        if (seenIds.has(id)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: DUPLICATE_ID_ERR, path: [i, 'id'] });
+        } else {
+          seenIds.add(id);
+        }
+      }
+    }),
+});
+
+export const WishlistItemSchema = strict({
+  id: V.NonEmptyId,
+  title: z.string().trim().min(1).max(C.MAX_WISHLIST_ITEM_TITLE_LENGTH),
+  url: HttpOrHttpsUrlSchema.nullable(),
+  notes: WishlistNotesSchema.nullable(),
+  approxPrice: WishlistApproxPriceSchema.nullable(),
+  currency: WishlistCurrencySchema.nullable(),
+});
+export const OwnWishlistSchema = strict({
+  ownerUid: V.NonEmptyId,
+  visibility: WishlistVisibilitySchema,
+  items: z.array(WishlistItemSchema).max(C.MAX_WISHLIST_ITEMS),
+  updatedAt: V.IsoTimestamp,
+});
+export const WishlistOwnerSummarySchema = strict({
+  uid: V.NonEmptyId,
+  displayName: z.string().trim().min(1).max(C.MAX_DISPLAY_NAME_LENGTH),
+  avatarUrl: HttpsUrlSchema.nullable(),
+});
+export const OtherWishlistSchema = strict({
+  owner: WishlistOwnerSummarySchema,
+  visibility: WishlistVisibilitySchema,
+  isAssignedGiftee: z.boolean(),
+  items: z.array(WishlistItemSchema).max(C.MAX_WISHLIST_ITEMS),
+  updatedAt: V.IsoTimestamp,
+});
+export const GetGroupWishlistsResponseSchema = strict({
+  ownWishlist: OwnWishlistSchema.nullable(),
+  otherWishlists: z.array(OtherWishlistSchema),
+});
+
+export type WishlistItemInput = z.input<typeof WishlistItemInputSchema>;
+export type NormalizedWishlistItemInput = z.output<typeof WishlistItemInputSchema>;
+export type PutMyWishlistRequestInput = z.input<typeof PutMyWishlistRequestSchema>;
+export type PutMyWishlistRequest = z.output<typeof PutMyWishlistRequestSchema>;
+export type WishlistItem = z.infer<typeof WishlistItemSchema>;
+export type OwnWishlist = z.infer<typeof OwnWishlistSchema>;
+export type WishlistOwnerSummary = z.infer<typeof WishlistOwnerSummarySchema>;
+export type OtherWishlist = z.infer<typeof OtherWishlistSchema>;
+export type GetGroupWishlistsResponse = z.infer<typeof GetGroupWishlistsResponseSchema>;

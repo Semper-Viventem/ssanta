@@ -22,7 +22,9 @@ shared/
 │   │   ├── invite.ts           # InviteTokenParams, InvitePreview, InviteCredentials, Rotate/Revoke/Toggle schemas
 │   │   ├── invite-code.ts      # normalizeInviteCode, formatInviteCode, InviteCodeSchema & InviteCodeRequestSchema
 │   │   ├── member.ts           # GroupMemberParams, GroupMember, RemoveMember & AdminParticipation schemas
-│   │   └── draw.ts             # Exclusions, FeasibilitySummary, Draw/Redraw, MyAssignment & MatchGraph schemas
+│   │   ├── draw.ts             # Exclusions, FeasibilitySummary, Draw/Redraw, MyAssignment & MatchGraph schemas
+│   │   ├── wishlist.ts         # isValidHttpOrHttpsUrl, PutMyWishlistRequest, Own/Other wishlist & response schemas
+│   │   └── qa.ts               # GroupQaThreadParams, ListQaMessagesQuery, dual-thread summaries & message schemas
 │   ├── i18n/
 │   │   ├── locales/            # en.json & ru.json source bundles (1:1 key parity enforced by tests)
 │   │   └── keys.ts             # Recursive I18nMessageKey type, I18nMessageKeySchema, locale resolvers
@@ -33,7 +35,8 @@ shared/
     ├── group-contracts.test.ts # Group/invite/member DTOs, path params, calendar date & budget validation
     ├── i18n.test.ts            # en/ru key parity, non-empty values, and locale resolution
     ├── invite-code.test.ts     # Short invite code constants, normalization, formatting & request schemas
-    └── profile.test.ts         # Profile schemas, HTTPS URL validator, and Accept-Language resolver
+    ├── profile.test.ts         # Profile schemas, HTTPS URL validator, and Accept-Language resolver
+    └── wishlist-qa-contracts.test.ts # Wishlist URL/price/item schemas, strict Q&A query/message schemas & secrecy guards
 ```
 
 ## Key Design Invariants

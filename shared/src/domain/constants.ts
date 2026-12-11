@@ -3,8 +3,11 @@ export const MAX_REJECTION_SAMPLING_ATTEMPTS = 256;
 export const MAX_GROUP_MEMBERS = 100;
 export const MAX_EXCLUSIONS_PER_GROUP = 250;
 export const MAX_WISHLIST_ITEMS = 50;
+export const MAX_WISHLIST_ITEM_TITLE_LENGTH = 160;
+export const MAX_WISHLIST_ITEM_URL_LENGTH = 2048;
 export const MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000;
 export const MAX_QA_MESSAGE_LENGTH = 2000;
+export const MAX_QA_CURSOR_LENGTH = 256;
 export const DEFAULT_QA_PAGE_SIZE = 50;
 export const MAX_QA_PAGE_SIZE = 100;
 export const INVITE_TOKEN_BYTES = 32;
@@ -51,6 +54,8 @@ export const INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10;
 export const INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000;
 export const INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5;
 export const INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000;
+export const QA_MESSAGE_RATE_LIMIT_MAX = 30;
+export const QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000;
 
 const ASCII_CONTROL_MIN_CODE = 0x00;
 const ASCII_CONTROL_MAX_CODE = 0x1f;
@@ -63,6 +68,8 @@ export const ASCII_CONTROL_CHAR_PATTERN = new RegExp(
   `[${String.fromCharCode(ASCII_CONTROL_MIN_CODE)}-${String.fromCharCode(ASCII_CONTROL_MAX_CODE)}${String.fromCharCode(ASCII_DELETE_CODE)}]`,
 );
 export const WHITESPACE_CHAR_PATTERN = /\s/;
+export const QA_CURSOR_PATTERN = /^[A-Za-z0-9_-]+$/;
+export const POSITIVE_BASE10_INT_PATTERN = /^[1-9]\d*$/;
 
 export const API_VERSION_PREFIX = '/api/v1';
 export const HEALTH_ENDPOINT_PATH = '/api/v1/health';
