@@ -4,9 +4,9 @@ Trusted Fastify 5 + TypeScript + Zod + Pino + Firebase Admin API for **Secret Sa
 
 ## Responsibilities
 
-- **HTTP (`src/http/`):** Fastify server factory (`buildServer`), `GET /api/v1/health` (`Cache-Control: no-store`), `GET`/`PATCH /api/v1/me` (`Cache-Control: private, no-cache`), Bearer token & verified-email hooks (`auth-hook.ts`), global security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`), and sanitized `ApiErrorEnvelope` mapping.
-- **Application & Ports (`src/application/`, `src/ports/`):** Pure framework-free use cases (`getHealthStatus`, `getOrBootstrapUserProfile`, `updateUserProfile`), `AppError`, and ports (`Clock`, `NotificationSender`, `TokenVerifier`, `UserProfileRepository`).
-- **Adapters & Config (`src/adapters/`, `src/config/`):** Firebase Admin bootstrap (`firebase-admin.ts`), `FirebaseTokenVerifier`, `FirestoreUserProfileRepository` (idempotent `createIfAbsent` and `<= 500`-op chunked member snapshot fan-out), privacy-safe `ConsoleNotificationSender` stub, Zod-validated `ServerConfig`, and Pino `REDACTED_LOG_PATHS`.
+- **HTTP (`src/http/`):** Fastify server factory (`buildServer`), `GET /api/v1/health` (`Cache-Control: no-store`), `GET`/`PATCH /api/v1/me`, and all 16 verified group, invite, and member endpoints (`groups-route.ts`, `invites-route.ts`, `members-route.ts`) with strict `@ssanta/shared` path-param/body Zod validation, Bearer token & verified-email hooks (`auth-hook.ts`), global security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`), `Retry-After` headers on `429 RATE_LIMITED`, and sanitized `ApiErrorEnvelope` mapping.
+- **Application & Ports (`src/application/`, `src/ports/`):** Pure framework-free use cases (`getHealthStatus`, profile bootstrap/update, group lifecycle, invite credentials/preview/join, member leave/remove/admin-participation), `AppError`, and ports (`Clock`, `NotificationSender`, `TokenVerifier`, `UserProfileRepository`, `GroupRepository`, `InviteTokenCipher`, `RateLimiter`).
+- **Adapters & Config (`src/adapters/`, `src/config/`):** Firebase Admin bootstrap (`firebase-admin.ts`), `FirebaseTokenVerifier`, `FirestoreUserProfileRepository`, `FirestoreGroupRepository` (atomic read-before-write transactions + two-phase permanent delete), `AesGcmInviteTokenCipher` (AES-256-GCM with `groupId` AAD + SHA-256 hash index), `InMemoryRateLimiter`, privacy-safe `ConsoleNotificationSender`, Zod-validated `ServerConfig`, and Pino `REDACTED_LOG_PATHS` + `serializers.req` invite URL/referer redaction.
 
 ## Environment Variables
 
@@ -15,6 +15,8 @@ Copy [`.env.example`](.env.example) to `backend/.env` for local development (nev
 - `PORT` (default `3001`, integer `1..65535`; overridden to `8080` in Cloud Run / `infra/Dockerfile`)
 - `HOST` (default `0.0.0.0`) · `NODE_ENV` (`development` | `test` | `production`, default `development`)
 - `LOG_LEVEL` (`fatal` | `error` | `warn` | `info` | `debug` | `trace` | `silent`, default `info`)
+- `APP_BASE_URL` (canonical web origin for generated invite URLs; defaults to `http://localhost:5173` in `development`/`test`; strictly required `https:` origin without path/query/hash in `NODE_ENV=production`)
+- `INVITE_TOKEN_ENCRYPTION_KEY` (32-byte key as 64-char hex or canonical base64, e.g. `openssl rand -hex 32`; strictly required in `NODE_ENV=production`, fail-closed on malformed values in all environments; uses a deterministic dev-only fallback with a startup warning when omitted in `development`/`test`)
 - `FIREBASE_PROJECT_ID` (default `ssanta-local-dev` for local emulators; set `ssanta-7d0b4` for production)
 - `FIREBASE_AUTH_EMULATOR_HOST` / `FIRESTORE_EMULATOR_HOST` (optional; e.g., `127.0.0.1:9099` and `127.0.0.1:8080` for credential-free local Firebase Emulator Suite development)
 - Live Firebase (`ssanta-7d0b4`): omit emulator host env vars and authenticate via Cloud Run Application Default Credentials (ADC) or `GOOGLE_APPLICATION_CREDENTIALS` pointing to an outside-repo service account JSON file.

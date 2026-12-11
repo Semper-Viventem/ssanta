@@ -2,6 +2,7 @@ import * as Shared from '@ssanta/shared';
 import { Timestamp } from 'firebase-admin/firestore';
 import * as Errors from '../application/app-error.js';
 import type * as Repo from '../ports/group-repository.js';
+import * as Ops from './firestore-group-invite-member-ops.js';
 import * as M from './firestore-group-mappers.js';
 
 const C = Shared.FIRESTORE_COLLECTIONS;
@@ -12,12 +13,9 @@ const INITIAL_FLAGS = {
   inviteEnabled: true,
   activeDrawId: null,
 };
-const NOT_IMPLEMENTED = 'Not implemented until PR 6';
-
 export interface PurgeErrorLogger {
   error(payload: Record<string, unknown>, message: string): void;
 }
-const rejectNotImplemented = (): Promise<never> => Promise.reject(new Error(NOT_IMPLEMENTED));
 const parseOptDraw = <D>(s: M.DocSnap<D> | null) =>
   s?.exists && s.data() !== undefined ? M.parseStoredDrawRound(s.data()) : null;
 const pickDefinedPatch = (p: Repo.UpdateGroupRecordPatch): Partial<M.StoredGroupDocument> =>
@@ -195,13 +193,47 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
     }
   }
 
-  public findInvitePreviewByTokenHash = () => rejectNotImplemented();
-  public joinGroupByTokenHash = () => rejectNotImplemented();
-  public getGroupInviteRecord = () => rejectNotImplemented();
-  public rotateGroupInvite = () => rejectNotImplemented();
-  public revokeGroupInvite = () => rejectNotImplemented();
-  public updateGroupInviteEnabled = () => rejectNotImplemented();
-  public leaveGroup = () => rejectNotImplemented();
-  public removeMember = () => rejectNotImplemented();
-  public updateAdminParticipation = () => rejectNotImplemented();
+  private opsCtx = (): Ops.GroupRepoContext<D, Q> => ({
+    firestore: this.firestore,
+    runAdminTx: (id, uid, fn) => this.runAdminTx(id, uid, fn),
+  });
+
+  public findInvitePreviewByTokenHash: Repo.GroupRepository['findInvitePreviewByTokenHash'] = (
+    h,
+    u,
+  ) => Ops.findInvitePreviewByTokenHash(this.opsCtx(), h, u);
+
+  public joinGroupByTokenHash: Repo.GroupRepository['joinGroupByTokenHash'] = (h, m, now) =>
+    Ops.joinGroupByTokenHash(this.opsCtx(), h, m, now);
+
+  public getGroupInviteRecord: Repo.GroupRepository['getGroupInviteRecord'] = (id, uid) =>
+    Ops.getGroupInviteRecord(this.opsCtx(), id, uid);
+
+  public rotateGroupInvite: Repo.GroupRepository['rotateGroupInvite'] = (id, uid, next, now) =>
+    Ops.rotateGroupInvite(this.opsCtx(), id, uid, next, now);
+
+  public revokeGroupInvite: Repo.GroupRepository['revokeGroupInvite'] = (id, uid, now) =>
+    Ops.revokeGroupInvite(this.opsCtx(), id, uid, now);
+
+  public updateGroupInviteEnabled: Repo.GroupRepository['updateGroupInviteEnabled'] = (
+    id,
+    uid,
+    input,
+    gen,
+    now,
+  ) => Ops.updateGroupInviteEnabled(this.opsCtx(), id, uid, input, gen, now);
+
+  public leaveGroup: Repo.GroupRepository['leaveGroup'] = (id, uid, now) =>
+    Ops.leaveGroup(this.opsCtx(), id, uid, now);
+
+  public removeMember: Repo.GroupRepository['removeMember'] = (id, uid, target, confirm, now) =>
+    Ops.removeMember(this.opsCtx(), id, uid, target, confirm, now);
+
+  public updateAdminParticipation: Repo.GroupRepository['updateAdminParticipation'] = (
+    id,
+    uid,
+    part,
+    confirm,
+    now,
+  ) => Ops.updateAdminParticipation(this.opsCtx(), id, uid, part, confirm, now);
 }
