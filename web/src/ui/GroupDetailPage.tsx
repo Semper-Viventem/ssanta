@@ -117,7 +117,7 @@ export function GroupDetailPage({ state: s, locale, t }: GroupDetailPageProps): 
   const sh = { isBusy, t };
   const memP = { ...sh, group: g, onRequestRemoveMember: onRm, onRequestLeaveGroup: onLeave };
   const invP = { state: s, isArchived: g.status === 'ARCHIVED', onToggle: onInv, onAction: ask, t };
-  const setP = { ...sh, group: g, onSave: s.updateGroup, onToggleParticipation: onPart };
+  const setP = { ...sh, group: g, locale, onSave: s.updateGroup, onToggleParticipation: onPart };
   const dlgP = { ...sh, open: Boolean(sp), title, description, confirmLabel, variant };
   return (
     <div className="space-y-6">

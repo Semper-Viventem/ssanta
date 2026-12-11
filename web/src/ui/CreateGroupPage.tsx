@@ -1,6 +1,14 @@
-import type { I18nMessageKey } from '@ssanta/shared';
+import {
+  COMMON_BUDGET_CURRENCIES,
+  DEFAULT_BUDGET_CURRENCY,
+  DEFAULT_LOCALE,
+  ISO_CURRENCY_CODE_PATTERN,
+  type I18nMessageKey,
+  type Locale,
+} from '@ssanta/shared';
 import type { ChangeEvent, FormEvent, InputHTMLAttributes, ReactElement } from 'react';
 import { Link } from 'react-router';
+import { formatCurrencyOptionLabel } from '../state/formatters';
 import type { CreateGroupFormState, CreateGroupTextField } from '../state/use-create-group-form';
 import type { TranslateFn } from './types';
 
@@ -16,12 +24,72 @@ export interface GroupMetadataFieldsProps {
   readonly draft: Readonly<Record<CreateGroupTextField, string>>;
   readonly fieldErrors: Partial<Readonly<Record<CreateGroupTextField, I18nMessageKey | null>>>;
   readonly disabled: boolean;
+  readonly locale?: Locale;
   readonly onChange: (field: CreateGroupTextField, value: string) => void;
   readonly t: TranslateFn;
 }
 
+function resolveCurrencyOptions(selected: string): readonly string[] {
+  const known = COMMON_BUDGET_CURRENCIES as readonly string[];
+  return ISO_CURRENCY_CODE_PATTERN.test(selected) && !known.includes(selected)
+    ? [...known, selected]
+    : known;
+}
+
+function CurrencySelectField(p: {
+  readonly idPrefix: string;
+  readonly value: string;
+  readonly error: I18nMessageKey | null | undefined;
+  readonly hintId: string;
+  readonly disabled: boolean;
+  readonly locale: Locale;
+  readonly onChange: (value: string) => void;
+  readonly t: TranslateFn;
+}): ReactElement {
+  const id = `${p.idPrefix}-currency`;
+  const errId = `${p.idPrefix}-currency-err`;
+  const selected = p.value.trim().toUpperCase() || DEFAULT_BUDGET_CURRENCY;
+  const options = resolveCurrencyOptions(selected);
+  const describedBy = [p.hintId, p.error ? errId : ''].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-semibold">
+        {p.t('groups.budgetCurrencyLabel')}
+      </label>
+      <select
+        id={id}
+        value={selected}
+        disabled={p.disabled}
+        aria-invalid={Boolean(p.error)}
+        aria-describedby={describedBy}
+        onChange={(e) => p.onChange(e.target.value)}
+        className="ui-in"
+      >
+        {options.map((code) => (
+          <option key={code} value={code}>
+            {formatCurrencyOptionLabel(code, p.locale)}
+          </option>
+        ))}
+      </select>
+      {p.error && (
+        <p id={errId} role="alert" className="text-xs text-rose-700">
+          {p.t(p.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function GroupMetadataFields(p: GroupMetadataFieldsProps): ReactElement {
-  const { idPrefix, draft, fieldErrors: fe, disabled: off, onChange, t } = p;
+  const {
+    idPrefix,
+    draft,
+    fieldErrors: fe,
+    disabled: off,
+    locale = DEFAULT_LOCALE,
+    onChange,
+    t,
+  } = p;
   const hint = `${idPrefix}-budget-hint`;
   const field = (n: CreateGroupTextField, k: I18nMessageKey, o?: Opts): ReactElement => {
     const [id, err, errId] = [`${idPrefix}-${n}`, fe[n], `${idPrefix}-${n}-err`];
@@ -56,10 +124,6 @@ export function GroupMetadataFields(p: GroupMetadataFieldsProps): ReactElement {
     );
   };
   const amtO: Opts = { hintId: hint, input: { inputMode: 'decimal' } };
-  const curO: Opts = {
-    hintId: hint,
-    input: { autoCapitalize: 'characters', className: 'uppercase' },
-  };
   return (
     <>
       {field('name', 'groups.nameLabel')}
@@ -67,7 +131,16 @@ export function GroupMetadataFields(p: GroupMetadataFieldsProps): ReactElement {
       <div className="space-y-2">
         <div className="grid grid-cols-1 gap-4 medium:grid-cols-2">
           {field('budgetAmount', 'groups.budgetAmountLabel', amtO)}
-          {field('budgetCurrency', 'groups.budgetCurrencyLabel', curO)}
+          <CurrencySelectField
+            idPrefix={idPrefix}
+            value={draft.budgetCurrency}
+            error={fe.budgetCurrency}
+            hintId={hint}
+            disabled={off}
+            locale={locale}
+            onChange={(value) => onChange('budgetCurrency', value)}
+            t={t}
+          />
         </div>
         <p id={hint} className="text-xs text-slate-600">
           {t('groups.budgetPairHint')}
@@ -80,10 +153,15 @@ export function GroupMetadataFields(p: GroupMetadataFieldsProps): ReactElement {
 
 export interface CreateGroupPageProps {
   readonly form: CreateGroupFormState;
+  readonly locale?: Locale;
   readonly t: TranslateFn;
 }
 
-export function CreateGroupPage({ form, t }: CreateGroupPageProps): ReactElement {
+export function CreateGroupPage({
+  form,
+  locale = DEFAULT_LOCALE,
+  t,
+}: CreateGroupPageProps): ReactElement {
   const { draft, fieldErrors: fe, submitting: off, errorKey, setField } = form;
   const onSubmit = (e: FormEvent): void => (e.preventDefault(), void form.submit());
   const submitKey: I18nMessageKey = off ? 'auth.submitting' : 'groups.createSubmit';
@@ -94,7 +172,15 @@ export function CreateGroupPage({ form, t }: CreateGroupPageProps): ReactElement
     disabled: off,
     className: CHK_CLS,
   };
-  const fp = { idPrefix: 'group', draft, fieldErrors: fe, disabled: off, onChange: setField, t };
+  const fp = {
+    idPrefix: 'group',
+    draft,
+    fieldErrors: fe,
+    disabled: off,
+    locale,
+    onChange: setField,
+    t,
+  };
   return (
     <section className="ui-card space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">

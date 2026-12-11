@@ -64,19 +64,38 @@ function CopyableCredentialRow(p: CopyableCredentialRowProps): ReactElement {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const copyGenRef = useRef(0);
   const [copy, setCopy] = useState<CopyState>('idle');
   useEffect(() => {
+    copyGenRef.current += 1;
     setCopy('idle');
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
   }, [p.value]);
-  useEffect(() => () => void (timerRef.current && clearTimeout(timerRef.current)), []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      copyGenRef.current += 1;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
   const handleCopy = async (): Promise<void> => {
-    setCopy(await copyCredentialValue(p.value, inputRef.current));
+    const gen = ++copyGenRef.current;
+    const next = await copyCredentialValue(p.value, inputRef.current);
+    if (!mountedRef.current || copyGenRef.current !== gen) return;
+    setCopy(next);
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopy('idle'), COPY_FEEDBACK_MS);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      if (mountedRef.current && copyGenRef.current === gen) setCopy('idle');
+    }, COPY_FEEDBACK_MS);
   };
   const copied = copy === 'copied';
   return (

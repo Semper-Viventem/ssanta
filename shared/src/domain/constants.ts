@@ -19,6 +19,20 @@ export const WISHLIST_DIGEST_DEBOUNCE_MINUTES = 15;
 export const MAX_BUDGET_AMOUNT = 1_000_000_000;
 export const BUDGET_DECIMAL_FACTOR = 100;
 export const ISO_CURRENCY_CODE_LENGTH = 3;
+export const DEFAULT_BUDGET_CURRENCY = 'USD';
+export const COMMON_BUDGET_CURRENCIES = [
+  'USD',
+  'EUR',
+  'GBP',
+  'RUB',
+  'CAD',
+  'AUD',
+  'CHF',
+  'JPY',
+  'PLN',
+  'UAH',
+  'KZT',
+] as const;
 export const MAX_GROUP_NAME_LENGTH = 100;
 export const MAX_GROUP_DESCRIPTION_LENGTH = 2000;
 export const MAX_FIRESTORE_DOC_ID_LENGTH = 128;

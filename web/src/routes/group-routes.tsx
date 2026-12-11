@@ -7,7 +7,6 @@ import { buildAuthRedirectUrl } from '../state/return-to';
 import { useCreateGroupForm } from '../state/use-create-group-form';
 import { useGroupDetail, type InitialInviteCredentials } from '../state/use-group-detail';
 import { useGroupsList } from '../state/use-groups-list';
-import { useHealthCheck, type HealthFetcher } from '../state/use-health-check';
 import { useInvitePreview } from '../state/use-invite-preview';
 import { useJoinByCode } from '../state/use-join-by-code';
 import { CreateGroupPage } from '../ui/CreateGroupPage';
@@ -35,23 +34,19 @@ export function DashboardRoute(p: {
   readonly name: string;
   readonly locale: Locale;
   readonly groupsApiClient: GroupsApiClient;
-  readonly healthFetcher?: HealthFetcher;
   readonly t: TranslateFn;
 }): ReactElement {
   const groupsState = useGroupsList(p.groupsApiClient);
-  const { state: health, retry: onRetryHealth } = useHealthCheck(p.healthFetcher);
-  return (
-    <DashboardPage
-      {...{ name: p.name, locale: p.locale, groupsState, health, onRetryHealth, t: p.t }}
-    />
-  );
+  return <DashboardPage name={p.name} locale={p.locale} groupsState={groupsState} t={p.t} />;
 }
 
 export function CreateGroupRoute({
   groupsApiClient,
+  locale,
   t,
 }: {
   readonly groupsApiClient: GroupsApiClient;
+  readonly locale?: Locale;
   readonly t: TranslateFn;
 }): ReactElement {
   const navigate = useNavigate();
@@ -64,7 +59,13 @@ export function CreateGroupRoute({
     },
     [navigate],
   );
-  return <CreateGroupPage form={useCreateGroupForm(groupsApiClient, onCreated)} t={t} />;
+  return (
+    <CreateGroupPage
+      form={useCreateGroupForm(groupsApiClient, onCreated)}
+      {...(locale ? { locale } : {})}
+      t={t}
+    />
+  );
 }
 
 export function GroupDetailRoute(p: {

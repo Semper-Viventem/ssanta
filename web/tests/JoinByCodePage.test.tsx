@@ -1,5 +1,5 @@
 import * as S from '@ssanta/shared';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -160,5 +160,19 @@ describe('/join auth gating (A-17), link detection & join flows', () => {
     const rub = formatBudget(2500, 'RUB', 'ru') ?? '';
     expect(screen.getByText(rub, { normalizer: (s) => s })).toBeInTheDocument();
     expect(screen.getByText(formatExchangeDate('2026-12-24', 'ru') ?? '')).toBeInTheDocument();
+
+    let resolvePreview: ((v: S.InvitePreview) => void) | undefined;
+    const inflight = vi.fn(
+      () => new Promise<S.InvitePreview>((resolve) => (resolvePreview = resolve)),
+    );
+    openJoin('verified', inflight);
+    const input = await screen.findByLabelText(en.joinByCode.inputLabel);
+    await u.type(input, 'K9M4-X7P2');
+    const form = input.closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(inflight).toHaveBeenCalledTimes(1);
+    act(() => resolvePreview?.(PV));
+    await hasHdg(PV.name);
   });
 });

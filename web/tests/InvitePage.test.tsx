@@ -20,7 +20,6 @@ const [TS, TOKEN, INVITE_URL] = [
   'secret-tok-123',
   '/invite/secret-tok-123',
 ];
-const HEALTH: S.HealthResponse = { status: 'ok', service: S.BACKEND_SERVICE_NAME, timestamp: TS };
 const JOIN_OK: S.JoinGroupResponse = { groupId: 'grp-1', joined: true, alreadyMember: false };
 const BASE = {
   name: 'Winter Office Santa',
@@ -119,7 +118,7 @@ function openInvite(
     <I18nextProvider i18n={createWebI18n(locale)}>
       <MemoryRouter initialEntries={[INVITE_URL]}>
         <LocationProbe />
-        <App {...{ authClient, meApiClient, groupsApiClient }} healthFetcher={ok(HEALTH)} />
+        <App {...{ authClient, meApiClient, groupsApiClient }} />
       </MemoryRouter>
     </I18nextProvider>,
   );

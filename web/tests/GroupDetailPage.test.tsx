@@ -232,14 +232,24 @@ describe('GroupDetailPage Admin settings & lifecycle', () => {
     open(cl);
     await screen.findByLabelText(inv.sectionTitle);
     expect(screen.getByText(m.adminParticipationOptOutNote)).toBeInTheDocument();
-    await u.clear(lbl(g.budgetCurrencyLabel));
-    await tap(u, g.saveChanges);
-    await hasTxt(e.budgetPairInvalid);
-    expect(cl.updateGroup).not.toHaveBeenCalled();
-    await u.type(lbl(g.budgetCurrencyLabel), 'eur');
+    for (const badAmt of ['-5', 'abc']) {
+      await u.clear(lbl(g.budgetAmountLabel));
+      await u.type(lbl(g.budgetAmountLabel), badAmt);
+      await tap(u, g.saveChanges);
+      await hasTxt(e.budgetAmountInvalid);
+      expect(cl.updateGroup).not.toHaveBeenCalled();
+    }
+    await u.clear(lbl(g.budgetAmountLabel));
+    await u.type(lbl(g.budgetAmountLabel), '50');
+    await u.selectOptions(lbl(g.budgetCurrencyLabel), 'EUR');
     await tap(u, g.saveChanges);
     await hasTxt(g.savedNotice);
-    hit(cl.updateGroup, expect.objectContaining({ budgetCurrency: 'EUR' }));
+    hit(cl.updateGroup, expect.objectContaining({ budgetAmount: 50, budgetCurrency: 'EUR' }));
+    await u.clear(lbl(g.budgetAmountLabel));
+    await tap(u, g.saveChanges);
+    await hasTxt(g.savedNotice);
+    hit(cl.updateGroup, expect.objectContaining({ budgetAmount: null, budgetCurrency: null }));
+    expect(lbl(g.budgetCurrencyLabel)).toHaveValue(S.DEFAULT_BUDGET_CURRENCY);
     await u.click(lbl(partRe));
     hit(cl.updateAdminParticipation, { isParticipating: true });
     await tap(u, g.archiveButton, g.archiveButton);

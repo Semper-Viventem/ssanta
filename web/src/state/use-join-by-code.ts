@@ -46,27 +46,36 @@ function classifyFailure(e: unknown): typeof IDLE {
   return mk({ phase: 'error', errorKey: resolveAuthErrorMessageKey(e, 'common.unexpectedError') });
 }
 
+const makeRefState = (cb: UseJoinByCodeOptions) => ({
+  mounted: true,
+  loading: false,
+  joining: false,
+  reqId: 0,
+  input: '',
+  code: null as string | null,
+  ctrl: null as AbortController | null,
+  cb,
+});
+
 export function useJoinByCode(options: UseJoinByCodeOptions) {
   const { groupsApiClient: api } = options;
   const [input, setInputRaw] = useState('');
   const [lookup, setLookup] = useState(IDLE);
   const [joinState, setJoinState] = useState<JoinByCodeJoinState>(IDLE_JOIN);
-  const r = useRef({
-    mounted: true,
-    joining: false,
-    reqId: 0,
-    input: '',
-    code: null as string | null,
-    ctrl: null as AbortController | null,
-    cb: options,
-  });
+  const r = useRef(makeRefState(options));
   r.current.cb = options;
   useEffect(() => {
     r.current.mounted = true;
-    return () => ((r.current.mounted = false), (r.current.reqId += 1), r.current.ctrl?.abort());
+    return () => (
+      (r.current.mounted = false),
+      (r.current.loading = false),
+      (r.current.reqId += 1),
+      r.current.ctrl?.abort()
+    );
   }, []);
   const clear = () => (
     r.current.ctrl?.abort(),
+    (r.current.loading = false),
     (r.current.joining = false),
     (r.current.code = null),
     setJoinState(IDLE_JOIN),
@@ -78,6 +87,7 @@ export function useJoinByCode(options: UseJoinByCodeOptions) {
     setLookup((p) => (p.phase === 'preview' || p.phase === 'loading' ? p : IDLE));
   }, []);
   const submitCode = useCallback(() => {
+    if (r.current.loading) return;
     const [id, parsed] = [clear(), parseJoinInput(r.current.input)];
     if (parsed.kind === 'link-token')
       return (setLookup(IDLE), r.current.cb.onLinkToken?.(parsed.token));
@@ -85,6 +95,7 @@ export function useJoinByCode(options: UseJoinByCodeOptions) {
       return setLookup(mk({ inputErrorKey: 'errors.invalidInviteCode' }));
     const ctrl = (r.current.ctrl = new AbortController());
     const live = () => r.current.mounted && r.current.reqId === id && !ctrl.signal.aborted;
+    r.current.loading = true;
     setLookup(mk({ phase: 'loading' }));
     void api
       .previewInviteByCode(parsed.formattedCode, ctrl.signal)
@@ -94,7 +105,10 @@ export function useJoinByCode(options: UseJoinByCodeOptions) {
         setLookup(mk({ phase: 'preview', preview: pv, submittedCode: parsed.formattedCode }));
         if (pv.alreadyMember) r.current.cb.onAlreadyMember?.(pv.groupId);
       })
-      .catch((err: unknown) => live() && setLookup(classifyFailure(err)));
+      .catch((err: unknown) => live() && setLookup(classifyFailure(err)))
+      .finally(() => {
+        if (r.current.reqId === id) r.current.loading = false;
+      });
   }, [api]);
   const joinGroup = useCallback(async () => {
     const [code, reqId] = [r.current.code, r.current.reqId];
@@ -119,7 +133,13 @@ export function useJoinByCode(options: UseJoinByCodeOptions) {
     }
   }, [api]);
   const resetToForm = useCallback(
-    () => (clear(), (r.current.input = ''), setInputRaw(''), setLookup(IDLE)),
+    () => (
+      clear(),
+      (r.current.loading = false),
+      (r.current.input = ''),
+      setInputRaw(''),
+      setLookup(IDLE)
+    ),
     [],
   );
   return { input, ...lookup, joinState, setInput, submitCode, joinGroup, resetToForm };

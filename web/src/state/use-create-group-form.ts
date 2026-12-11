@@ -20,7 +20,6 @@ export interface CreateGroupFormState {
   readonly submit: () => Promise<boolean>;
 }
 
-const PAIR_ERR: S.I18nMessageKey = 'errors.budgetPairInvalid';
 const TEXT_KEYS: readonly CreateGroupTextField[] = [
   'name',
   'description',
@@ -32,22 +31,41 @@ const EMPTY_TEXT = Object.fromEntries(TEXT_KEYS.map((k) => [k, ''])) as Record<
   CreateGroupTextField,
   string
 >;
-const INITIAL: CreateGroupDraft = { ...EMPTY_TEXT, adminParticipates: true };
+const INITIAL: CreateGroupDraft = {
+  ...EMPTY_TEXT,
+  budgetCurrency: S.DEFAULT_BUDGET_CURRENCY,
+  adminParticipates: true,
+};
 const NO_ERR = Object.fromEntries(TEXT_KEYS.map((k) => [k, null])) as CreateGroupFieldErrors;
+
+export function buildBudgetPatch(
+  budgetAmount: string,
+  budgetCurrency: string,
+): { readonly budgetAmount: number | null; readonly budgetCurrency: string | null } {
+  const amt = budgetAmount.trim();
+  if (!amt) return { budgetAmount: null, budgetCurrency: null };
+  return {
+    budgetAmount: Number(amt),
+    budgetCurrency: budgetCurrency.trim().toUpperCase() || S.DEFAULT_BUDGET_CURRENCY,
+  };
+}
 
 export function validateGroupFields(
   d: Readonly<Record<CreateGroupTextField, string>>,
 ): CreateGroupFieldErrors {
-  const [name, desc, dt] = [d.name.trim(), d.description.trim(), d.exchangeDate.trim()];
-  const amt = d.budgetAmount.trim() ? Number(d.budgetAmount.trim()) : null;
-  const cur = d.budgetCurrency.trim().toUpperCase() || null;
-  let budgetAmount: S.I18nMessageKey | null =
-    amt !== null && !S.isValidBudgetAmount(amt) ? 'errors.budgetAmountInvalid' : null;
-  let budgetCurrency: S.I18nMessageKey | null =
-    cur !== null && !S.ISO_CURRENCY_CODE_PATTERN.test(cur) ? 'errors.budgetCurrencyInvalid' : null;
-  if (!S.validateBudgetPair(amt, cur)) {
-    if (amt === null) budgetAmount = PAIR_ERR;
-    if (cur === null) budgetCurrency = PAIR_ERR;
+  const [name, desc, dt, rawAmt] = [
+    d.name.trim(),
+    d.description.trim(),
+    d.exchangeDate.trim(),
+    d.budgetAmount.trim(),
+  ];
+  let budgetAmount: S.I18nMessageKey | null = null;
+  let budgetCurrency: S.I18nMessageKey | null = null;
+  if (rawAmt !== '') {
+    const amt = Number(rawAmt);
+    const cur = d.budgetCurrency.trim().toUpperCase() || S.DEFAULT_BUDGET_CURRENCY;
+    budgetAmount = !S.isValidBudgetAmount(amt) ? 'errors.budgetAmountInvalid' : null;
+    budgetCurrency = !S.ISO_CURRENCY_CODE_PATTERN.test(cur) ? 'errors.budgetCurrencyInvalid' : null;
   }
   return {
     name: !name || name.length > S.MAX_GROUP_NAME_LENGTH ? 'errors.groupNameInvalid' : null,
@@ -79,8 +97,7 @@ export function useCreateGroupForm(
     setFieldErrors((c) => ({
       ...c,
       [k]: null,
-      ...(k === 'budgetAmount' && c.budgetCurrency === PAIR_ERR ? { budgetCurrency: null } : {}),
-      ...(k === 'budgetCurrency' && c.budgetAmount === PAIR_ERR ? { budgetAmount: null } : {}),
+      ...(k === 'budgetAmount' && String(v).trim() === '' ? { budgetCurrency: null } : {}),
     }));
   }, []);
 
@@ -93,12 +110,15 @@ export function useCreateGroupForm(
     setSubmitting(true);
     setErrorKey(null);
     try {
-      const amt = draft.budgetAmount.trim();
+      const { budgetAmount, budgetCurrency } = buildBudgetPatch(
+        draft.budgetAmount,
+        draft.budgetCurrency,
+      );
       const res = await groupsApiClient.createGroup({
         name: draft.name.trim(),
         description: draft.description.trim() || null,
-        budgetAmount: amt ? Number(amt) : null,
-        budgetCurrency: draft.budgetCurrency.trim().toUpperCase() || null,
+        budgetAmount,
+        budgetCurrency,
         exchangeDate: draft.exchangeDate.trim() || null,
         isParticipating: draft.adminParticipates,
       });
