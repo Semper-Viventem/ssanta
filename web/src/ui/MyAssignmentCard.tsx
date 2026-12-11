@@ -82,7 +82,7 @@ export function MyAssignmentCard({
       {st.status === 'ready' && st.assignment && (
         <div className={REVEAL}>
           <GifteeAvatar giftee={st.assignment.giftee} />
-          <div className="min-w-0 space-y-0.5">
+          <div className="min-w-0 space-y-1">
             <p className="text-sm font-medium text-emerald-900/80">
               {t('assignment.buyingForLead')}
             </p>
@@ -91,6 +91,17 @@ export function MyAssignmentCard({
               className="break-words text-2xl font-bold text-emerald-950"
             >
               {st.assignment.giftee.displayName}
+            </p>
+            <p
+              data-testid="assignment-wishlist-summary"
+              className="text-xs font-medium text-emerald-900/80"
+            >
+              {st.assignment.gifteeWishlistSummary &&
+              st.assignment.gifteeWishlistSummary.itemCount > 0
+                ? t('assignment.wishlistItemsCount', {
+                    count: st.assignment.gifteeWishlistSummary.itemCount,
+                  })
+                : t('assignment.wishlistEmptySummary')}
             </p>
           </div>
         </div>

@@ -1,6 +1,6 @@
 # Technical Plan: 006 — Per-Group Wishlists, Visibility Controls & Dual-Thread Anonymous Q&A Messaging
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web` *(global default-deny `firebase/firestore.rules` and composite indexes in `firebase/firestore.indexes.json` already cover all M4 collections and queries)*
 
@@ -63,11 +63,11 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
 - [x] `docs/features/README.md` & `docs/product/roadmap.md` *(updated to track M4 Feature `006`)*.
 - [x] `docs/architecture/api-contract.md` §1.6, §1.7, §3.8 & §3.9: Clarified `Cache-Control: no-store` on `PUT /wishlists/me`, five named constants (`MAX_WISHLIST_ITEM_TITLE_LENGTH`, `MAX_WISHLIST_ITEM_URL_LENGTH`, `MAX_QA_CURSOR_LENGTH`, `QA_MESSAGE_RATE_LIMIT_MAX`, `QA_MESSAGE_RATE_LIMIT_WINDOW_MS`), duplicate `item.id` and `approxPrice`/`currency` validation rules, item-change trigger for `wishlistDigests`, and chronological `createdAt ASC` opaque-cursor pagination on `GET /qa/threads/:threadId/messages`.
 - [x] `docs/architecture/data-model.md` §3, §4.6 & §4.11: Added the five named constants above to §3 and synchronized the `approxPrice`/`currency` and item-change digest clarifications.
-- [ ] Package-level docs updated inside their owning PRs:
+- [x] Package-level docs updated inside their owning PRs:
   - `shared/README.md` & `shared/docs/architecture.md` (PR 1)
-  - `backend/README.md` & `backend/docs/architecture.md` (PR 3b)
-  - `web/README.md` & `web/docs/architecture.md` (PR 5c)
-- [ ] Completion changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-implement-feature-006-wishlists-and-qa.md`, Feature `006` status -> `Implemented`, and Milestone `M4` -> `Complete` (PR 5c).
+  - `backend/README.md` & `backend/docs/architecture.md` (PR 6)
+  - `web/README.md` & `web/docs/architecture.md` (PR 15)
+- [x] Completion changelog entry in `docs/changelog/2026-12-11_2034-implement-feature-006-wishlists-and-qa.md`, Feature `006` status -> `Implemented`, and Milestone `M4` -> `Complete` (PR 15).
 
 ## 3. Detailed Design by Module
 

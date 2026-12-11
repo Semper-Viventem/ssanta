@@ -18,7 +18,7 @@ docs/features/
 
 ## Feature Index
 
-Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & monorepo scaffold), **M2** (authentication, profiles, groups, shareable invite links & short invite codes across `002`, `003`, and `004`), and **M3** (exclusions, draw & re-draw, assignment reveal & opt-in admin match graph in `005`) are complete; **Milestone M4** (`006-wishlists-and-qa`) is currently in progress. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
+Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & monorepo scaffold), **M2** (authentication, profiles, groups, shareable invite links & short invite codes across `002`, `003`, and `004`), **M3** (exclusions, draw & re-draw, assignment reveal & opt-in admin match graph in `005`), and **M4** (per-group wishlists, visibility controls & dual-thread anonymous Q&A in `006`) are complete; **Milestone M5** (transactional emails, multi-language polish & production launch) is up next. Features follow the milestone sequence in [docs/product/roadmap.md](../product/roadmap.md):
 
 | ID | Feature | Milestone | Status | Spec | Plan |
 | --- | --- | --- | --- | --- | --- |
@@ -27,4 +27,4 @@ Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & mo
 | `003` | Groups, Member Controls & Shareable Invite Links | M2 | Implemented | [spec.md](003-groups-and-invites/spec.md) | [plan.md](003-groups-and-invites/plan.md) |
 | `004` | Invite Codes & Join-by-Code Flow | M2 | Implemented | [spec.md](004-invite-codes/spec.md) | [plan.md](004-invite-codes/plan.md) |
 | `005` | Exclusions, Secret Santa Draw & Re-Draw, Assignment Reveal & Opt-In Admin Match Graph | M3 | Implemented | [spec.md](005-exclusions-and-draw/spec.md) | [plan.md](005-exclusions-and-draw/plan.md) |
-| `006` | Per-Group Wishlists, Visibility Controls & Dual-Thread Anonymous Q&A Messaging | M4 | Approved | [spec.md](006-wishlists-and-qa/spec.md) | [plan.md](006-wishlists-and-qa/plan.md) |
+| `006` | Per-Group Wishlists, Visibility Controls & Dual-Thread Anonymous Q&A Messaging | M4 | Implemented | [spec.md](006-wishlists-and-qa/spec.md) | [plan.md](006-wishlists-and-qa/plan.md) |
