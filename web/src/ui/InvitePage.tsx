@@ -23,7 +23,7 @@ export function InvitePage(p: InvitePageProps): ReactElement {
   const { authMode, signInUrl, previewState: st, locale, t } = p;
   if (authMode === 'unauthenticated') {
     return (
-      <section className="ui-card space-y-4">
+      <section className="ui-card mx-auto w-full max-w-2xl space-y-4">
         <h2 className="text-2xl font-bold text-slate-900">{t('invites.unauthenticatedHeading')}</h2>
         <p className="text-sm text-slate-600">{t('invites.unauthenticatedDescription')}</p>
         <Link to={signInUrl} className="ui-b1 inline-flex items-center">
@@ -39,7 +39,7 @@ export function InvitePage(p: InvitePageProps): ReactElement {
     st.preview?.alreadyMember === true;
   if (waiting) {
     return (
-      <section className="ui-card">
+      <section className="ui-card mx-auto w-full max-w-2xl">
         <p role="status" aria-live="polite" className="text-sm text-slate-600">
           {t('common.loading')}
         </p>
@@ -67,7 +67,7 @@ export function InvitePage(p: InvitePageProps): ReactElement {
           )
         : t(st.errorKey ?? 'common.unexpectedError');
   return (
-    <section className="ui-card space-y-4">
+    <section className="ui-card mx-auto w-full max-w-2xl space-y-4">
       <p role="alert" className={ERR}>
         {msg}
       </p>

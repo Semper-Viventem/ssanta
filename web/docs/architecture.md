@@ -42,19 +42,19 @@ web/
 │   │   └── use-health-check.ts       # Unidirectional health hook + AbortController lifecycle
 │   ├── ui/                           # Stateless components (zero adapters/ imports, <100 lines/fn)
 │   │   ├── AppShellLayout.tsx        # Responsive header, nav links, LanguageSwitcher & main landmark
-│   │   ├── AuthPage.tsx / EmailAuthForm.tsx / PasswordResetForm.tsx
-│   │   ├── VerifyEmailPage.tsx / EmailVerificationBanner.tsx / AuthStatusFeedback.tsx
-│   │   ├── DashboardPage.tsx / GroupSummaryCard.tsx / CreateGroupPage.tsx
-│   │   ├── GroupDetailPage.tsx       # Composes GroupHeaderCard, MyAssignmentCard (with wishlist summary),
-│   │   │                             #   AnonymousQaCard + QaThreadPanel, GroupWishlistsCard,
-│   │   │                             #   MyWishlistCard + WishlistItemEditor + WishlistItemList,
-│   │   │                             #   GroupDrawCard, GroupExclusionsCard, GroupMemberList, GroupInviteCard
-│   │   │                             #   (with CopyableCredentialRow for link + code), GroupAdminSettingsPanel,
-│   │   │                             #   GroupDangerZoneCard, ConfirmActionDialog
+│   │   ├── AuthPage.tsx / EmailAuthForm.tsx / PasswordResetForm.tsx   # Centered max-w-2xl auth flows
+│   │   ├── VerifyEmailPage.tsx / EmailVerificationBanner.tsx / AuthStatusFeedback.tsx # Centered max-w-2xl status/verify views
+│   │   ├── DashboardPage.tsx / GroupSummaryCard.tsx / CreateGroupPage.tsx # 2-col desktop DashboardPage & centered max-w-2xl CreateGroupPage
+│   │   ├── GroupDetailPage.tsx       # Priority-ordered workspace (wide 8/4 split: MyAssignmentCard, 2-col
+│   │   │                             #   GroupWishlistsCard + MyWishlistCard, AnonymousQaCard + QaThreadPanel;
+│   │   │                             #   expandable GroupMemberList capped at 5 rows with currentUser pinned &
+│   │   │                             #   embedded GroupInviteCard footer) + separate admin-controls-section
+│   │   │                             #   (expanded 2-col GroupDrawCard, GroupExclusionsCard,
+│   │   │                             #   GroupAdminSettingsPanel, GroupDangerZoneCard) + ConfirmActionDialog
 │   │   ├── InvitePreviewCard.tsx     # Shared stateless preview card + 4-branch !canJoin notices
-│   │   ├── InvitePage.tsx            # A-17 generic unauth prompt & verified link preview/join
-│   │   ├── JoinByCodePage.tsx        # Verified /join code entry form + InvitePreviewCard delegation
-│   │   ├── ProfilePage.tsx / ProfileAvatarPreview.tsx / ProfileNotificationSection.tsx
+│   │   ├── InvitePage.tsx            # Centered max-w-2xl A-17 generic unauth prompt & verified link preview/join
+│   │   ├── JoinByCodePage.tsx        # Centered max-w-2xl verified /join code entry form + InvitePreviewCard delegation
+│   │   ├── ProfilePage.tsx / ProfileAvatarPreview.tsx / ProfileNotificationSection.tsx # Centered max-w-2xl profile editor
 │   │   └── LanguageSwitcher.tsx / HealthStatusBadge.tsx / types.ts
 │   └── App.tsx / main.tsx            # React Router v8 routes (/, /join, /groups/new, /groups/:groupId, /invite/:token, /profile, /auth, /verify-email)
 └── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, draw hooks, exclusions/draw/reveal UI, wishlist/Q&A client, hooks, UI & integration tests, InvitePage & JoinByCodePage tests
@@ -64,6 +64,6 @@ web/
 
 - **Strict Inward Layering:** `src/App.tsx` and `src/routes/group-routes.tsx` compose `src/ui/` and `src/state/`; `src/state/` calls `src/adapters/`; `src/adapters/` depends on `@ssanta/shared`. Root `eslint.config.mjs` blocks `src/ui/` from importing `src/adapters/` and permanently bans `@ssanta/backend`, `firebase-admin`, `firebase/firestore`, and `firebase/analytics` across `web/src/`.
 - **Firebase Auth-Only Browser Perimeter & Invite Privacy (`A-17`):** Firebase Client SDK usage is strictly limited to `firebase/app` and `firebase/auth`. All persistent profile, group, member, and invite reads/writes go through `@ssanta/backend` (`/api/v1/me`, `/api/v1/groups*`, `/api/v1/invites*`). On `/invite/:token`, unauthenticated visitors see only a generic localized sign-in prompt with zero API calls, and unverified visitors redirect to `/verify-email?returnTo=...` before any invite metadata is fetched; `/join` is strictly gated behind verified authentication (`/auth?returnTo=%2Fjoin` and `/verify-email?returnTo=%2Fjoin`) and submits short invite codes exclusively via `POST` JSON bodies.
-- **CSS-Only Responsive Tokens:** `src/styles/theme.css` defines `--breakpoint-medium: 37.5rem` (`600px`), `--breakpoint-expanded: 52.5rem` (`840px`), and `--container-shell: 40rem` (`640px`), with `>= 48px` (`min-h-12`) interactive touch targets.
+- **CSS-Only Responsive Tokens & Desktop Layout:** `src/styles/theme.css` defines `--breakpoint-medium: 37.5rem` (`600px`), `--breakpoint-expanded: 52.5rem` (`840px`), `--breakpoint-wide: 75rem` (`1200px`), and `--container-shell: 80rem` (`1280px`), with `>= 48px` (`min-h-12`) interactive touch targets. Focused auth, feedback, form, profile, and invite views (`AuthPage`, `VerifyEmailPage`, `AuthStatusFeedback`, `CreateGroupPage`, `ProfilePage`, `InvitePage`, `JoinByCodePage`) center at `max-w-2xl`; `DashboardPage` renders a 2-column desktop group grid (`expanded:grid-cols-2`); and `GroupDetailPage` uses a priority-ordered participant workspace (`wide:grid-cols-12` 8/4 split placing assignment, 2-column wishlists, and Q&A beside the expandable `GroupMemberList` with `currentUser` pinned in the 5-row collapsed preview and embedded `GroupInviteCard`) above a visually separated `admin-controls-section` (`expanded:grid-cols-2`).
 - **Typed Localization:** UI components accept `TranslateFn = (key: I18nMessageKey, params?: Readonly<Record<string, string | number>>) => string`, preventing key typos and hardcoded copy while updating synchronously on locale changes.
 - **Ephemeral Admin Match Graph & Secrecy Boundaries:** Disclosed assignment pairs from `POST /api/v1/groups/:groupId/draw/disclose` are gated behind an explicit confirmation dialog on every view, kept strictly in component-local React `useState` inside `useGroupDraw` (never persisted to `localStorage`, `sessionStorage`, URL, or `history.state`), and automatically cleared on hide, re-draw, `activeDrawId`/group change, or unmount. Non-admin `MEMBER` views never render `GroupExclusionsCard` or `GroupDrawCard` and issue zero Admin API calls. Wishlist visibility filtering (`SANTA_ONLY` vs. `EVERYONE`) and anonymous Q&A Santa-identity masking are enforced server-side and reflected cleanly in the UI: non-participating Admins issue zero `/qa/threads` calls and see no wishlist editor controls, external wishlist URLs only render for validated `http://`/`https://` links with `rel="noopener noreferrer" target="_blank"`, and Giftee Q&A panels render strictly the localized `"Your Secret Santa"` alias with zero Santa identity fields.

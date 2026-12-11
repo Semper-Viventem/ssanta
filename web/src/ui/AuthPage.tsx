@@ -60,7 +60,7 @@ export function AuthPage(p: {
   const onGoogle = () => void run(a.google);
   const heading = t(view === 'register' ? 'auth.registerHeading' : 'auth.signInHeading');
   return (
-    <section className="ui-card space-y-5">
+    <section className="ui-card mx-auto w-full max-w-2xl space-y-5">
       {err && (
         <div role="alert" className="ui-msg border-rose-200 bg-rose-50 text-rose-900">
           {t(err)}

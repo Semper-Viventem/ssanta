@@ -27,7 +27,7 @@ export function JoinByCodePage({ state: st, locale, t }: JoinByCodePageProps): R
   if (st.phase === 'preview' && st.preview) {
     if (st.preview.alreadyMember) {
       return (
-        <section className="ui-card">
+        <section className="ui-card mx-auto w-full max-w-2xl">
           <p role="status" aria-live="polite" className={MUTED}>
             {t('common.loading')}
           </p>
@@ -56,7 +56,7 @@ export function JoinByCodePage({ state: st, locale, t }: JoinByCodePageProps): R
   const onSubmit = (e: FormEvent<HTMLFormElement>): void => (e.preventDefault(), st.submitCode());
   const submitLabel = t(busy ? 'joinByCode.submittingAction' : 'joinByCode.submitAction');
   return (
-    <section className="ui-card space-y-4">
+    <section className="ui-card mx-auto w-full max-w-2xl space-y-4">
       <div className="space-y-1">
         <h2 className="text-2xl font-bold text-slate-900">{t('joinByCode.heading')}</h2>
         <p className={MUTED}>{t('joinByCode.subtitle')}</p>

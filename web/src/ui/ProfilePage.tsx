@@ -103,7 +103,7 @@ export function ProfilePage({ profile, editor, onSignOut, t }: ProfilePageProps)
     : 'bg-amber-100 text-amber-950';
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto w-full max-w-2xl space-y-6">
       {!profile.emailVerified && <EmailVerificationBanner t={t} />}
       <section className="ui-card space-y-5">
         <h2 className="text-xl font-semibold">{t('profile.heading')}</h2>

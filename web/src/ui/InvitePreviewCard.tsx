@@ -56,7 +56,7 @@ export function InvitePreviewCard(p: InvitePreviewCardProps): ReactElement {
   const joinErr =
     p.joinErrorKey && formatErrorWithRetryAfter(t, p.joinErrorKey, p.joinRetryAfterSeconds, locale);
   return (
-    <section className="ui-card space-y-4">
+    <section className="ui-card mx-auto w-full max-w-2xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
           {t('invites.previewHeading')}
