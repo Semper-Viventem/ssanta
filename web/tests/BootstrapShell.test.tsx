@@ -218,8 +218,9 @@ describe('HealthStatusBadge and useHealthCheck states', () => {
 
     render(<HealthBadgeHarness healthFetcher={healthFetcher} />);
     await screen.findByText(en.health.loading);
+    await waitFor(() => expect(resolveFirst).toBeDefined());
 
-    resolveFirst?.(SAMPLE_HEALTH);
+    act(() => resolveFirst?.(SAMPLE_HEALTH));
     const formatTime = (iso: string) =>
       new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(
         new Date(iso),

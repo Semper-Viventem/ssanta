@@ -1,5 +1,5 @@
 import { HttpsUrlSchema, type GroupDetail, type GroupMember } from '@ssanta/shared';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { deriveInitials } from './ProfileAvatarPreview';
 import type { TranslateFn } from './types';
 
@@ -23,11 +23,11 @@ export interface GroupMemberListProps {
 
 function MemberAvatar({ member: m }: { readonly member: GroupMember }): ReactElement {
   const url = m.avatarUrl?.trim() ?? '';
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [url]);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = failedUrl === url;
   const a = { src: url, alt: m.displayName, referrerPolicy: 'no-referrer' as const };
   return url && HttpsUrlSchema.safeParse(url).success && !failed ? (
-    <img {...a} onError={() => setFailed(true)} className={AV_IMG} />
+    <img {...a} onError={() => setFailedUrl(url)} className={AV_IMG} />
   ) : (
     <div role="img" aria-label={m.displayName} className={AV_TXT}>
       {deriveInitials(m.displayName)}
