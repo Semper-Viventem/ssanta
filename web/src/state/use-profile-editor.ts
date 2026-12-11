@@ -1,5 +1,4 @@
 import {
-  HttpsUrlSchema,
   MAX_DISPLAY_NAME_LENGTH,
   type I18nMessageKey,
   type Locale,
@@ -11,14 +10,12 @@ import { resolveAuthErrorMessageKey } from './auth-error-keys';
 
 export interface ProfileDraft {
   readonly displayName: string;
-  readonly avatarUrl: string;
   readonly locale: Locale;
   readonly wishlistUpdates: boolean;
   readonly anonymousQa: boolean;
 }
 export interface ProfileFieldErrors {
   readonly displayName: I18nMessageKey | null;
-  readonly avatarUrl: I18nMessageKey | null;
 }
 export interface ProfileEditorState {
   readonly draft: ProfileDraft;
@@ -31,10 +28,9 @@ export interface ProfileEditorState {
   readonly submit: () => Promise<boolean>;
 }
 
-const NO_ERRORS: ProfileFieldErrors = { displayName: null, avatarUrl: null };
+const NO_ERRORS: ProfileFieldErrors = { displayName: null };
 const toDraft = (p: UserProfile): ProfileDraft => ({
   displayName: p.displayName,
-  avatarUrl: p.avatarUrl ?? '',
   locale: p.locale,
   wishlistUpdates: p.notificationPrefs.wishlistUpdates,
   anonymousQa: p.notificationPrefs.anonymousQa,
@@ -42,7 +38,6 @@ const toDraft = (p: UserProfile): ProfileDraft => ({
 
 function validateDraft(draft: ProfileDraft): ProfileFieldErrors {
   const name = draft.displayName.trim();
-  const url = draft.avatarUrl.trim();
   return {
     displayName:
       name.length === 0
@@ -50,19 +45,13 @@ function validateDraft(draft: ProfileDraft): ProfileFieldErrors {
         : name.length > MAX_DISPLAY_NAME_LENGTH
           ? 'profile.validation.displayNameTooLong'
           : null,
-    avatarUrl:
-      url.length > 0 && !HttpsUrlSchema.safeParse(url).success
-        ? 'profile.validation.avatarUrlInvalid'
-        : null,
   };
 }
 
 function buildPatch(draft: ProfileDraft, profile: UserProfile): UpdateProfileRequest | null {
   const name = draft.displayName.trim();
-  const avatar = draft.avatarUrl.trim() || null;
   const patch: UpdateProfileRequest = {};
   if (name !== profile.displayName) patch.displayName = name;
-  if (avatar !== profile.avatarUrl) patch.avatarUrl = avatar;
   if (draft.locale !== profile.locale) patch.locale = draft.locale;
   const wDiff = draft.wishlistUpdates !== profile.notificationPrefs.wishlistUpdates;
   const qDiff = draft.anonymousQa !== profile.notificationPrefs.anonymousQa;
@@ -80,7 +69,6 @@ function syncExternal(cur: ProfileDraft, prev: UserProfile, next: UserProfile): 
   const nn = next.notificationPrefs;
   return {
     displayName: prev.displayName !== next.displayName ? next.displayName : cur.displayName,
-    avatarUrl: prev.avatarUrl !== next.avatarUrl ? (next.avatarUrl ?? '') : cur.avatarUrl,
     locale: prev.locale !== next.locale ? next.locale : cur.locale,
     wishlistUpdates:
       np.wishlistUpdates !== nn.wishlistUpdates ? nn.wishlistUpdates : cur.wishlistUpdates,
@@ -117,9 +105,9 @@ export function useProfileEditor(
     setDraft((cur) => ({ ...cur, [k]: v }));
     setSavedNotice(false);
     setErrorMessageKey(null);
-    if (k === 'displayName')
+    if (k === 'displayName') {
       setFieldErrors((c) => (c.displayName ? { ...c, displayName: null } : c));
-    if (k === 'avatarUrl') setFieldErrors((c) => (c.avatarUrl ? { ...c, avatarUrl: null } : c));
+    }
   }, []);
 
   const isDirty = useMemo(() => buildPatch(draft, profile) !== null, [draft, profile]);
@@ -127,7 +115,7 @@ export function useProfileEditor(
     if (savingRef.current) return false;
     const errors = validateDraft(draft);
     setFieldErrors(errors);
-    if (errors.displayName || errors.avatarUrl) return (setSavedNotice(false), false);
+    if (errors.displayName) return (setSavedNotice(false), false);
     const patch = buildPatch(draft, profile);
     if (!patch) return false;
     savingRef.current = true;

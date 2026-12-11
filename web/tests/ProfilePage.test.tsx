@@ -4,7 +4,7 @@ import {
   type UpdateProfileRequest,
   type UserProfile,
 } from '@ssanta/shared';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
@@ -79,61 +79,54 @@ function renderProfileRoute(overrides: Partial<UserProfile> = {}) {
   return { ...view, authClient, meApiClient };
 }
 
-describe('ProfilePage avatar and validation', () => {
-  it('renders initials fallback for null/Cyrillic names and switches to initials on img error', async () => {
+describe('ProfilePage avatar, layout, and validation', () => {
+  it('renders initials/avatar fallback and omits Avatar URL input and profile subtitle', async () => {
     expect(deriveInitials('Иван Петров')).toBe('ИП');
     expect(deriveInitials('  ')).toBe('?');
     const first = renderProfileRoute({ displayName: 'Иван Петров', avatarUrl: null });
     expect(await screen.findByText('ИП')).toBeInTheDocument();
     expect(screen.getByText(en.profile.verifiedBadge)).toBeInTheDocument();
+    expect(screen.queryByLabelText(en.profile.avatarUrlLabel)).not.toBeInTheDocument();
+    expect(screen.queryByText(en.profile.avatarUrlHint)).not.toBeInTheDocument();
+    expect(screen.queryByText(en.profile.subtitle)).not.toBeInTheDocument();
     first.unmount();
 
-    const user = userEvent.setup();
     renderProfileRoute({ avatarUrl: 'https://cdn.example.com/broken.png' });
     const img = await screen.findByRole('img', { name: 'Alice Wonderland' });
     expect(img.tagName).toBe('IMG');
+    expect(img).toHaveAttribute('src', 'https://cdn.example.com/broken.png');
     fireEvent.error(img);
-    expect(screen.getByRole('img', { name: 'Alice Wonderland' })).toHaveTextContent('AW');
-
-    const urlIn = lbl(en.profile.avatarUrlLabel);
-    await user.clear(urlIn);
-    await user.type(urlIn, 'https://cdn.example.com/recovered.png');
-    const recoveredImg = screen.getByRole('img', { name: 'Alice Wonderland' });
-    expect(recoveredImg.tagName).toBe('IMG');
-    expect(recoveredImg).toHaveAttribute('src', 'https://cdn.example.com/recovered.png');
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Alice Wonderland' })).toHaveTextContent('AW'),
+    );
   });
 
-  it('validates empty/overlong displayName and non-HTTPS avatar URLs without calling API', async () => {
+  it('validates empty and overlong displayName without calling API', async () => {
     const user = userEvent.setup();
     const { meApiClient } = renderProfileRoute();
     const nameIn = await screen.findByLabelText(en.profile.displayNameLabel);
-    const urlIn = lbl(en.profile.avatarUrlLabel);
     expect(btn(en.profile.saveButton)).toBeDisabled();
 
     await user.clear(nameIn);
-    await user.type(urlIn, 'http://example.com/a.png');
     await user.click(btn(en.profile.saveButton));
     expect(screen.getByText(en.profile.validation.displayNameRequired)).toBeInTheDocument();
-    expect(screen.getByText(en.profile.validation.avatarUrlInvalid)).toBeInTheDocument();
 
-    await user.clear(urlIn);
-    await user.type(urlIn, 'javascript:alert(1)');
     await user.type(nameIn, 'a'.repeat(MAX_DISPLAY_NAME_LENGTH + 1));
     await user.click(btn(en.profile.saveButton));
     expect(screen.getByText(en.profile.validation.displayNameTooLong)).toBeInTheDocument();
-    expect(screen.getByText(en.profile.validation.avatarUrlInvalid)).toBeInTheDocument();
     expect(meApiClient.updateMyProfile).not.toHaveBeenCalled();
   });
 });
 
-describe('ProfilePage save, locale sync, and verification states', () => {
-  it('saves edits, toggles notifications, switches to Russian live, and syncs header switcher', async () => {
+describe('ProfilePage save, locale sync, sign-out, and verification states', () => {
+  it('saves edits without sending avatarUrl, switches to Russian live, and syncs dropdown', async () => {
     const user = userEvent.setup();
-    const { meApiClient } = renderProfileRoute();
+    const { meApiClient } = renderProfileRoute({
+      avatarUrl: 'https://cdn.example.com/google-avatar.png',
+    });
     const nameIn = await screen.findByLabelText(en.profile.displayNameLabel);
     await user.clear(nameIn);
     await user.type(nameIn, '  Bob Frost  ');
-    await user.type(lbl(en.profile.avatarUrlLabel), 'https://cdn.example.com/bob.png');
     await user.selectOptions(lbl(en.profile.localeLabel), 'ru');
     await user.click(lbl(new RegExp(en.profile.wishlistUpdatesLabel)));
     await user.click(lbl(new RegExp(en.profile.anonymousQaLabel)));
@@ -141,26 +134,36 @@ describe('ProfilePage save, locale sync, and verification states', () => {
 
     expect(meApiClient.updateMyProfile).toHaveBeenCalledWith({
       displayName: 'Bob Frost',
-      avatarUrl: 'https://cdn.example.com/bob.png',
       locale: 'ru',
       notificationPrefs: { wishlistUpdates: false, anonymousQa: false },
     });
     expect(await screen.findByText(ru.profile.savedNotice)).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('ru');
 
-    await user.click(btn(ru.language.en));
+    await user.click(btn(ru.language.label));
+    const listbox = screen.getByRole('listbox', { name: ru.language.label });
+    await user.click(within(listbox).getByRole('option', { name: ru.language.en }));
     await waitFor(() => expect(document.documentElement.lang).toBe('en'));
     expect(lbl(en.profile.localeLabel)).toHaveValue('en');
   });
 
-  it('clears avatarUrl to null and allows saving when unverified with banner/badge shown', async () => {
+  it('renders Sign out in bottom account section and invokes signOut cleanly', async () => {
     const user = userEvent.setup();
-    const first = renderProfileRoute({ avatarUrl: 'https://cdn.example.com/old.png' });
-    await user.clear(await screen.findByLabelText(en.profile.avatarUrlLabel));
-    await user.click(btn(en.profile.saveButton));
-    expect(first.meApiClient.updateMyProfile).toHaveBeenCalledWith({ avatarUrl: null });
-    first.unmount();
+    const { authClient } = renderProfileRoute();
+    expect(await screen.findByRole('heading', { name: en.profile.signOutHeading })).toBeVisible();
+    const signOutButtons = screen.getAllByRole('button', { name: en.nav.signOut });
+    expect(signOutButtons).toHaveLength(1);
+    const signOutButton = signOutButtons[0]!;
+    expect(signOutButton.closest('header')).toBeNull();
+    expect(signOutButton.closest('form')).toBeNull();
 
+    await user.click(signOutButton);
+    expect(authClient.signOut).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(en.auth.signInHeading)).toBeInTheDocument();
+  });
+
+  it('allows saving when unverified with banner/badge shown', async () => {
+    const user = userEvent.setup();
     const { meApiClient } = renderProfileRoute({ emailVerified: false });
     expect(await screen.findByText(en.verification.bannerTitle)).toBeInTheDocument();
     expect(screen.getByText(en.profile.unverifiedBadge)).toBeInTheDocument();

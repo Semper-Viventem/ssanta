@@ -7,17 +7,39 @@
 }
 
 @layer components {
+  .ui-shell-bg {
+    background-color: #fcfaf5;
+    background-image:
+      radial-gradient(ellipse 68% 44% at 8% 0%, rgb(6 95 70 / 0.1), transparent 65%),
+      radial-gradient(ellipse 56% 40% at 94% 2%, rgb(159 18 57 / 0.08), transparent 62%),
+      radial-gradient(ellipse 65% 42% at 50% 100%, rgb(180 83 9 / 0.06), transparent 68%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23065f46' stroke-opacity='0.06' stroke-width='1.2' stroke-linecap='round'%3E%3Cpath d='M30 16v20M20 26h20M23 19l14 14M37 19L23 33'/%3E%3Cpath d='M90 76v16M82 84h16M84.3 78.3l11.4 11.4M95.7 78.3L84.3 89.7'/%3E%3C/g%3E%3Cg fill='%23b45309' fill-opacity='0.07'%3E%3Ccircle cx='92' cy='28' r='2'/%3E%3Ccircle cx='28' cy='92' r='1.75'/%3E%3Ccircle cx='62' cy='56' r='1.5'/%3E%3C/g%3E%3C/svg%3E");
+    background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+    background-size:
+      auto,
+      auto,
+      auto,
+      120px 120px;
+  }
+  .ui-holiday-banner {
+    @apply relative overflow-hidden rounded-2xl border border-amber-300/35 p-5 text-white shadow-md shadow-emerald-950/15 medium:p-6;
+    background-color: #064e3b;
+    background-image:
+      radial-gradient(circle at 88% 18%, rgb(251 191 36 / 0.2), transparent 42%),
+      radial-gradient(circle at 12% 85%, rgb(16 185 129 / 0.2), transparent 48%),
+      linear-gradient(135deg, #064e3b 0%, #0f5132 48%, #881337 100%);
+  }
   .ui-card {
-    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-xs medium:p-6;
+    @apply rounded-2xl border border-emerald-900/10 bg-white/95 p-5 shadow-sm shadow-emerald-950/5 backdrop-blur-xs medium:p-6;
   }
   .ui-in {
-    @apply min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700;
+    @apply min-h-12 w-full rounded-xl border border-stone-300 bg-white/95 px-3.5 py-2 text-sm text-stone-900 placeholder:text-stone-400 transition-colors focus-visible:border-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800;
   }
   .ui-b1 {
-    @apply min-h-12 cursor-pointer rounded-xl bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700;
+    @apply min-h-12 cursor-pointer rounded-xl bg-emerald-800 px-5 py-2 text-sm font-semibold text-white shadow-xs shadow-emerald-950/15 ring-1 ring-inset ring-amber-200/20 transition-colors hover:bg-emerald-900 active:bg-emerald-950 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800;
   }
   .ui-b2 {
-    @apply min-h-12 cursor-pointer rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700;
+    @apply min-h-12 cursor-pointer rounded-xl border border-stone-300 bg-white/95 px-4 py-2 text-sm font-semibold text-stone-800 shadow-2xs transition-colors hover:border-emerald-800/30 hover:bg-amber-50/70 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800;
   }
   .ui-msg {
     @apply rounded-xl border px-4 py-3 text-sm font-medium;

@@ -90,6 +90,7 @@
     "saveButton": "Save changes",
     "savingButton": "Saving...",
     "savedNotice": "Profile changes saved.",
+    "signOutHeading": "Account",
     "validation": {
       "displayNameRequired": "Display name is required.",
       "displayNameTooLong": "Display name must be 80 characters or fewer.",
@@ -98,6 +99,8 @@
   },
   "dashboard": {
     "greeting": "Welcome, {{name}}",
+    "christmasBannerTitle": "Merry Christmas!",
+    "christmasBannerBody": "Warm up the holiday season — organize a Secret Santa exchange or join your friends with a code.",
     "subtitle": "Your Secret Santa gift exchanges will appear here.",
     "openProfileAction": "Open profile settings",
     "createGroupAction": "Create group",
@@ -127,8 +130,8 @@
     "nameLabel": "Group name",
     "descriptionLabel": "House rules & notes (optional)",
     "budgetAmountLabel": "Budget amount (optional)",
-    "budgetCurrencyLabel": "Currency (ISO code)",
-    "budgetPairHint": "Enter both budget amount and 3-letter currency code (e.g. USD, EUR, RUB), or leave both empty.",
+    "budgetCurrencyLabel": "Currency",
+    "budgetPairHint": "Leave the budget empty if there is no spending limit.",
     "exchangeDateLabel": "Exchange date (optional)",
     "isParticipatingLabel": "Participate in the draw myself",
     "isParticipatingHint": "Uncheck if you only want to organize without giving or receiving a gift.",

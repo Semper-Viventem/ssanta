@@ -87,7 +87,6 @@ function ShellRoutes({
   const authVerify = buildAuthRedirectUrl(ret, '', '/verify-email');
   const u = auth.profile;
   const busy = auth.status === 'initializing' || auth.status === 'loading-profile';
-  const canOut = auth.status === 'authenticated' && path !== '/profile' && path !== '/verify-email';
   const verified = (el: ReactElement | null) =>
     !u ? nav(authTo) : !u.emailVerified ? nav(verifyTo) : el;
   const dash = u && (
@@ -148,7 +147,6 @@ function ShellRoutes({
       path={path}
       showNav={auth.status === 'authenticated'}
       onLocale={onLocale}
-      {...(canOut ? { onSignOut: signOut } : {})}
       t={t}
     >
       {body}
