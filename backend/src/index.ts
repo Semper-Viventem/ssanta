@@ -1,5 +1,8 @@
 import type { Logger } from 'pino';
 import { ConsoleNotificationSender } from './adapters/console-notification-sender.js';
+import { createFirebaseAdminClients } from './adapters/firebase-admin.js';
+import { FirebaseTokenVerifier } from './adapters/firebase-token-verifier.js';
+import { FirestoreUserProfileRepository } from './adapters/firestore-user-profile-repository.js';
 import { loadServerConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { buildServer } from './http/build-server.js';
@@ -33,10 +36,13 @@ function registerShutdownSignals(closeServer: () => Promise<void>, logger: Logge
 async function startServer(): Promise<void> {
   const config = loadServerConfig(process.env);
   const logger = createLogger(config.logLevel);
+  const { auth, firestore } = createFirebaseAdminClients(config);
   const server = buildServer({
     config,
     clock: new SystemClock(),
     notificationSender: new ConsoleNotificationSender(logger),
+    tokenVerifier: new FirebaseTokenVerifier(auth),
+    userProfileRepository: new FirestoreUserProfileRepository(firestore),
     logger,
   });
   registerShutdownSignals(() => server.close(), logger);

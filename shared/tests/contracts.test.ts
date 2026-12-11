@@ -64,7 +64,7 @@ describe('ApiErrorEnvelopeSchema and ApiErrorCodeSchema', () => {
 });
 
 describe('Domain constants, enums, and Firestore collections', () => {
-  it('exposes all 13 canonical domain limits and API constants', () => {
+  it('exposes all canonical domain limits and API constants', () => {
     expect({
       MIN_PARTICIPANTS_FOR_DRAW: shared.MIN_PARTICIPANTS_FOR_DRAW,
       MAX_GROUP_MEMBERS: shared.MAX_GROUP_MEMBERS,
@@ -79,8 +79,12 @@ describe('Domain constants, enums, and Firestore collections', () => {
       MAX_INVITE_EMAILS_PER_REQUEST: shared.MAX_INVITE_EMAILS_PER_REQUEST,
       WISHLIST_DIGEST_DEBOUNCE_MINUTES: shared.WISHLIST_DIGEST_DEBOUNCE_MINUTES,
       MAX_BUDGET_AMOUNT: shared.MAX_BUDGET_AMOUNT,
+      MAX_DISPLAY_NAME_LENGTH: shared.MAX_DISPLAY_NAME_LENGTH,
+      MAX_AVATAR_URL_LENGTH: shared.MAX_AVATAR_URL_LENGTH,
+      FIRESTORE_BATCH_LIMIT: shared.FIRESTORE_BATCH_LIMIT,
       API_VERSION_PREFIX: shared.API_VERSION_PREFIX,
       HEALTH_ENDPOINT_PATH: shared.HEALTH_ENDPOINT_PATH,
+      ME_ENDPOINT_PATH: shared.ME_ENDPOINT_PATH,
     }).toEqual({
       MIN_PARTICIPANTS_FOR_DRAW: 3,
       MAX_GROUP_MEMBERS: 100,
@@ -95,8 +99,12 @@ describe('Domain constants, enums, and Firestore collections', () => {
       MAX_INVITE_EMAILS_PER_REQUEST: 20,
       WISHLIST_DIGEST_DEBOUNCE_MINUTES: 15,
       MAX_BUDGET_AMOUNT: 1_000_000_000,
+      MAX_DISPLAY_NAME_LENGTH: 80,
+      MAX_AVATAR_URL_LENGTH: 2048,
+      FIRESTORE_BATCH_LIMIT: 500,
       API_VERSION_PREFIX: '/api/v1',
       HEALTH_ENDPOINT_PATH: '/api/v1/health',
+      ME_ENDPOINT_PATH: '/api/v1/me',
     });
   });
 

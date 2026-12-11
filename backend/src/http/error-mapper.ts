@@ -1,20 +1,31 @@
-import type { ApiErrorEnvelope } from '@ssanta/shared';
+import { isI18nMessageKey, type ApiErrorEnvelope, type I18nMessageKey } from '@ssanta/shared';
 import type { FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import { AppError } from '../application/app-error.js';
 
 const HTTP_STATUS_BAD_REQUEST = 400;
 const HTTP_STATUS_NOT_FOUND = 404;
 const HTTP_STATUS_INTERNAL_SERVER_ERROR = 500;
+const DEFAULT_VALIDATION_MESSAGE_KEY: I18nMessageKey = 'errors.validationFailed';
 
 export interface MappedHttpError {
   readonly statusCode: number;
   readonly envelope: ApiErrorEnvelope;
 }
 
-function isValidationError(error: unknown): boolean {
-  if (error instanceof ZodError) {
-    return true;
-  }
+interface ValidationFieldIssue {
+  readonly path: string;
+  readonly messageKey: I18nMessageKey;
+}
+
+function mapZodIssuesToFields(error: ZodError): readonly ValidationFieldIssue[] {
+  return error.issues.map((issue) => ({
+    path: issue.path.join('.'),
+    messageKey: isI18nMessageKey(issue.message) ? issue.message : DEFAULT_VALIDATION_MESSAGE_KEY,
+  }));
+}
+
+function isFastifyValidationError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) {
     return false;
   }
@@ -27,10 +38,35 @@ export function createNotFoundEnvelope(): ApiErrorEnvelope {
 }
 
 export function mapErrorToHttpResponse(error: unknown): MappedHttpError {
-  if (isValidationError(error)) {
+  if (error instanceof AppError) {
+    return {
+      statusCode: error.statusCode,
+      envelope: {
+        error: {
+          code: error.code,
+          messageKey: error.messageKey,
+          ...(error.details !== undefined ? { details: { ...error.details } } : {}),
+        },
+      },
+    };
+  }
+  if (error instanceof ZodError) {
+    const fields = mapZodIssuesToFields(error);
     return {
       statusCode: HTTP_STATUS_BAD_REQUEST,
-      envelope: { error: { code: 'VALIDATION_ERROR', messageKey: 'errors.validationFailed' } },
+      envelope: {
+        error: {
+          code: 'VALIDATION_ERROR',
+          messageKey: DEFAULT_VALIDATION_MESSAGE_KEY,
+          ...(fields.length > 0 ? { details: { fields } } : {}),
+        },
+      },
+    };
+  }
+  if (isFastifyValidationError(error)) {
+    return {
+      statusCode: HTTP_STATUS_BAD_REQUEST,
+      envelope: { error: { code: 'VALIDATION_ERROR', messageKey: DEFAULT_VALIDATION_MESSAGE_KEY } },
     };
   }
   return {

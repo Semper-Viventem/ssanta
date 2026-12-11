@@ -4,9 +4,9 @@ Pure, runtime-neutral TypeScript domain models, named limits, Zod API contracts,
 
 ## Responsibilities
 
-- **Domain Enums & Constants (`src/domain/`):** Canonical enums (`GroupStatus`, `WishlistVisibility`, `ExclusionDirection`, `MemberRole`, `Locale`), all 13 domain limits from [data-model.md](../docs/architecture/data-model.md), API path constants, and all 12 canonical `FIRESTORE_COLLECTIONS` names.
-- **API Contracts (`src/contracts/`):** Runtime Zod schemas for `GET /api/v1/health` (`HealthResponseSchema`) and standardized error envelopes (`ApiErrorCodeSchema`, `ApiErrorEnvelopeSchema`) aligned with [api-contract.md](../docs/architecture/api-contract.md).
-- **Internationalization (`src/i18n/`):** Complete `en.json` and `ru.json` locale bundles, recursive dot-key union type (`I18nMessageKey`), runtime `I18nMessageKeySchema`, `I18N_RESOURCES`, `flattenTranslationKeys`, and `resolveSupportedLocale`.
+- **Domain Enums & Constants (`src/domain/`):** Canonical enums (`GroupStatus`, `WishlistVisibility`, `ExclusionDirection`, `MemberRole`, `Locale`), domain limits from [data-model.md](../docs/architecture/data-model.md) (including `MAX_DISPLAY_NAME_LENGTH`, `MAX_AVATAR_URL_LENGTH`, `FIRESTORE_BATCH_LIMIT`), API path constants (`HEALTH_ENDPOINT_PATH`, `ME_ENDPOINT_PATH`), and all 12 canonical `FIRESTORE_COLLECTIONS` names.
+- **API Contracts (`src/contracts/`):** Runtime Zod schemas for `GET /api/v1/health` (`HealthResponseSchema`), user profiles (`NotificationPrefsSchema`, `UserProfileSchema`, `UpdateProfileRequestSchema`, `HttpsUrlSchema`, `isValidHttpsUrl`), and standardized error envelopes (`ApiErrorCodeSchema`, `ApiErrorEnvelopeSchema`) aligned with [api-contract.md](../docs/architecture/api-contract.md).
+- **Internationalization (`src/i18n/`):** Complete 1:1 `en.json` and `ru.json` locale bundles (covering `app`, `language`, `nav`, `health`, `auth`, `verification`, `profile`, `dashboard`, `errors`, `common`), recursive dot-key union type (`I18nMessageKey`), runtime `I18nMessageKeySchema`, `I18N_RESOURCES`, `flattenTranslationKeys`, `resolveSupportedLocale`, and `resolveAcceptLanguageLocale`.
 
 ## Boundary Rules
 

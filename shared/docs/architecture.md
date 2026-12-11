@@ -11,17 +11,19 @@ shared/
 ├── src/
 │   ├── domain/
 │   │   ├── enums.ts        # GroupStatus, WishlistVisibility, ExclusionDirection, MemberRole, Locale
-│   │   └── constants.ts    # 13 domain limits, API paths, 12 FIRESTORE_COLLECTIONS
+│   │   └── constants.ts    # Domain limits, API paths, 12 FIRESTORE_COLLECTIONS
 │   ├── contracts/
 │   │   ├── common.ts       # 14 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
-│   │   └── health.ts       # Strict HealthResponseSchema for GET /api/v1/health
+│   │   ├── health.ts       # Strict HealthResponseSchema for GET /api/v1/health
+│   │   └── profile.ts      # NotificationPrefs, UserProfile, UpdateProfileRequest, HttpsUrl schemas
 │   ├── i18n/
 │   │   ├── locales/        # en.json & ru.json source bundles (1:1 key parity enforced by tests)
-│   │   └── keys.ts         # Recursive I18nMessageKey type, I18nMessageKeySchema, resolveSupportedLocale
+│   │   └── keys.ts         # Recursive I18nMessageKey type, I18nMessageKeySchema, locale resolvers
 │   └── index.ts            # Package public barrel
 └── tests/
     ├── contracts.test.ts   # Contract schemas, enums, limits, and Firestore collection constants
-    └── i18n.test.ts        # en/ru key parity, non-empty values, and locale resolution
+    ├── i18n.test.ts        # en/ru key parity, non-empty values, and locale resolution
+    └── profile.test.ts     # Profile schemas, HTTPS URL validator, and Accept-Language resolver
 ```
 
 ## Key Design Invariants

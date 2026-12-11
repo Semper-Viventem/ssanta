@@ -62,6 +62,15 @@ describe('Pino log redaction', () => {
     expect(reqHeaders['cookie']).toBe(REDACTED_LOG_CENSOR);
 
     const payload = entry?.['payload'] as Record<string, unknown>;
+    expect(SENSITIVE_LOG_FIELDS).toEqual(
+      expect.arrayContaining([
+        'displayName',
+        'displayNameSnapshot',
+        'avatarUrl',
+        'avatarUrlSnapshot',
+        'idToken',
+      ]),
+    );
     for (const field of SENSITIVE_LOG_FIELDS) {
       expect(entry?.[field]).toBe(REDACTED_LOG_CENSOR);
       expect(payload[field]).toBe(REDACTED_LOG_CENSOR);

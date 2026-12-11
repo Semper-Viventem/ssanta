@@ -1,9 +1,22 @@
-import { BACKEND_SERVICE_NAME, I18N_RESOURCES, type HealthResponse } from '@ssanta/shared';
-import { render, screen, waitFor } from '@testing-library/react';
+import {
+  BACKEND_SERVICE_NAME,
+  I18N_RESOURCES,
+  resolveSupportedLocale,
+  type HealthResponse,
+  type UserProfile,
+} from '@ssanta/shared';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
+import { ApiClientError, type MeApiClient } from '../src/adapters/api-client';
+import {
+  AuthClientError,
+  type AuthClient,
+  type AuthSessionUser,
+} from '../src/adapters/firebase-auth';
 import {
   HEALTH_REQUEST_TIMEOUT_MS,
   fetchHealthStatus,
@@ -19,13 +32,83 @@ const SAMPLE_HEALTH: HealthResponse = {
 const en = I18N_RESOURCES.en.translation;
 const ru = I18N_RESOURCES.ru.translation;
 
-function renderShell(healthFetcher: HealthFetcher, initialLocale = 'en') {
-  return render(
-    <I18nextProvider i18n={createWebI18n(initialLocale)}>
-      <App healthFetcher={healthFetcher} />
+const ALICE: AuthSessionUser = {
+  uid: 'u1',
+  email: 'alice@example.com',
+  emailVerified: true,
+  displayName: 'Alice',
+};
+const makeProfile = (locale = 'en'): UserProfile => ({
+  uid: 'u1',
+  email: 'alice@example.com',
+  emailVerified: true,
+  displayName: 'Alice',
+  avatarUrl: null,
+  locale: resolveSupportedLocale(locale),
+  notificationPrefs: { wishlistUpdates: true, anonymousQa: true },
+  createdAt: '2026-12-10T18:00:00.000Z',
+  updatedAt: '2026-12-10T18:00:00.000Z',
+});
+
+function renderApp(opts: {
+  path?: string;
+  locale?: string;
+  signedIn?: boolean;
+  health?: HealthFetcher;
+}) {
+  let cbRef: ((u: AuthSessionUser | null) => void) | null = null;
+  let cur: AuthSessionUser | null = opts.signedIn ? ALICE : null;
+  let profile = makeProfile(opts.locale);
+  const emit = (u: AuthSessionUser | null) => {
+    cur = u;
+    act(() => cbRef?.(u));
+  };
+  const authClient: AuthClient = {
+    onAuthStateChanged: vi.fn((cb) => ((cbRef = cb), cb(cur), () => (cbRef = null))),
+    signInWithGoogle: vi.fn(async () => (emit(ALICE), ALICE)),
+    signInWithEmail: vi.fn(async () => (emit(ALICE), ALICE)),
+    registerWithEmail: vi.fn(async (email, _pw, displayName) => {
+      const u = { uid: 'u2', email, emailVerified: false, displayName };
+      profile = { ...profile, ...u };
+      return (emit(u), u);
+    }),
+    sendVerificationEmail: vi.fn(async () => undefined),
+    sendPasswordReset: vi.fn(async () => undefined),
+    reloadCurrentUser: vi.fn(async () => cur),
+    getIdToken: vi.fn(async () => 'token'),
+    signOut: vi.fn(async () => emit(null)),
+  };
+  const meApiClient: MeApiClient = {
+    getMyProfile: vi.fn(async () => profile),
+    updateMyProfile: vi.fn(
+      async (p) => (
+        (profile = {
+          ...profile,
+          ...(p.locale ? { locale: p.locale } : {}),
+          ...(p.displayName ? { displayName: p.displayName } : {}),
+        }),
+        profile
+      ),
+    ),
+  };
+  const healthFetcher = opts.health ?? vi.fn<HealthFetcher>().mockResolvedValue(SAMPLE_HEALTH);
+  const view = render(
+    <I18nextProvider i18n={createWebI18n(opts.locale ?? 'en')}>
+      <MemoryRouter initialEntries={[opts.path ?? '/']}>
+        <App authClient={authClient} meApiClient={meApiClient} healthFetcher={healthFetcher} />
+      </MemoryRouter>
     </I18nextProvider>,
   );
+  return {
+    ...view,
+    authClient,
+    meApiClient,
+    setProfile: (p: Partial<UserProfile>) => (profile = { ...profile, ...p }),
+  };
 }
+
+const renderShell = (health: HealthFetcher, locale = 'en') =>
+  renderApp({ health, locale, signedIn: true });
 
 function createAbortAwareFetch(onSignal?: (signal: AbortSignal) => void): typeof fetch {
   return vi.fn<typeof fetch>((_input, init) => {
@@ -54,7 +137,8 @@ describe('BootstrapShellPage localization', () => {
     expect(document.documentElement.lang).toBe('en');
     expect(document.title).toBe(en.app.title);
     expect(screen.getByRole('heading', { name: en.app.title })).toBeInTheDocument();
-    expect(screen.getByText(en.app.milestoneNotice)).toBeInTheDocument();
+    await screen.findByText(en.dashboard.upcomingGroupsTitle);
+    expect(screen.getByText('Welcome, Alice')).toBeInTheDocument();
     await screen.findByText(en.health.healthy);
 
     const ruButton = screen.getByRole('button', { name: en.language.ru });
@@ -98,7 +182,7 @@ describe('BootstrapShellPage health states', () => {
       .mockResolvedValueOnce(updatedHealth);
 
     renderShell(healthFetcher);
-    expect(screen.getByText(en.health.loading)).toBeInTheDocument();
+    await screen.findByText(en.health.loading);
 
     resolveFirst?.(SAMPLE_HEALTH);
     const formatTime = (iso: string) =>
@@ -207,5 +291,87 @@ describe('fetchHealthStatus contract and abort behavior', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Auth, verification, and routing flows', () => {
+  const btn = (n: string | RegExp) => screen.getByRole('button', { name: n });
+  const lbl = (n: string) => screen.getByLabelText(n);
+  const lnk = (n: string) => screen.getByRole('link', { name: n });
+
+  it('preserves safe returnTo on Google sign-in and sanitizes unsafe returnTo', async () => {
+    const user = userEvent.setup();
+    const first = renderApp({ path: '/profile' });
+    expect(await screen.findByText(en.auth.signInHeading)).toBeInTheDocument();
+    await user.click(btn(en.auth.googleSignIn));
+    expect(await screen.findByText(en.profile.heading)).toBeInTheDocument();
+    await user.click(btn(en.nav.signOut));
+    expect(await screen.findByText(en.auth.signInHeading)).toBeInTheDocument();
+    first.unmount();
+
+    renderApp({ path: '/auth?returnTo=https://evil.com' });
+    await user.click(await screen.findByRole('button', { name: en.auth.googleSignIn }));
+    expect(await screen.findByText('Welcome, Alice')).toBeInTheDocument();
+  });
+
+  it('registers with displayName, gates unverified user, allows /profile, and unlocks on verify', async () => {
+    const user = userEvent.setup();
+    const { authClient, setProfile } = renderApp({ path: '/' });
+    await user.click(await screen.findByRole('tab', { name: en.auth.registerTab }));
+    await user.click(btn(en.auth.registerSubmit));
+    expect(screen.getByText(en.auth.validation.displayNameRequired)).toBeInTheDocument();
+    await user.type(lbl(en.auth.displayNameLabel), 'Santa');
+    await user.type(lbl(en.auth.emailLabel), 'santa@example.com');
+    await user.type(lbl(en.auth.passwordLabel), 'secret123');
+    await user.click(btn(en.auth.registerSubmit));
+    expect(await screen.findByText('santa@example.com')).toBeInTheDocument();
+    expect(authClient.registerWithEmail).toHaveBeenCalledWith(
+      'santa@example.com',
+      'secret123',
+      'Santa',
+    );
+    await user.click(btn(en.verification.resendButton));
+    expect(await screen.findByText(en.verification.resentNotice)).toBeInTheDocument();
+    expect(btn(/Resend available in 60s/)).toBeDisabled();
+    await user.click(btn(en.verification.checkStatusButton));
+    expect(await screen.findByText(en.verification.stillUnverifiedNotice)).toBeInTheDocument();
+    await user.click(lnk(en.verification.goToProfileLink));
+    expect(await screen.findByText(en.verification.bannerTitle)).toBeInTheDocument();
+    expect(screen.getByText('Santa')).toBeInTheDocument();
+    await user.click(lnk(en.verification.bannerAction));
+    setProfile({ emailVerified: true });
+    await user.click(
+      await screen.findByRole('button', { name: en.verification.checkStatusButton }),
+    );
+    expect(await screen.findByText('Welcome, Santa')).toBeInTheDocument();
+  });
+
+  it('handles password reset, localized Firebase errors, and profile-error recovery on /auth', async () => {
+    const user = userEvent.setup();
+    const { authClient, meApiClient } = renderApp({ path: '/auth' });
+    await user.click(await screen.findByRole('button', { name: en.auth.forgotPasswordLink }));
+    await user.type(lbl(en.auth.emailLabel), 'alice@example.com');
+    await user.click(btn(en.auth.sendResetSubmit));
+    expect(authClient.sendPasswordReset).toHaveBeenCalledWith('alice@example.com');
+    expect(await screen.findByText(en.auth.resetSentNotice)).toBeInTheDocument();
+    await user.click(btn(en.auth.backToSignIn));
+    vi.mocked(authClient.signInWithEmail).mockRejectedValueOnce(
+      new AuthClientError('invalid-credentials'),
+    );
+    await user.type(lbl(en.auth.emailLabel), 'alice@example.com');
+    await user.type(lbl(en.auth.passwordLabel), 'wrongpass');
+    await user.click(btn(en.auth.signInSubmit));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(en.auth.errors.invalidCredentials);
+    expect(alert.textContent).not.toMatch(/auth\//);
+    const err = new ApiClientError(503, 'INTERNAL_ERROR', 'common.profileLoadError');
+    vi.mocked(meApiClient.getMyProfile)
+      .mockRejectedValueOnce(err)
+      .mockResolvedValueOnce(makeProfile());
+    await user.click(btn(en.auth.signInSubmit));
+    expect(await screen.findByText(en.common.profileLoadError)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: en.nav.signOut })).toHaveLength(1);
+    await user.click(btn(en.common.retry));
+    expect(await screen.findByText('Welcome, Alice')).toBeInTheDocument();
   });
 });

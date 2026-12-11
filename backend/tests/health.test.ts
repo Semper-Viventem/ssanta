@@ -89,7 +89,11 @@ describe('API error handling and security headers', () => {
     expect(response.statusCode).toBe(400);
     expectSecurityHeaders(response.headers);
     expect(ApiErrorEnvelopeSchema.parse(response.json())).toEqual({
-      error: { code: 'VALIDATION_ERROR', messageKey: 'errors.validationFailed' },
+      error: {
+        code: 'VALIDATION_ERROR',
+        messageKey: 'errors.validationFailed',
+        details: { fields: [{ path: 'count', messageKey: 'errors.validationFailed' }] },
+      },
     });
   });
 
