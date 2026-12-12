@@ -16,6 +16,9 @@ export type InviteLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type GroupActionResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly errorKey: S.I18nMessageKey; readonly code?: S.ApiErrorCode };
+export type UpdateMemberLabelActionResult =
+  | { readonly ok: true; readonly member: S.GroupMember }
+  | { readonly ok: false; readonly errorKey: S.I18nMessageKey; readonly code?: S.ApiErrorCode };
 export type SendInviteEmailsActionResult =
   | {
       readonly ok: true;
@@ -60,6 +63,7 @@ interface LiveRefs {
   groupGen: number;
   busy: boolean;
   sendingInviteEmails: boolean;
+  updatingMemberLabel: boolean;
   inviteUrl: string | null;
   ctrl: AbortController | null;
   req: number;
@@ -221,6 +225,66 @@ function useInviteEmailAction(
   return { isSendingInviteEmails, sendInviteEmails };
 }
 
+function patchUpdatedMember(prev: Snap, member: S.GroupMember): Snap {
+  if (!prev.group) return prev;
+  return {
+    ...prev,
+    group: {
+      ...prev.group,
+      members: prev.group.members.map((m) => (m.uid === member.uid ? member : m)),
+    },
+  };
+}
+
+function useMemberLabelAction(
+  id: string,
+  c: GroupsApiClient,
+  liveRef: { current: LiveRefs },
+  setSnap: Dispatch<SetStateAction<Snap>>,
+) {
+  const [trackedId, setTrackedId] = useState(id);
+  const [updatingMemberLabelUid, setUpdatingMemberLabelUid] = useState<string | null>(null);
+  if (trackedId !== id) {
+    setTrackedId(id);
+    setUpdatingMemberLabelUid(null);
+  }
+  const updateMemberLabel = useCallback(
+    async (
+      memberUid: string,
+      input: S.UpdateMemberLabelRequestInput,
+    ): Promise<UpdateMemberLabelActionResult> => {
+      if (liveRef.current.updatingMemberLabel || liveRef.current.busy) {
+        return { ok: false, errorKey: 'errors.conflict' };
+      }
+      const [actionGroupId, actionGen] = [id, liveRef.current.groupGen];
+      const isCurrent = () =>
+        liveRef.current.mounted &&
+        liveRef.current.activeGroupId === actionGroupId &&
+        liveRef.current.groupGen === actionGen;
+      liveRef.current.updatingMemberLabel = true;
+      setUpdatingMemberLabelUid(memberUid);
+      try {
+        const res = await c.updateMemberLabel(id, memberUid, input);
+        if (!isCurrent()) return { ok: false, errorKey: 'common.unexpectedError' };
+        setSnap((prev) => patchUpdatedMember(prev, res.member));
+        return { ok: true, member: res.member };
+      } catch (e: unknown) {
+        const errorKey = resolveAuthErrorMessageKey(e, 'common.unexpectedError');
+        return e instanceof ApiClientError
+          ? { ok: false, errorKey, code: e.code }
+          : { ok: false, errorKey };
+      } finally {
+        if (isCurrent()) {
+          liveRef.current.updatingMemberLabel = false;
+          setUpdatingMemberLabelUid(null);
+        }
+      }
+    },
+    [c, id, liveRef, setSnap],
+  );
+  return { updatingMemberLabelUid, updateMemberLabel };
+}
+
 type RunFn = (task: () => Promise<TaskOutcome | Updater | void>) => Promise<GroupActionResult>;
 function buildActions(
   id: string,
@@ -356,6 +420,7 @@ function useDetailActions(
     [setSnap],
   );
   const inviteEmail = useInviteEmailAction(id, c, liveRef, setSnap);
+  const memberLabel = useMemberLabelAction(id, c, liveRef, setSnap);
   return {
     isBusy,
     actionErrorKey,
@@ -363,6 +428,7 @@ function useDetailActions(
     applyDrawCompleted,
     ...actions,
     ...inviteEmail,
+    ...memberLabel,
   };
 }
 
@@ -391,6 +457,7 @@ function createLiveRefs(
     groupGen: 0,
     busy: false,
     sendingInviteEmails: false,
+    updatingMemberLabel: false,
     inviteUrl: null,
     ctrl: null,
     req: 0,
@@ -410,6 +477,7 @@ export function useGroupDetail(o: UseGroupDetailOptions): GroupDetailState {
     refs.current.groupGen += 1;
     refs.current.busy = false;
     refs.current.sendingInviteEmails = false;
+    refs.current.updatingMemberLabel = false;
     refs.current.inviteUrl = null;
   }
   useEffect(() => {

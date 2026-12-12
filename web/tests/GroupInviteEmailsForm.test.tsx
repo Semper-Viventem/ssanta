@@ -92,6 +92,8 @@ function mkDetailState(o?: Partial<GroupDetailState>): GroupDetailState {
     inviteCredentials: BASE_INV,
     inviteErrorKey: null,
     isBusy: false,
+    updatingMemberLabelUid: null,
+    updateMemberLabel: vi.fn(),
     actionErrorKey: null,
     clearActionError: vi.fn(),
     applyDrawCompleted: vi.fn(),

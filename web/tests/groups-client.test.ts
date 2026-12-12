@@ -498,3 +498,41 @@ describe('GroupsApiClient M5 invite emails endpoint', () => {
     expect(calls[1]?.init?.signal?.aborted).toBe(false);
   });
 });
+
+describe('GroupsApiClient Feature 009 member label endpoint', () => {
+  it('patches member label with URL encoding, AbortSignal, and UpdateMemberLabelResponseSchema validation', async () => {
+    const ctrl = new AbortController();
+    ctrl.abort();
+    const labeled: S.UpdateMemberLabelResponse = {
+      member: { ...MEMBER, uid: 'usr/bob+1', displayName: 'Bob', adminLabel: 'Alexey Petrov' },
+    };
+    const cleared: S.UpdateMemberLabelResponse = {
+      member: { ...MEMBER, uid: 'usr/bob+1', displayName: 'Bob', adminLabel: null },
+    };
+    const { fetcher, calls } = makeRecorder([
+      jsonRes(labeled),
+      jsonRes(cleared),
+      jsonRes({ invalid: true }),
+    ]);
+    const api = createGroupsApiClient(TOKEN, fetcher);
+    const [gid, uid] = ['grp/m6 1', 'usr/bob+1'];
+
+    expect(
+      await api.updateMemberLabel(gid, uid, { adminLabel: 'Alexey Petrov' }, ctrl.signal),
+    ).toEqual(labeled);
+    expect(await api.updateMemberLabel(gid, uid, { adminLabel: null })).toEqual(cleared);
+    await expect(api.updateMemberLabel(gid, uid, { adminLabel: 'Test' })).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      messageKey: 'common.unexpectedError',
+    });
+
+    const expectedUrl = `${S.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(gid)}/members/${encodeURIComponent(uid)}/label`;
+    expect(calls.slice(0, 2).map((c) => [c.init?.method, c.url, c.init?.body])).toEqual([
+      ['PATCH', expectedUrl, JSON.stringify({ adminLabel: 'Alexey Petrov' })],
+      ['PATCH', expectedUrl, JSON.stringify({ adminLabel: null })],
+    ]);
+    expect(calls[0]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
+    expect(calls[0]?.init?.signal?.aborted).toBe(true);
+    expect(calls[1]?.init?.signal?.aborted).toBe(false);
+  });
+});
