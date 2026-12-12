@@ -84,6 +84,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
     }),
     revokeGroupInvite: ok({ groupId: 'g1', inviteEnabled: false, hasActiveToken: false }),
     sendInviteEmails: ok({ sentCount: 2, inviteEmailCount: 2, inviteEmailCap: 100 }),
+    updateMemberLabel: ok({ member: { ...BOB, adminLabel: 'Bob (Design)' } }),
     leaveGroup: ok(undefined),
     ...o,
   }) as unknown as GroupsApiClient;
@@ -393,5 +394,87 @@ describe('useGroupDetail sendInviteEmails action', () => {
     });
     expect(h.result.current.group?.invite?.inviteEmailCount).toBe(0);
     expect(h.result.current.inviteCredentials?.inviteEmailCount).toBe(0);
+  });
+});
+
+describe('useGroupDetail updateMemberLabel action', () => {
+  it('patches member adminLabel in place without refetch/draw disruption, isolates errors, and guards races', async () => {
+    let resolveSlow: ((v: S.UpdateMemberLabelResponse) => void) | undefined;
+    let resolveArchive: ((v: S.ArchiveGroupResponse) => void) | undefined;
+    const labeledBob: S.GroupMember = { ...BOB, adminLabel: 'Bob (Design)' };
+    const clearedBob: S.GroupMember = { ...BOB, adminLabel: null };
+    const patchMock = vi
+      .fn<GroupsApiClient['updateMemberLabel']>()
+      .mockResolvedValueOnce({ member: labeledBob })
+      .mockResolvedValueOnce({ member: clearedBob })
+      .mockRejectedValueOnce(err(409, 'GROUP_ARCHIVED', 'errors.groupArchived'))
+      .mockImplementationOnce(
+        () => new Promise<S.UpdateMemberLabelResponse>((r) => (resolveSlow = r)),
+      );
+    const g2 = grp({ id: 'g2', name: 'Second Group' });
+    const c = mk({
+      getGroupDetail: vi.fn(async (id: string) => (id === 'g2' ? g2 : DRAWN)),
+      updateMemberLabel: patchMock,
+      archiveGroup: vi.fn(() => new Promise<S.ArchiveGroupResponse>((r) => (resolveArchive = r))),
+    });
+    const h = renderHook(
+      (p: { gid: string }) => H.useGroupDetail({ groupId: p.gid, groupsApiClient: c }),
+      { initialProps: { gid: 'g1' } },
+    );
+    await waitFor(() => expect(h.result.current.inviteStatus).toBe('ready'));
+
+    const res1 = await act(() =>
+      h.result.current.updateMemberLabel('u-b', { adminLabel: 'Bob (Design)' }),
+    );
+    expect(res1).toEqual({ ok: true, member: labeledBob });
+    expect(h.result.current.group?.status).toBe('DRAWN');
+    expect(h.result.current.group?.activeDrawRound?.drawId).toBe('d1');
+    expect(h.result.current.group?.members.find((m) => m.uid === 'u-b')?.adminLabel).toBe(
+      'Bob (Design)',
+    );
+    expect(c.getGroupDetail).toHaveBeenCalledTimes(1);
+
+    const resClear = await act(() =>
+      h.result.current.updateMemberLabel('u-b', { adminLabel: null }),
+    );
+    expect(resClear).toEqual({ ok: true, member: clearedBob });
+    expect(h.result.current.group?.members.find((m) => m.uid === 'u-b')?.adminLabel).toBeNull();
+
+    const resErr = await act(() =>
+      h.result.current.updateMemberLabel('u-b', { adminLabel: 'Nope' }),
+    );
+    expect(resErr).toEqual({ ok: false, errorKey: 'errors.groupArchived', code: 'GROUP_ARCHIVED' });
+    expect(h.result.current.actionErrorKey).toBeNull();
+
+    let p1: Promise<H.UpdateMemberLabelActionResult> | undefined;
+    let p2: Promise<H.UpdateMemberLabelActionResult> | undefined;
+    act(() => {
+      p1 = h.result.current.updateMemberLabel('u-b', { adminLabel: 'Slow' });
+      p2 = h.result.current.updateMemberLabel('u-a', { adminLabel: 'Concurrent' });
+    });
+    expect(h.result.current.updatingMemberLabelUid).toBe('u-b');
+    expect(await p2).toEqual({ ok: false, errorKey: 'errors.conflict' });
+    expect(patchMock).toHaveBeenCalledTimes(4);
+
+    h.rerender({ gid: 'g2' });
+    expect(h.result.current.updatingMemberLabelUid).toBeNull();
+    await waitFor(() => expect(h.result.current.group?.id).toBe('g2'));
+    await act(async () => {
+      resolveSlow?.({ member: { ...BOB, adminLabel: 'Leaked' } });
+      expect(await p1).toEqual({ ok: false, errorKey: 'common.unexpectedError' });
+    });
+    expect(h.result.current.group?.members.find((m) => m.uid === 'u-b')?.adminLabel).toBeNull();
+
+    let pArch: Promise<H.GroupActionResult> | undefined;
+    let pBlocked: Promise<H.UpdateMemberLabelActionResult> | undefined;
+    act(() => {
+      pArch = h.result.current.archiveGroup();
+      pBlocked = h.result.current.updateMemberLabel('u-b', { adminLabel: 'WhileBusy' });
+    });
+    expect(await pBlocked).toEqual({ ok: false, errorKey: 'errors.conflict' });
+    await act(async () => {
+      resolveArchive?.({ id: 'g2', status: 'ARCHIVED', preArchiveStatus: 'OPEN', updatedAt: TS });
+      await pArch;
+    });
   });
 });

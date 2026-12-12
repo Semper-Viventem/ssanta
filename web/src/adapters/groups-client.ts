@@ -64,6 +64,12 @@ export interface GroupsApiClient extends WishlistQaApiClient {
     input?: S.RemoveMemberRequest,
     signal?: AbortSignal,
   ): Promise<S.RemoveMemberResponse>;
+  updateMemberLabel(
+    groupId: string,
+    memberUid: string,
+    input: S.UpdateMemberLabelRequestInput,
+    signal?: AbortSignal,
+  ): Promise<S.UpdateMemberLabelResponse>;
   listExclusions(groupId: string, signal?: AbortSignal): Promise<S.ListExclusionsResponse>;
   createExclusion(
     groupId: string,
@@ -181,6 +187,14 @@ export function createGroupsApiClient(
         'DELETE',
         `${groupPath(id)}/members/${encodeURIComponent(uid)}`,
         S.RemoveMemberResponseSchema,
+        s,
+        inpt,
+      ),
+    updateMemberLabel: (id, uid, inpt, s) =>
+      json(
+        'PATCH',
+        `${groupPath(id)}/members/${encodeURIComponent(uid)}/label`,
+        S.UpdateMemberLabelResponseSchema,
         s,
         inpt,
       ),

@@ -1,8 +1,15 @@
 import type { CreateGroupResponse, Locale } from '@ssanta/shared';
-import { useCallback, type ReactElement } from 'react';
+import { useCallback, useMemo, type ReactElement } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import type { GroupsApiClient } from '../adapters/groups-client';
 import { useAuth } from '../state/AuthContext';
+import {
+  buildMemberLabelMap,
+  reconcileAssignmentMemberLabel,
+  reconcileDrawMemberLabels,
+  reconcileQaMemberLabels,
+  reconcileWishlistsMemberLabels,
+} from '../state/reconcile-member-labels';
 import { buildAuthRedirectUrl } from '../state/return-to';
 import { useCreateGroupForm } from '../state/use-create-group-form';
 import { useGroupDetail, type InitialInviteCredentials } from '../state/use-group-detail';
@@ -95,7 +102,7 @@ function useGroupDetailModules(
     memberSyncKey,
     groupsApiClient,
   });
-  const drawState = useGroupDraw({
+  const rawDrawState = useGroupDraw({
     groupId: gid,
     isAdmin,
     activeDrawId,
@@ -103,7 +110,7 @@ function useGroupDetailModules(
     groupsApiClient,
     onDrawCompleted: detail.applyDrawCompleted,
   });
-  const assignmentState = useMyAssignment({
+  const rawAssignmentState = useMyAssignment({
     groupId: gid,
     groupStatus: g?.status ?? null,
     preArchiveStatus: g?.preArchiveStatus ?? null,
@@ -111,7 +118,7 @@ function useGroupDetailModules(
     activeDrawId,
     groupsApiClient,
   });
-  const wishlistsState = useGroupWishlists({
+  const rawWishlistsState = useGroupWishlists({
     groupId: gid,
     groupStatus: g?.status ?? null,
     preArchiveStatus: g?.preArchiveStatus ?? null,
@@ -120,7 +127,7 @@ function useGroupDetailModules(
     memberSyncKey,
     groupsApiClient,
   });
-  const qaState = useGroupQa({
+  const rawQaState = useGroupQa({
     groupId: gid,
     groupStatus: g?.status ?? null,
     preArchiveStatus: g?.preArchiveStatus ?? null,
@@ -128,6 +135,24 @@ function useGroupDetailModules(
     activeDrawId,
     groupsApiClient,
   });
+  const members = g?.members;
+  const memberLabels = useMemo(() => buildMemberLabelMap(members ?? []), [members]);
+  const drawState = useMemo(
+    () => reconcileDrawMemberLabels(rawDrawState, memberLabels),
+    [rawDrawState, memberLabels],
+  );
+  const assignmentState = useMemo(
+    () => reconcileAssignmentMemberLabel(rawAssignmentState, memberLabels),
+    [rawAssignmentState, memberLabels],
+  );
+  const wishlistsState = useMemo(
+    () => reconcileWishlistsMemberLabels(rawWishlistsState, memberLabels),
+    [rawWishlistsState, memberLabels],
+  );
+  const qaState = useMemo(
+    () => reconcileQaMemberLabels(rawQaState, memberLabels),
+    [rawQaState, memberLabels],
+  );
   return { exclusionsState, drawState, assignmentState, wishlistsState, qaState };
 }
 
