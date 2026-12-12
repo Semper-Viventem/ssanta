@@ -8,6 +8,7 @@ import {
   SENSITIVE_LOG_FIELDS,
   createLogger,
   redactInviteUrl,
+  redactRequestUrl,
 } from '../src/config/logger.js';
 import { buildServer } from '../src/http/build-server.js';
 import { createMemoryLogCapture } from './support/memory-log-capture.js';
@@ -29,6 +30,12 @@ describe('redactInviteUrl', () => {
       'https://ssanta.example/invite/[REDACTED]?from=email',
     );
     expect(redactInviteUrl('/api/v1/groups/grp-123')).toBe('/api/v1/groups/grp-123');
+    expect(redactRequestUrl('/api/v1/avatars/11111111-2222-4333-8444-555555555555')).toBe(
+      '/api/v1/avatars/[REDACTED]',
+    );
+    expect(redactRequestUrl('/API/V1/AVATARS/11111111-2222-4333-8444-555555555555?v=1#top')).toBe(
+      '/api/v1/avatars/[REDACTED]?v=1#top',
+    );
   });
 });
 
@@ -64,6 +71,7 @@ describe('Pino log redaction', () => {
       'Redaction verification entry',
     );
 
+    expect(SENSITIVE_LOG_FIELDS).toContain('avatarStoragePath');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCode');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeHash');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeCiphertext');

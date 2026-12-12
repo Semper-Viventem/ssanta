@@ -20,6 +20,9 @@ const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 const BASE64_QUANTUM = 4;
 const TRAILING_SLASHES = /\/+$/;
 const DEV_FALLBACK_KEY_SEED = 'ssanta-dev-only-invite-token-key';
+const GCS_BUCKET_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/;
+const EMULATOR_HOST_PORT_PATTERN = /^(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+):(\d{1,5})$/;
+const LEADING_ZERO_PORT_PATTERN = /^0\d/;
 
 export const NODE_ENVS = ['development', 'test', 'production'] as const;
 export type NodeEnv = (typeof NODE_ENVS)[number];
@@ -53,6 +56,8 @@ const RawServerEnvSchema = z.object({
   FIREBASE_PROJECT_ID: OptionalNonEmptyStringSchema,
   FIREBASE_AUTH_EMULATOR_HOST: OptionalNonEmptyStringSchema,
   FIRESTORE_EMULATOR_HOST: OptionalNonEmptyStringSchema,
+  FIREBASE_STORAGE_BUCKET: OptionalRawConfigStringSchema,
+  FIREBASE_STORAGE_EMULATOR_HOST: OptionalRawConfigStringSchema,
   APP_BASE_URL: OptionalNonEmptyStringSchema,
   INVITE_TOKEN_ENCRYPTION_KEY: OptionalNonEmptyStringSchema,
   RESEND_API_KEY: OptionalRawConfigStringSchema,
@@ -73,6 +78,8 @@ export interface ServerConfig {
   readonly firebaseProjectId?: string;
   readonly firebaseAuthEmulatorHost?: string;
   readonly firestoreEmulatorHost?: string;
+  readonly firebaseStorageBucket?: string;
+  readonly firebaseStorageEmulatorHost?: string;
   readonly resendApiKey?: string;
   readonly emailFromAddress?: string;
   readonly internalJobSecret?: string;
@@ -237,6 +244,52 @@ function resolveEncryptionKey(rawKey: string | undefined, nodeEnv: NodeEnv) {
   return { key: deriveDevFallbackEncryptionKey(), usedDevFallback: true };
 }
 
+function parseFirebaseStorageBucket(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  if (
+    ASCII_CONTROL_CHAR_PATTERN.test(raw) ||
+    !GCS_BUCKET_NAME_PATTERN.test(raw) ||
+    raw.includes('..')
+  ) {
+    throw new Error('Invalid FIREBASE_STORAGE_BUCKET: expected valid GCS bucket name');
+  }
+  return raw;
+}
+
+function parseFirebaseStorageEmulatorHost(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  if (ASCII_CONTROL_CHAR_PATTERN.test(raw) || WHITESPACE_CHAR_PATTERN.test(raw)) {
+    throw new Error('Invalid FIREBASE_STORAGE_EMULATOR_HOST: expected clean host:port');
+  }
+  const match = EMULATOR_HOST_PORT_PATTERN.exec(raw);
+  if (match === null) {
+    throw new Error('Invalid FIREBASE_STORAGE_EMULATOR_HOST: expected clean host:port');
+  }
+  const [, host, portRaw] = match;
+  if (
+    host === undefined ||
+    portRaw === undefined ||
+    host === '.' ||
+    host === '..' ||
+    LEADING_ZERO_PORT_PATTERN.test(portRaw)
+  ) {
+    throw new Error('Invalid FIREBASE_STORAGE_EMULATOR_HOST: expected clean host:port');
+  }
+  const port = Number(portRaw);
+  if (!Number.isInteger(port) || port < MIN_SERVER_PORT || port > MAX_SERVER_PORT) {
+    throw new Error('Invalid FIREBASE_STORAGE_EMULATOR_HOST: port out of range');
+  }
+  try {
+    const parsed = new URL(`http://${host}:${MIN_SERVER_PORT}`);
+    if (parsed.hostname.length === 0) {
+      throw new Error('Invalid FIREBASE_STORAGE_EMULATOR_HOST: expected clean host:port');
+    }
+  } catch {
+    throw new Error('Invalid FIREBASE_STORAGE_EMULATOR_HOST: expected clean host:port');
+  }
+  return raw;
+}
+
 function resolveEmailConfig(parsed: z.output<typeof RawServerEnvSchema>) {
   const resendApiKey = parseResendApiKey(parsed.RESEND_API_KEY);
   const emailFromAddress = parseEmailFromAddress(parsed.EMAIL_FROM_ADDRESS);
@@ -287,9 +340,14 @@ export function loadServerConfig(
     parsed.INVITE_TOKEN_ENCRYPTION_KEY,
     parsed.NODE_ENV,
   );
+  const firebaseStorageBucket = parseFirebaseStorageBucket(parsed.FIREBASE_STORAGE_BUCKET);
+  const firebaseStorageEmulatorHost = parseFirebaseStorageEmulatorHost(
+    parsed.FIREBASE_STORAGE_EMULATOR_HOST,
+  );
   const usingEmulators =
     parsed.FIREBASE_AUTH_EMULATOR_HOST !== undefined ||
-    parsed.FIRESTORE_EMULATOR_HOST !== undefined;
+    parsed.FIRESTORE_EMULATOR_HOST !== undefined ||
+    firebaseStorageEmulatorHost !== undefined;
   const firebaseProjectId =
     parsed.FIREBASE_PROJECT_ID ?? (usingEmulators ? DEFAULT_FIREBASE_PROJECT_ID : undefined);
   const emailConfig = resolveEmailConfig(parsed);
@@ -310,6 +368,8 @@ export function loadServerConfig(
     ...(parsed.FIRESTORE_EMULATOR_HOST !== undefined
       ? { firestoreEmulatorHost: parsed.FIRESTORE_EMULATOR_HOST }
       : {}),
+    ...(firebaseStorageBucket !== undefined ? { firebaseStorageBucket } : {}),
+    ...(firebaseStorageEmulatorHost !== undefined ? { firebaseStorageEmulatorHost } : {}),
     ...emailConfig,
     ...internalJobConfig,
   };

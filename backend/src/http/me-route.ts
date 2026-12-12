@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { unauthenticatedError } from '../application/app-error.js';
 import { getOrBootstrapUserProfile } from '../application/get-or-bootstrap-user-profile.js';
 import { updateUserProfile } from '../application/update-user-profile.js';
+import type { AvatarStorage } from '../ports/avatar-storage.js';
 import type { Clock } from '../ports/clock.js';
 import type { TokenVerifier, VerifiedAuthUser } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
@@ -16,6 +17,7 @@ export interface MeRouteDependencies {
   readonly clock: Clock;
   readonly tokenVerifier: TokenVerifier;
   readonly userProfileRepository: UserProfileRepository;
+  readonly avatarStorage?: AvatarStorage;
 }
 
 function getAuthenticatedUser(request: FastifyRequest): VerifiedAuthUser {
@@ -50,7 +52,9 @@ export function registerMeRoutes(server: FastifyInstance, deps: MeRouteDependenc
       acceptLanguageHeader: getAcceptLanguage(request),
       input: request.body,
       userProfileRepository: deps.userProfileRepository,
+      ...(deps.avatarStorage !== undefined ? { avatarStorage: deps.avatarStorage } : {}),
       clock: deps.clock,
+      logger: request.log,
     });
     return reply
       .code(HTTP_STATUS_OK)

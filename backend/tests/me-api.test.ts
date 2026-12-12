@@ -2,6 +2,7 @@ import { ApiErrorEnvelopeSchema, ME_ENDPOINT_PATH, UserProfileSchema } from '@ss
 import { afterEach, describe, expect, it } from 'vitest';
 import { unauthenticatedError } from '../src/application/app-error.js';
 import { loadServerConfig } from '../src/config/env.js';
+import { createLogger } from '../src/config/logger.js';
 import { createRequireAuthenticatedUser, requireVerifiedEmail } from '../src/http/auth-hook.js';
 import { buildServer } from '../src/http/build-server.js';
 import type { Clock } from '../src/ports/clock.js';
@@ -11,6 +12,8 @@ import type {
   UpdateUserProfilePatch,
   UserProfileRepository,
 } from '../src/ports/user-profile-repository.js';
+import { InMemoryAvatarStorage } from './support/in-memory-avatar-storage.js';
+import { createMemoryLogCapture } from './support/memory-log-capture.js';
 
 const T1 = '2026-12-10T20:00:00.000Z';
 const T2 = '2026-12-10T21:00:00.000Z';
@@ -34,7 +37,7 @@ let activeServer: ReturnType<typeof buildServer> | null = null;
 let nowIso = T1;
 const CLOCK: Clock = { now: () => new Date(nowIso) };
 
-function createContext() {
+function createContext(options: { readonly captureLogs?: boolean } = {}) {
   nowIso = T1;
   const tokens = new Map([
     ['verified', VERIFIED],
@@ -43,6 +46,8 @@ function createContext() {
   const profiles = new Map<string, StoredUserProfile>();
   const updates: Array<{ readonly uid: string; readonly patch: UpdateUserProfilePatch }> = [];
   const state = { returnNullOnUpdate: false };
+  const avatarStorage = new InMemoryAvatarStorage();
+  const logCapture = options.captureLogs ? createMemoryLogCapture() : null;
 
   const tokenVerifier: TokenVerifier = {
     verifyIdToken: (token) => {
@@ -68,6 +73,10 @@ function createContext() {
         email: patch.email ?? existing.email,
         displayName: patch.displayName ?? existing.displayName,
         avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : existing.avatarUrl,
+        avatarStoragePath:
+          patch.avatarStoragePath !== undefined
+            ? patch.avatarStoragePath
+            : existing.avatarStoragePath,
         locale: patch.locale ?? existing.locale,
         notificationPrefs: patch.notificationPrefs ?? existing.notificationPrefs,
         updatedAt: patch.updatedAt,
@@ -82,6 +91,8 @@ function createContext() {
     clock: CLOCK,
     tokenVerifier,
     userProfileRepository: repo,
+    avatarStorage,
+    ...(logCapture !== null ? { logger: createLogger('warn', logCapture.stream) } : {}),
   });
   activeServer = server;
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -93,7 +104,18 @@ function createContext() {
     });
   const patchMe = (token: string, payload: Record<string, unknown>) =>
     server.inject({ method: 'PATCH', url: ME_ENDPOINT_PATH, headers: auth(token), payload });
-  return { server, tokens, profiles, tokenVerifier, updates, state, getMe, patchMe };
+  return {
+    server,
+    tokens,
+    profiles,
+    tokenVerifier,
+    updates,
+    state,
+    avatarStorage,
+    logCapture,
+    getMe,
+    patchMe,
+  };
 }
 
 afterEach(async () => {
@@ -280,6 +302,7 @@ describe('Stored profile integrity handling', () => {
       email: VERIFIED.email,
       displayName: 'Alice Secret',
       avatarUrl: 'http://corrupt-pii.example.com/secret-avatar.png',
+      avatarStoragePath: null,
       locale: 'en',
       notificationPrefs: { wishlistUpdates: true, anonymousQa: true },
       createdAt: T1,
@@ -296,5 +319,68 @@ describe('Stored profile integrity handling', () => {
       expect(res.body).not.toContain('corrupt-pii.example.com');
       expect(res.body).not.toContain('Alice Secret');
     }
+  });
+});
+
+describe('PATCH /api/v1/me uploaded avatarStoragePath cleanup', () => {
+  const UPLOADED_ID = '11111111-2222-4333-8444-555555555555';
+  const UPLOADED_URL = `/api/v1/avatars/${UPLOADED_ID}`;
+  const STORAGE_PATH = `avatars/${UPLOADED_ID}.webp`;
+
+  it('preserves avatarStoragePath on non-avatar edits and deletes stored object when avatarUrl changes', async () => {
+    const { profiles, avatarStorage, patchMe } = createContext();
+    await avatarStorage.putObject(STORAGE_PATH, Buffer.from('webp'), 'image/webp');
+    profiles.set(VERIFIED.uid, {
+      uid: VERIFIED.uid,
+      email: VERIFIED.email,
+      displayName: 'Alice',
+      avatarUrl: UPLOADED_URL,
+      avatarStoragePath: STORAGE_PATH,
+      locale: 'en',
+      notificationPrefs: { wishlistUpdates: true, anonymousQa: true },
+      createdAt: T1,
+      updatedAt: T1,
+    });
+
+    const renamed = await patchMe('verified', { displayName: 'Alice Renamed' });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.body).not.toContain('avatarStoragePath');
+    expect(profiles.get(VERIFIED.uid)?.avatarStoragePath).toBe(STORAGE_PATH);
+    expect(avatarStorage.deleteCalls).toEqual([]);
+
+    const cleared = await patchMe('verified', { avatarUrl: null });
+    expect(cleared.statusCode).toBe(200);
+    expect(UserProfileSchema.parse(cleared.json()).avatarUrl).toBeNull();
+    expect(profiles.get(VERIFIED.uid)?.avatarStoragePath).toBeNull();
+    expect(avatarStorage.deleteCalls).toEqual([STORAGE_PATH]);
+    expect(avatarStorage.objects.has(STORAGE_PATH)).toBe(false);
+  });
+
+  it('cleans up stored avatar when switching to an https URL and tolerates delete failures without logging PII', async () => {
+    const { profiles, avatarStorage, logCapture, patchMe } = createContext({ captureLogs: true });
+    await avatarStorage.putObject(STORAGE_PATH, Buffer.from('webp'), 'image/webp');
+    profiles.set(VERIFIED.uid, {
+      uid: VERIFIED.uid,
+      email: VERIFIED.email,
+      displayName: 'Alice',
+      avatarUrl: UPLOADED_URL,
+      avatarStoragePath: STORAGE_PATH,
+      locale: 'en',
+      notificationPrefs: { wishlistUpdates: true, anonymousQa: true },
+      createdAt: T1,
+      updatedAt: T1,
+    });
+    avatarStorage.nextDeleteError = new Error(`storage-boom-${STORAGE_PATH}-${VERIFIED.email}`);
+
+    const res = await patchMe('verified', { avatarUrl: 'https://cdn.example.com/new.png' });
+    expect(res.statusCode).toBe(200);
+    expect(UserProfileSchema.parse(res.json()).avatarUrl).toBe('https://cdn.example.com/new.png');
+    expect(profiles.get(VERIFIED.uid)?.avatarStoragePath).toBeNull();
+    expect(avatarStorage.deleteCalls).toEqual([STORAGE_PATH]);
+
+    const rawLogs = logCapture?.readRaw() ?? '';
+    expect(rawLogs).not.toContain(STORAGE_PATH);
+    expect(rawLogs).not.toContain(VERIFIED.email);
+    expect(rawLogs).not.toContain('storage-boom');
   });
 });

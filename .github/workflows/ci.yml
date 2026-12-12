@@ -57,3 +57,7 @@ jobs:
 
       - name: Verify backend container build
         run: docker build -f infra/Dockerfile -t ssanta-backend:ci .
+
+      - name: Verify sharp native WebP encoding in Alpine container
+        run: |
+          docker run --rm ssanta-backend:ci node -e "import('sharp').then(async ({ default: sharp }) => { const buf = await sharp({ create: { width: 4, height: 4, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } } }).webp().toBuffer(); if (buf.length === 0) process.exit(1); })"

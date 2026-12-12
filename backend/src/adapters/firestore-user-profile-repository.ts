@@ -56,6 +56,7 @@ const StoredUserProfileDocumentSchema = z.object({
   email: z.string().email(),
   displayName: z.string().trim().min(1),
   avatarUrl: z.string().nullable(),
+  avatarStoragePath: z.string().min(1).nullable().optional().default(null),
   locale: LocaleSchema,
   notificationPrefs: NotificationPrefsSchema,
   createdAt: FirestoreTimestampIsoSchema,
@@ -79,6 +80,9 @@ function pickPatchFields(patch: UpdateUserProfilePatch): Partial<StoredUserProfi
     ...(patch.email !== undefined ? { email: patch.email } : {}),
     ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
     ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+    ...(patch.avatarStoragePath !== undefined
+      ? { avatarStoragePath: patch.avatarStoragePath }
+      : {}),
     ...(patch.locale !== undefined ? { locale: patch.locale } : {}),
     ...(patch.notificationPrefs !== undefined
       ? { notificationPrefs: patch.notificationPrefs }
@@ -163,6 +167,7 @@ export class FirestoreUserProfileRepository<
       email: nextProfile.email,
       displayName: nextProfile.displayName,
       avatarUrl: nextProfile.avatarUrl,
+      avatarStoragePath: nextProfile.avatarStoragePath,
       locale: nextProfile.locale,
       notificationPrefs: nextProfile.notificationPrefs,
       updatedAt: updatedAtTs,

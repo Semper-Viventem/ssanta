@@ -53,10 +53,11 @@ describe('GET /api/v1/health', () => {
 });
 
 describe('API error handling and security headers', () => {
-  it('returns sanitized 404 ApiErrorEnvelope for unknown routes', async () => {
+  it('returns sanitized 404 ApiErrorEnvelope with Cache-Control: no-store for unknown routes', async () => {
     const response = await createTestServer().inject({ method: 'GET', url: '/api/v1/unknown' });
 
     expect(response.statusCode).toBe(404);
+    expect(response.headers['cache-control']).toBe('no-store');
     expectSecurityHeaders(response.headers);
     expect(ApiErrorEnvelopeSchema.parse(response.json())).toEqual({
       error: { code: 'NOT_FOUND', messageKey: 'errors.notFound' },
@@ -72,6 +73,7 @@ describe('API error handling and security headers', () => {
     const response = await server.inject({ method: 'GET', url: '/api/v1/test-boom' });
 
     expect(response.statusCode).toBe(500);
+    expect(response.headers['cache-control']).toBe('no-store');
     expectSecurityHeaders(response.headers);
     expect(response.body).not.toContain('sensitive-internal-database-failure');
     expect(ApiErrorEnvelopeSchema.parse(response.json())).toEqual({
@@ -128,6 +130,7 @@ describe('API error handling and security headers', () => {
     const response = await server.inject({ method: 'GET', url: '/api/v1/test-rate-limit' });
 
     expect(response.statusCode).toBe(429);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['retry-after']).toBe('1');
     expectSecurityHeaders(response.headers);
     expect(ApiErrorEnvelopeSchema.parse(response.json())).toEqual({
@@ -136,6 +139,37 @@ describe('API error handling and security headers', () => {
         messageKey: 'errors.rateLimited',
         details: { retryAfterSeconds: 1 },
       },
+    });
+  });
+});
+
+describe('API 413 and 415 Fastify error mapping', () => {
+  it('maps Fastify 413 body-too-large and 415 invalid-media-type errors with no-store', async () => {
+    const server = createTestServer();
+    server.post('/api/v1/test-small', { bodyLimit: 16 }, () => ({ ok: true }));
+
+    const tooLarge = await server.inject({
+      method: 'POST',
+      url: '/api/v1/test-small',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ data: 'x'.repeat(64) }),
+    });
+    expect(tooLarge.statusCode).toBe(413);
+    expect(tooLarge.headers['cache-control']).toBe('no-store');
+    expect(ApiErrorEnvelopeSchema.parse(tooLarge.json())).toEqual({
+      error: { code: 'PAYLOAD_TOO_LARGE', messageKey: 'errors.payloadTooLarge' },
+    });
+
+    const badType = await server.inject({
+      method: 'POST',
+      url: '/api/v1/test-small',
+      headers: { 'content-type': 'image/svg+xml' },
+      payload: '<svg/>',
+    });
+    expect(badType.statusCode).toBe(415);
+    expect(badType.headers['cache-control']).toBe('no-store');
+    expect(ApiErrorEnvelopeSchema.parse(badType.json())).toEqual({
+      error: { code: 'UNSUPPORTED_MEDIA_TYPE', messageKey: 'errors.unsupportedMediaType' },
     });
   });
 });

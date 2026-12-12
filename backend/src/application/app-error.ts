@@ -10,6 +10,8 @@ const STATUS_UNAUTHORIZED = 401;
 const STATUS_FORBIDDEN = 403;
 const STATUS_NOT_FOUND = 404;
 const STATUS_CONFLICT = 409;
+const STATUS_PAYLOAD_TOO_LARGE = 413;
+const STATUS_UNSUPPORTED_MEDIA_TYPE = 415;
 const STATUS_UNPROCESSABLE_ENTITY = 422;
 const STATUS_TOO_MANY_REQUESTS = 429;
 const STATUS_INTERNAL_SERVER_ERROR = 500;
@@ -88,6 +90,19 @@ export const emailDeliveryFailedError = (): AppError =>
 
 export const internalJobAuthNotConfiguredError = (): AppError =>
   new AppError(STATUS_SERVICE_UNAVAILABLE, 'INTERNAL_ERROR', 'errors.internalJobAuthNotConfigured');
+
+export const payloadTooLargeError = (
+  messageKey: I18nMessageKey = 'errors.payloadTooLarge',
+): AppError => new AppError(STATUS_PAYLOAD_TOO_LARGE, 'PAYLOAD_TOO_LARGE', messageKey);
+
+export const unsupportedMediaTypeError = (
+  messageKey: I18nMessageKey = 'errors.unsupportedMediaType',
+): AppError => new AppError(STATUS_UNSUPPORTED_MEDIA_TYPE, 'UNSUPPORTED_MEDIA_TYPE', messageKey);
+
+export const avatarInvalidImageError = (): AppError => validationError('errors.avatarInvalidImage');
+
+export const avatarStorageNotConfiguredError = (): AppError =>
+  new AppError(STATUS_SERVICE_UNAVAILABLE, 'INTERNAL_ERROR', 'errors.avatarStorageNotConfigured');
 
 export const groupArchivedError = (): AppError =>
   new AppError(STATUS_CONFLICT, 'GROUP_ARCHIVED', 'errors.groupArchived');
