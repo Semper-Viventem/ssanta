@@ -334,3 +334,64 @@ describe('AnonymousQaCard tabs, a11y & empty threads', () => {
     expect(container.firstChild).toBeNull();
   });
 });
+
+describe('AnonymousQaCard Feature 009 adminLabel & Santa anonymity', () => {
+  it('formats giftee adminLabel in Santa tab & panel while never leaking any member adminLabel in Giftee panel', () => {
+    const groupWithLabels: S.GroupDetail = {
+      ...BASE_GROUP,
+      members: [
+        {
+          uid: 'u-santa',
+          displayName: 'SantaHandle',
+          adminLabel: 'Real Santa Name',
+          avatarUrl: null,
+          role: 'ADMIN',
+          isParticipating: true,
+          joinedAt: TS,
+        },
+        {
+          uid: 'u2',
+          displayName: 'Fukidid',
+          adminLabel: 'Alexey Petrov',
+          avatarUrl: null,
+          role: 'MEMBER',
+          isParticipating: true,
+          joinedAt: TS,
+        },
+      ],
+    };
+    const labeledAsSanta: S.SantaQaThreadSummary = {
+      threadId: 't-santa',
+      role: 'SANTA',
+      giftee: { uid: 'u2', displayName: 'Fukidid', adminLabel: 'Alexey Petrov', avatarUrl: null },
+      status: 'ACTIVE',
+      lastMessageAt: TS,
+    };
+
+    const { rerender } = render(
+      <AnonymousQaCard
+        group={groupWithLabels}
+        qaState={mkQa({ activeTab: 'SANTA', asSanta: labeledAsSanta })}
+        locale="en"
+        t={tr}
+      />,
+    );
+    expect(screen.getByRole('tab', { name: 'Ask Alexey Petrov (Fukidid)' })).toBeInTheDocument();
+    expect(screen.getByTestId('qa-panel-santa')).toHaveTextContent('Alexey Petrov (Fukidid)');
+
+    rerender(
+      <AnonymousQaCard
+        group={groupWithLabels}
+        qaState={mkQa({ activeTab: 'GIFTEE', asSanta: labeledAsSanta })}
+        locale="en"
+        t={tr}
+      />,
+    );
+    const gifteePanel = screen.getByTestId('qa-panel-giftee');
+    expect(gifteePanel).toHaveTextContent(en.qa.yourSecretSanta);
+    expect(gifteePanel).not.toHaveTextContent('Real Santa Name');
+    expect(gifteePanel).not.toHaveTextContent('SantaHandle');
+    expect(gifteePanel).not.toHaveTextContent('Alexey Petrov');
+    expect(gifteePanel).not.toHaveTextContent('Fukidid');
+  });
+});

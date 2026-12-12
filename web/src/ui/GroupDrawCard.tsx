@@ -1,4 +1,5 @@
 import {
+  formatMemberDisplayName,
   MIN_PARTICIPANTS_FOR_DRAW,
   type DiscloseMatchGraphResponse,
   type FeasibilitySummary,
@@ -65,8 +66,12 @@ function MatchGraphPanel(p: {
           <tbody className="divide-y divide-slate-100">
             {graph.pairs.map((pair) => (
               <tr key={`${pair.giver.uid}->${pair.receiver.uid}`}>
-                <td className={TD1}>{pair.giver.displayName}</td>
-                <td className={TD2}>{pair.receiver.displayName}</td>
+                <td className={TD1}>
+                  {formatMemberDisplayName(pair.giver.displayName, pair.giver.adminLabel)}
+                </td>
+                <td className={TD2}>
+                  {formatMemberDisplayName(pair.receiver.displayName, pair.receiver.adminLabel)}
+                </td>
               </tr>
             ))}
           </tbody>

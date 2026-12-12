@@ -1,4 +1,9 @@
-import type { GifteeSummary, GroupDetail } from '@ssanta/shared';
+import {
+  formatMemberDisplayName,
+  resolveMemberNameParts,
+  type GifteeSummary,
+  type GroupDetail,
+} from '@ssanta/shared';
 import type { ReactElement } from 'react';
 import { isGroupEffectivelyDrawn, type MyAssignmentState } from '../state/use-my-assignment';
 import { UserAvatar } from './UserAvatar';
@@ -20,8 +25,34 @@ export interface MyAssignmentCardProps {
 }
 
 function GifteeAvatar({ giftee: g }: { readonly giftee: GifteeSummary }): ReactElement {
+  const { primary } = resolveMemberNameParts(g.displayName, g.adminLabel);
+  const ariaLabel = formatMemberDisplayName(g.displayName, g.adminLabel);
   return (
-    <UserAvatar displayName={g.displayName} avatarUrl={g.avatarUrl} size="md" accent="giftee" />
+    <UserAvatar
+      displayName={primary}
+      ariaLabel={ariaLabel}
+      avatarUrl={g.avatarUrl}
+      size="md"
+      accent="giftee"
+    />
+  );
+}
+
+function GifteeNameHeading({ giftee: g }: { readonly giftee: GifteeSummary }): ReactElement {
+  const { primary, secondary } = resolveMemberNameParts(g.displayName, g.adminLabel);
+  return (
+    <p
+      data-testid="assigned-giftee-name"
+      className="break-words text-2xl font-bold text-emerald-950"
+    >
+      {primary}
+      {secondary !== null && (
+        <>
+          {' '}
+          <span className="block text-sm font-medium text-emerald-900/70">({secondary})</span>
+        </>
+      )}
+    </p>
   );
 }
 
@@ -75,12 +106,7 @@ export function MyAssignmentCard({
             <p className="text-sm font-medium text-emerald-900/80">
               {t('assignment.buyingForLead')}
             </p>
-            <p
-              data-testid="assigned-giftee-name"
-              className="break-words text-2xl font-bold text-emerald-950"
-            >
-              {st.assignment.giftee.displayName}
-            </p>
+            <GifteeNameHeading giftee={st.assignment.giftee} />
             <p
               data-testid="assignment-wishlist-summary"
               className="text-xs font-medium text-emerald-900/80"
