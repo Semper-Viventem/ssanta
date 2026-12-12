@@ -182,7 +182,7 @@ export function CreateGroupPage({
     t,
   };
   return (
-    <section className="ui-card space-y-5">
+    <section className="ui-card mx-auto w-full max-w-2xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-semibold">{t('groups.createHeading')}</h2>
         <Link to="/" className="ui-b2 inline-flex items-center">

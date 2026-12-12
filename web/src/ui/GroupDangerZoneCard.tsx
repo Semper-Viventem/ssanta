@@ -17,7 +17,7 @@ export function GroupDangerZoneCard(p: GroupDangerZoneCardProps): ReactElement {
   const arch = p.status === 'ARCHIVED';
   const act: DangerZoneAction = arch ? 'unarchive-group' : 'archive-group';
   return (
-    <section className="ui-card space-y-4 border-rose-200">
+    <section className="ui-card flex h-full min-w-0 flex-col gap-4 border-rose-200">
       <h3 className="text-lg font-semibold text-slate-900">{p.t('groups.dangerZoneHeading')}</h3>
       <div className="flex flex-wrap gap-3">
         <button type="button" disabled={p.isBusy} onClick={() => p.onAction(act)} className="ui-b2">

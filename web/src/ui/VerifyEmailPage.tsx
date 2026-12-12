@@ -53,7 +53,7 @@ export function VerifyEmailPage(p: VerifyEmailPageProps): ReactElement {
     cd > 0 ? t('verification.resendCooldown', { seconds: cd }) : t('verification.resendButton');
   const checkLbl = t(busy ? 'auth.submitting' : 'verification.checkStatusButton');
   return (
-    <section className="ui-card space-y-4">
+    <section className="ui-card mx-auto w-full max-w-2xl space-y-4">
       <div className="space-y-1.5">
         <h2 className="text-xl font-semibold">{t('verification.heading')}</h2>
         <p className="text-sm text-slate-700">{t('verification.description', { email })}</p>

@@ -548,7 +548,7 @@ Retrieve the group's current invite link, short invite code, and email quota on 
   }
   ```
   - `inviteCode` (`string | null`): formatted `XXXX-XXXX` string when active, or `null` if invites have been revoked or for a legacy pre-Feature-004 group that has not yet been rotated/regenerated.
-  - *(When invites have been revoked, `hasActiveToken` is `false`, `inviteEnabled` is `false`, and `inviteToken`, `inviteUrl`, and `inviteCode` are `null`.)*
+  - *(When invites have been revoked, `hasActiveToken` is `false`, `inviteEnabled` is `false`, and `inviteToken`, `inviteUrl`, and `inviteCode` are `null`. If stored `inviteTokenCiphertext` cannot be decrypted under the current `INVITE_TOKEN_ENCRYPTION_KEY` — e.g., after an encryption-key rotation — the server gracefully returns `200 OK` with `hasActiveToken: false`, `inviteToken: null`, `inviteUrl: null`, `inviteCode: null` instead of `500 INTERNAL_ERROR`. Because `inviteTokenHash` is still non-null after a key rotation, `PATCH /invite` alone will not mint new credentials; the Admin regenerates fresh credentials via `POST /invite/rotate` — or `DELETE /invite` followed by `PATCH /invite`. If `inviteTokenCiphertext` decrypts cleanly while `inviteCodeCiphertext` fails decryption, the server returns a partial fallback with `hasActiveToken: true`, valid `inviteToken`/`inviteUrl`, and `inviteCode: null`.)*
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
 - **Secrecy Notes:** Decrypts `inviteTokenCiphertext` (`groupId` AAD) and `inviteCodeCiphertext` (`${groupId}:invite-code` AAD) strictly in memory for the verified Admin. Raw token, URL, and invite code are never logged.
 

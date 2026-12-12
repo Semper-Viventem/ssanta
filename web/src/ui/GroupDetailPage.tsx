@@ -1,4 +1,4 @@
-import type { GroupMember, I18nMessageKey, Locale } from '@ssanta/shared';
+import type { GroupDetail, GroupMember, I18nMessageKey, Locale } from '@ssanta/shared';
 import { useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { GroupDetailState } from '../state/use-group-detail';
@@ -9,13 +9,16 @@ import type { GroupWishlistsState } from '../state/use-group-wishlists';
 import type { MyAssignmentState } from '../state/use-my-assignment';
 import { AnonymousQaCard } from './AnonymousQaCard';
 import { ConfirmActionDialog, type ConfirmDialogVariant } from './ConfirmActionDialog';
-import { GroupAdminSettingsPanel } from './GroupAdminSettingsPanel';
+import {
+  GroupAdminSettingsPanel,
+  type GroupAdminSettingsPanelProps,
+} from './GroupAdminSettingsPanel';
 import { GroupDangerZoneCard, type DangerZoneAction } from './GroupDangerZoneCard';
-import { GroupDrawCard } from './GroupDrawCard';
+import { GroupDrawCard, type GroupDrawCardProps } from './GroupDrawCard';
 import { GroupExclusionsCard } from './GroupExclusionsCard';
 import { GroupHeaderCard } from './GroupHeaderCard';
-import { GroupInviteCard, type InviteAction } from './GroupInviteCard';
-import { GroupMemberList } from './GroupMemberList';
+import { GroupInviteCard, type GroupInviteCardProps, type InviteAction } from './GroupInviteCard';
+import { GroupMemberList, type GroupMemberListProps } from './GroupMemberList';
 import { GroupWishlistsCard } from './GroupWishlistsCard';
 import { MyAssignmentCard } from './MyAssignmentCard';
 import { MyWishlistCard } from './MyWishlistCard';
@@ -156,6 +159,96 @@ function renderStatus(s: GroupDetailState, t: TranslateFn): ReactElement {
   );
 }
 
+const ADMIN_ZONE =
+  'space-y-5 rounded-3xl border border-amber-900/15 bg-amber-50/45 p-5 shadow-xs medium:p-6';
+const ADMIN_BADGE =
+  'inline-flex items-center rounded-full border border-amber-300/80 bg-amber-100/90 px-2.5 py-0.5 text-xs font-semibold text-amber-950';
+
+interface GroupParticipantWorkspaceProps {
+  readonly group: GroupDetail;
+  readonly assignmentState: MyAssignmentState;
+  readonly wishlistsState: GroupWishlistsState;
+  readonly qaState: GroupQaState;
+  readonly memberListProps: GroupMemberListProps;
+  readonly inviteCardProps: GroupInviteCardProps | null;
+  readonly locale: Locale;
+  readonly t: TranslateFn;
+}
+
+function GroupParticipantWorkspace({
+  group: g,
+  assignmentState,
+  wishlistsState,
+  qaState,
+  memberListProps,
+  inviteCardProps,
+  locale,
+  t,
+}: GroupParticipantWorkspaceProps): ReactElement {
+  return (
+    <div className="grid grid-cols-1 items-start gap-6 wide:grid-cols-12">
+      <div className="min-w-0 space-y-6 wide:col-span-8">
+        <MyAssignmentCard group={g} assignmentState={assignmentState} t={t} />
+        <div className="grid grid-cols-1 items-stretch gap-6 expanded:grid-cols-2">
+          <GroupWishlistsCard group={g} wishlistsState={wishlistsState} locale={locale} t={t} />
+          <MyWishlistCard group={g} wishlistsState={wishlistsState} locale={locale} t={t} />
+        </div>
+        <AnonymousQaCard group={g} qaState={qaState} locale={locale} t={t} />
+      </div>
+      <div className="min-w-0 space-y-6 wide:col-span-4">
+        <GroupMemberList
+          {...memberListProps}
+          footer={inviteCardProps ? <GroupInviteCard {...inviteCardProps} embedded /> : undefined}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface GroupAdminControlsSectionProps {
+  readonly group: GroupDetail;
+  readonly isBusy: boolean;
+  readonly exclusionsState: GroupExclusionsState;
+  readonly drawProps: GroupDrawCardProps;
+  readonly settingsProps: GroupAdminSettingsPanelProps;
+  readonly onDangerAction: (action: DangerZoneAction) => void;
+  readonly t: TranslateFn;
+}
+
+function GroupAdminControlsSection({
+  group: g,
+  isBusy,
+  exclusionsState,
+  drawProps,
+  settingsProps,
+  onDangerAction,
+  t,
+}: GroupAdminControlsSectionProps): ReactElement {
+  return (
+    <section
+      data-testid="admin-controls-section"
+      aria-labelledby="admin-controls-heading"
+      className={ADMIN_ZONE}
+    >
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 id="admin-controls-heading" className="text-xl font-bold text-stone-900">
+            {t('groups.adminControlsHeading')}
+          </h2>
+          <span className={ADMIN_BADGE}>{t('groups.adminControlsBadge')}</span>
+        </div>
+        <p className="text-sm text-stone-600">{t('groups.adminControlsSubtitle')}</p>
+      </div>
+      <div className="grid grid-cols-1 items-stretch gap-6 expanded:grid-cols-2">
+        <GroupDrawCard {...drawProps} />
+        <GroupExclusionsCard group={g} exclusionsState={exclusionsState} t={t} />
+        <GroupAdminSettingsPanel {...settingsProps} />
+        <GroupDangerZoneCard isBusy={isBusy} status={g.status} onAction={onDangerAction} t={t} />
+      </div>
+    </section>
+  );
+}
+
 export function GroupDetailPage({
   state: s,
   exclusionsState,
@@ -224,23 +317,26 @@ export function GroupDetailPage({
         </p>
       )}
       <GroupHeaderCard group={g} locale={locale} t={t} />
-      <MyAssignmentCard group={g} assignmentState={assignmentState} t={t} />
-      <AnonymousQaCard group={g} qaState={qaState} locale={locale} t={t} />
+      <GroupParticipantWorkspace
+        group={g}
+        assignmentState={assignmentState}
+        wishlistsState={wishlistsState}
+        qaState={qaState}
+        memberListProps={memP}
+        inviteCardProps={isAdmin ? invP : null}
+        locale={locale}
+        t={t}
+      />
       {isAdmin && (
-        <>
-          <GroupDrawCard {...drawP} />
-          <GroupExclusionsCard group={g} exclusionsState={exclusionsState} t={t} />
-        </>
-      )}
-      <GroupWishlistsCard group={g} wishlistsState={wishlistsState} locale={locale} t={t} />
-      <MyWishlistCard group={g} wishlistsState={wishlistsState} locale={locale} t={t} />
-      <GroupMemberList {...memP} />
-      {isAdmin && (
-        <>
-          <GroupInviteCard {...invP} />
-          <GroupAdminSettingsPanel {...setP} />
-          <GroupDangerZoneCard {...sh} status={g.status} onAction={ask} />
-        </>
+        <GroupAdminControlsSection
+          group={g}
+          isBusy={isBusy}
+          exclusionsState={exclusionsState}
+          drawProps={drawP}
+          settingsProps={setP}
+          onDangerAction={ask}
+          t={t}
+        />
       )}
       <ConfirmActionDialog {...dlgP} onConfirm={onConfirm} onCancel={close} />
     </div>

@@ -1,6 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto';
 import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH, INVITE_TOKEN_BYTES } from '@ssanta/shared';
-import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
+import {
+  InviteCiphertextDecryptionError,
+  type InviteTokenCipher,
+} from '../ports/invite-token-cipher.js';
 
 const AES_GCM_ALGORITHM = 'aes-256-gcm';
 const AES_GCM_KEY_BYTES = 32;
@@ -67,7 +70,7 @@ function decryptWithAad(key: Buffer, ciphertext: string, aad: string, errMsg: st
     decipher.setAuthTag(authTag);
     return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
   } catch {
-    throw new Error(errMsg);
+    throw new InviteCiphertextDecryptionError(errMsg);
   }
 }
 
@@ -104,7 +107,7 @@ export class AesGcmInviteTokenCipher implements InviteTokenCipher {
   }
 
   public decryptToken(ciphertext: string, groupId: string): string {
-    if (groupId.length === 0) throw new Error(INVALID_CIPHERTEXT_ERROR);
+    if (groupId.length === 0) throw new InviteCiphertextDecryptionError(INVALID_CIPHERTEXT_ERROR);
     return decryptWithAad(this.key, ciphertext, groupId, INVALID_CIPHERTEXT_ERROR);
   }
 
@@ -116,7 +119,9 @@ export class AesGcmInviteTokenCipher implements InviteTokenCipher {
   }
 
   public decryptInviteCode(ciphertext: string, groupId: string): string {
-    if (groupId.length === 0) throw new Error(INVALID_CODE_CIPHERTEXT_ERROR);
+    if (groupId.length === 0) {
+      throw new InviteCiphertextDecryptionError(INVALID_CODE_CIPHERTEXT_ERROR);
+    }
     const aad = `${groupId}${INVITE_CODE_AAD_SUFFIX}`;
     return decryptWithAad(this.key, ciphertext, aad, INVALID_CODE_CIPHERTEXT_ERROR);
   }

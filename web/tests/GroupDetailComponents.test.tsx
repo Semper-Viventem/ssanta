@@ -193,8 +193,12 @@ describe('ConfirmActionDialog & GroupDetail cards', () => {
     expect(screen.getByRole('img', { name: 'Bob Builder' })).toHaveTextContent('BB');
     const rmBtns = screen.getAllByRole('button', { name: en.members.removeButton });
     expect(rmBtns).toHaveLength(1);
+    const rmBtn = rmBtns[0]!;
+    expect(rmBtn.textContent?.trim()).toBe('');
+    expect(rmBtn).toHaveAttribute('title', en.members.removeButton);
+    expect(rmBtn.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     noBtn(en.members.leaveButton);
-    await u.click(rmBtns[0]!);
+    await u.click(rmBtn);
     expect(onRemove).toHaveBeenCalledWith(BOB);
     m.rerender(<GroupMemberList group={grp({ status: 'ARCHIVED' })} {...p} />);
     noBtn(en.members.removeButton);
@@ -205,5 +209,106 @@ describe('ConfirmActionDialog & GroupDetail cards', () => {
     m.rerender(<GroupMemberList group={{ ...MEM, status: 'DRAWN' }} {...p} />);
     noBtn(en.members.leaveButton);
     expect(screen.getByText(en.members.leaveDisabledPostDraw)).toBeInTheDocument();
+  });
+});
+
+describe('GroupMemberList expand/collapse & footer', () => {
+  it('caps GroupMemberList at 5 members by default, expands/collapses 7 members, resets across groups, and renders footer', async () => {
+    const u = userEvent.setup();
+    const makeMembers = (count: number): S.GroupMember[] =>
+      Array.from({ length: count }, (_, idx) => ({
+        ...BOB,
+        uid: `u-${idx + 1}`,
+        displayName: `Member ${idx + 1}`,
+        role: idx === 0 ? 'ADMIN' : 'MEMBER',
+      }));
+
+    const fiveGroup = grp({ id: 'g-5', members: makeMembers(5), participatingCount: 5 });
+    const v = render(<GroupMemberList group={fiveGroup} t={tr} />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: /Show all/i })).not.toBeInTheDocument();
+
+    const sevenGroup = grp({ id: 'g-7', members: makeMembers(7), participatingCount: 7 });
+    v.rerender(
+      <GroupMemberList
+        group={sevenGroup}
+        footer={<div data-testid="embedded-footer">Footer</div>}
+        t={tr}
+      />,
+    );
+    const card = screen.getByTestId('group-members-card');
+    expect(within(card).getByTestId('embedded-footer')).toBeInTheDocument();
+    expect(within(card).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(card).queryByText('Member 6')).not.toBeInTheDocument();
+
+    const toggle = btn('Show all 7 members', card);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await u.click(toggle);
+    expect(within(card).getAllByRole('listitem')).toHaveLength(7);
+    expect(within(card).getByText('Member 7')).toBeInTheDocument();
+    const collapse = btn(en.members.showFewerButton, card);
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+
+    await u.click(collapse);
+    expect(within(card).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(card).queryByText('Member 6')).not.toBeInTheDocument();
+
+    await u.click(btn('Show all 7 members', card));
+    expect(within(card).getAllByRole('listitem')).toHaveLength(7);
+    v.rerender(
+      <GroupMemberList group={{ ...sevenGroup, id: 'g-other' }} footer={undefined} t={tr} />,
+    );
+    expect(within(card).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(card).queryByTestId('embedded-footer')).not.toBeInTheDocument();
+  });
+
+  it('keeps a regular MEMBER at index 6 visible with Leave group while collapsed, then restores canonical order when expanded', async () => {
+    const u = userEvent.setup();
+    const onLeave = vi.fn();
+    const members: S.GroupMember[] = Array.from({ length: 7 }, (_, idx) => ({
+      ...BOB,
+      uid: `u-${idx + 1}`,
+      displayName: `Member ${idx + 1}`,
+      role: idx === 0 ? 'ADMIN' : 'MEMBER',
+    }));
+    const openGroup = grp({
+      id: 'g-member-7',
+      status: 'OPEN',
+      currentUser: { uid: 'u-7', role: 'MEMBER', isParticipating: true },
+      members,
+      participatingCount: 7,
+      invite: null,
+    });
+
+    render(<GroupMemberList group={openGroup} onRequestLeaveGroup={onLeave} t={tr} />);
+    const card = screen.getByTestId('group-members-card');
+    const collapsedItems = within(card).getAllByRole('listitem');
+    expect(collapsedItems).toHaveLength(5);
+    expect(collapsedItems.map((el) => el.getAttribute('data-member-uid'))).toEqual([
+      'u-1',
+      'u-2',
+      'u-3',
+      'u-4',
+      'u-7',
+    ]);
+    const currentRow = collapsedItems[4]!;
+    expect(currentRow).toHaveAttribute('aria-current', 'true');
+    const leaveBtn = btn(en.members.leaveButton, currentRow);
+    await u.click(leaveBtn);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+
+    await u.click(btn('Show all 7 members', card));
+    const expandedItems = within(card).getAllByRole('listitem');
+    expect(expandedItems).toHaveLength(7);
+    expect(expandedItems.map((el) => el.getAttribute('data-member-uid'))).toEqual([
+      'u-1',
+      'u-2',
+      'u-3',
+      'u-4',
+      'u-5',
+      'u-6',
+      'u-7',
+    ]);
+    expect(expandedItems[6]).toHaveAttribute('aria-current', 'true');
   });
 });

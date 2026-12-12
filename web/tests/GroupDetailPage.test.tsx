@@ -359,3 +359,90 @@ describe('GroupDetailPage Member & errors', () => {
     expect(await screen.findByRole('heading', { name: 'Office Santa' })).toBeInTheDocument();
   });
 });
+
+function expectDomOrder(elements: readonly HTMLElement[]): void {
+  for (let i = 0; i < elements.length - 1; i += 1) {
+    const pos = elements[i]!.compareDocumentPosition(elements[i + 1]!);
+    expect(pos & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+}
+
+describe('GroupDetailPage adaptive layout, merged invite & recovery', () => {
+  it('regenerates undecryptable invite via rotate-invite on DRAWN group without Re-Draw', async () => {
+    const u = userEvent.setup();
+    const cl = mk({
+      getGroupDetail: ok(DRAWN),
+      getGroupInvite: ok({
+        ...INV,
+        inviteEnabled: false,
+        hasActiveToken: false,
+        inviteToken: null,
+        inviteUrl: null,
+        inviteCode: null,
+      }),
+    });
+    open(cl);
+    const membersCard = await screen.findByTestId('group-members-card');
+    const inviteSection = within(membersCard).getByTestId('group-invite-section');
+    expect(inviteSection.className).not.toContain('ui-card');
+    expect(await within(inviteSection).findByText(inv.regenerateNotice)).toBeInTheDocument();
+    expect(within(inviteSection).queryByText(inv.revokedNotice)).toBeNull();
+
+    await tap(u, inv.generateNewButton, inv.rotateButton);
+    expect(cl.rotateGroupInvite).toHaveBeenCalledWith('g1');
+    expect(cl.updateGroupInviteSettings).not.toHaveBeenCalled();
+    await waitFor(() => expect((lbl(inv.sectionTitle) as HTMLInputElement).value).toBe(`${U}t2`));
+    expect((lbl(inv.codeLabel) as HTMLInputElement).value).toBe('R4T7-Z2V5');
+  });
+
+  it('orders participant sections by priority and isolates admin controls for ADMIN vs MEMBER', async () => {
+    const drawnAdmin = grp({
+      status: 'DRAWN',
+      activeDrawRound: { drawId: 'd1', roundNumber: 1, drawnAt: TS },
+      currentUser: { uid: 'u-a', role: 'ADMIN', isParticipating: true },
+      invite: { ...INV, inviteEnabled: false },
+    });
+    const qaThreads = ok({
+      asSanta: {
+        threadId: 't-s',
+        role: 'SANTA' as const,
+        giftee: { uid: 'u-b', displayName: 'Bob', avatarUrl: null },
+        status: 'ACTIVE' as const,
+        lastMessageAt: TS,
+      },
+      asGiftee: null,
+    });
+    open(mk({ getGroupDetail: ok(drawnAdmin), listQaThreads: qaThreads }));
+    const assignment = await screen.findByTestId('my-assignment-card');
+    const groupWishlists = screen.getByTestId('group-wishlists-card');
+    const myWishlist = screen.getByTestId('my-wishlist-card');
+    const qa = await screen.findByTestId('anonymous-qa-card');
+    const members = screen.getByTestId('group-members-card');
+    const adminControls = screen.getByTestId('admin-controls-section');
+
+    expectDomOrder([assignment, groupWishlists, myWishlist, qa, members, adminControls]);
+    expect(within(members).getByTestId('group-invite-section')).toBeInTheDocument();
+    expect(within(adminControls).getByText(g.adminControlsHeading)).toBeInTheDocument();
+    expect(within(adminControls).getByText(g.adminControlsBadge)).toBeInTheDocument();
+    expect(within(adminControls).getByTestId('group-draw-card')).toBeInTheDocument();
+    expect(within(adminControls).getByTestId('group-exclusions-card')).toBeInTheDocument();
+    expect(within(adminControls).getByText(g.settingsHeading)).toBeInTheDocument();
+    expect(within(adminControls).getByText(g.dangerZoneHeading)).toBeInTheDocument();
+
+    const drawnMember = {
+      ...drawnAdmin,
+      currentUser: { uid: 'u-b', role: 'MEMBER' as const, isParticipating: true },
+      invite: null,
+    };
+    open(mk({ getGroupDetail: ok(drawnMember), listQaThreads: qaThreads }));
+    const memAssignment = await screen.findByTestId('my-assignment-card');
+    const memGroupWishlists = screen.getByTestId('group-wishlists-card');
+    const memMyWishlist = screen.getByTestId('my-wishlist-card');
+    const memQa = await screen.findByTestId('anonymous-qa-card');
+    const memMembers = screen.getByTestId('group-members-card');
+
+    expectDomOrder([memAssignment, memGroupWishlists, memMyWishlist, memQa, memMembers]);
+    expect(within(memMembers).queryByTestId('group-invite-section')).toBeNull();
+    expect(screen.queryByTestId('admin-controls-section')).toBeNull();
+  });
+});

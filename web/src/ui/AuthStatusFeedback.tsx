@@ -14,7 +14,11 @@ export function AuthStatusFeedback(p: AuthStatusFeedbackProps): ReactElement {
   const t = p.t;
   if (p.kind === 'loading') {
     return (
-      <section role="status" aria-live="polite" className="ui-card text-center text-sm">
+      <section
+        role="status"
+        aria-live="polite"
+        className="ui-card mx-auto w-full max-w-2xl text-center text-sm"
+      >
         {t('common.loading')}
       </section>
     );
@@ -30,7 +34,7 @@ export function AuthStatusFeedback(p: AuthStatusFeedbackProps): ReactElement {
     </button>
   );
   return (
-    <section role="alert" className="ui-card space-y-4 border-rose-200">
+    <section role="alert" className="ui-card mx-auto w-full max-w-2xl space-y-4 border-rose-200">
       <p className="text-sm font-medium text-rose-900">
         {t(p.errorKey ?? 'common.profileLoadError')}
       </p>

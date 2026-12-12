@@ -3,7 +3,8 @@
 @theme {
   --breakpoint-medium: 37.5rem;
   --breakpoint-expanded: 52.5rem;
-  --container-shell: 40rem;
+  --breakpoint-wide: 75rem;
+  --container-shell: 80rem;
 }
 
 @layer components {

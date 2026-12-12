@@ -30,7 +30,7 @@ export function GroupSummaryCard({ group: g, locale, t }: GroupSummaryCardProps)
   const roleCls =
     g.role === 'ADMIN' ? 'bg-indigo-100 text-indigo-900' : 'bg-slate-100 text-slate-800';
   const border = g.hasActiveAssignment ? 'border-emerald-300' : 'border-slate-200';
-  const cardCls = `ui-card flex flex-col justify-between gap-4 ${border}`;
+  const cardCls = `ui-card flex h-full min-w-0 flex-col justify-between gap-4 ${border}`;
   const dot = (
     <span data-testid="active-assignment-indicator" className={DOT_CLS} aria-hidden="true" />
   );

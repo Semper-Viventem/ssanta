@@ -144,7 +144,10 @@
     "unarchiveButton": "Unarchive group",
     "unarchiveConfirmBody": "The group will return to its previous active state.",
     "deleteButton": "Delete group permanently",
-    "deleteConfirmBody": "This permanently deletes the group, member roster, invite link and code, and all associated exchange data. This cannot be undone."
+    "deleteConfirmBody": "This permanently deletes the group, member roster, invite link and code, and all associated exchange data. This cannot be undone.",
+    "adminControlsHeading": "Admin controls",
+    "adminControlsBadge": "Admin only",
+    "adminControlsSubtitle": "Manage the draw, gift exclusions, group settings, and lifecycle."
   },
   "invites": {
     "unauthenticatedHeading": "You've been invited to a Secret Santa group",
@@ -175,6 +178,8 @@
     "rotateButton": "Rotate invite",
     "revokeButton": "Revoke invite",
     "revokedNotice": "The invite link and code are currently revoked.",
+    "regenerateNotice": "The invite link and code need to be regenerated before they can be shared.",
+    "generateNewButton": "Generate new invite",
     "enableAndGenerateButton": "Enable & generate new invite",
     "rotateConfirmBody": "Generating a new invite link and short code immediately invalidates both the previous link and code while keeping their enabled or paused status.",
     "revokeConfirmBody": "Both the current invite link and short code will immediately stop working and joining will be disabled until you generate a new invite.",
@@ -203,7 +208,9 @@
     "leaveDisabledPostDraw": "The draw has already started. Contact the group Admin if you need to be removed.",
     "adminParticipationLabel": "Admin draw participation",
     "adminParticipationOptOutNote": "Switching off participation removes your exclusions while preserving your draft wishlist privately.",
-    "adminParticipationRedrawConfirmBody": "Changing Admin participation on a drawn group invalidates current assignments and requires a re-draw."
+    "adminParticipationRedrawConfirmBody": "Changing Admin participation on a drawn group invalidates current assignments and requires a re-draw.",
+    "showAllButton": "Show all {{count}} members",
+    "showFewerButton": "Show fewer"
   },
   "exclusions": {
     "sectionTitle": "Gift exclusions",

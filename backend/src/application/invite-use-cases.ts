@@ -1,7 +1,10 @@
 import * as S from '@ssanta/shared';
 import type { Clock } from '../ports/clock.js';
 import type { GroupRepository } from '../ports/group-repository.js';
-import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
+import {
+  InviteCiphertextDecryptionError,
+  type InviteTokenCipher,
+} from '../ports/invite-token-cipher.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { VerifiedAuthUser } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
@@ -128,26 +131,66 @@ export async function joinGroupByInviteCode(
   return assertResponseSchema(S.JoinGroupResponseSchema, res, 'join group');
 }
 
+interface DecryptedInviteCredentials {
+  readonly token: string | null;
+  readonly inviteCode: string | null;
+}
+
+function tryDecryptInviteCredentials(
+  cipher: InviteTokenCipher,
+  groupId: string,
+  tokenCiphertext: string | null,
+  codeCiphertext: string | null,
+): DecryptedInviteCredentials {
+  if (tokenCiphertext === null) {
+    return { token: null, inviteCode: null };
+  }
+  let token: string;
+  try {
+    token = cipher.decryptToken(tokenCiphertext, groupId);
+  } catch (error) {
+    if (error instanceof InviteCiphertextDecryptionError) {
+      return { token: null, inviteCode: null };
+    }
+    throw error;
+  }
+  if (codeCiphertext === null) {
+    return { token, inviteCode: null };
+  }
+  let rawCode: string;
+  try {
+    rawCode = cipher.decryptInviteCode(codeCiphertext, groupId);
+  } catch (error) {
+    if (error instanceof InviteCiphertextDecryptionError) {
+      return { token, inviteCode: null };
+    }
+    throw error;
+  }
+  return { token, inviteCode: S.formatInviteCode(rawCode) };
+}
+
 export async function getGroupInviteCredentials(p: GroupInviteParams) {
   const rec = await p.groupRepository.getGroupInviteRecord(p.groupId, p.authUser.uid);
   const {
     groupId,
     inviteEnabled,
-    inviteTokenCiphertext: ct,
-    inviteCodeCiphertext: codeCt,
+    inviteTokenCiphertext,
+    inviteCodeCiphertext,
     inviteEmailCount,
     inviteEmailCap,
   } = rec;
-  const tok = ct ? p.inviteTokenCipher.decryptToken(ct, groupId) : null;
-  const inviteCode = codeCt
-    ? S.formatInviteCode(p.inviteTokenCipher.decryptInviteCode(codeCt, groupId))
-    : null;
+  const { token, inviteCode } = tryDecryptInviteCredentials(
+    p.inviteTokenCipher,
+    groupId,
+    inviteTokenCiphertext,
+    inviteCodeCiphertext,
+  );
   const dto = {
     inviteEnabled,
     inviteEmailCount,
     inviteEmailCap,
-    hasActiveToken: tok !== null,
-    ...linkOf(p.appBaseUrl, tok),
+    hasActiveToken: token !== null,
+    ...linkOf(p.appBaseUrl, token),
     inviteCode,
   };
   return assertResponseSchema(S.InviteCredentialsSchema, dto, 'invite credentials');

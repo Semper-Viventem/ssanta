@@ -1,10 +1,12 @@
 import { Writable } from 'node:stream';
 import * as S from '@ssanta/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { AesGcmInviteTokenCipher } from '../src/adapters/aes-gcm-invite-token-cipher.js';
 import { unauthenticatedError } from '../src/application/app-error.js';
 import { loadServerConfig } from '../src/config/env.js';
 import { createLogger } from '../src/config/logger.js';
 import { buildServer } from '../src/http/build-server.js';
+import type { InviteTokenCipher } from '../src/ports/invite-token-cipher.js';
 import type { VerifiedAuthUser } from '../src/ports/token-verifier.js';
 import type { StoredUserProfile } from '../src/ports/user-profile-repository.js';
 import { InMemoryGroupRepository } from './support/in-memory-group-repository.js';
@@ -45,7 +47,7 @@ const err = (r: Res, st: number, code: string, key?: string) => {
 const hdr = (r: Res, st: number, cc: string) =>
   expect([r.statusCode, r.headers['cache-control']]).toEqual([st, cc]);
 
-function setup(logStream?: Writable) {
+function setup(logStream?: Writable, inviteTokenCipher?: InviteTokenCipher) {
   nowIso = T1;
   const profiles = new Map<string, StoredUserProfile>();
   const repo = new InMemoryGroupRepository();
@@ -63,6 +65,7 @@ function setup(logStream?: Writable) {
       updateWithMemberSnapshotFanout: () => Promise.resolve(null),
     },
     groupRepository: repo,
+    ...(inviteTokenCipher ? { inviteTokenCipher } : {}),
     ...(logStream ? { logger: createLogger('info', logStream) } : {}),
   });
   srv = server;
@@ -187,6 +190,98 @@ describe('Admin invite management', () => {
     rec.inviteCodeCiphertext = null;
     const legacy = S.InviteCredentialsSchema.parse((await req('GET', url, 'admin')).json());
     expect([legacy.hasActiveToken, legacy.inviteCode]).toEqual([true, null]);
+  });
+});
+
+describe('Invite ciphertext key-rotation recovery', () => {
+  it('recovers gracefully on key-rotated invite ciphertext and allows immediate rotation', async () => {
+    const { repo, req, create } = setup();
+    const { group } = await create();
+    const url = `${G}/${group.id}/invite`;
+    const otherCipher = new AesGcmInviteTokenCipher(
+      Buffer.from('fedcba9876543210'.repeat(4), 'hex'),
+    );
+    const rec = repo.groups.get(group.id)!;
+    rec.inviteEmailCount = 7;
+    rec.inviteTokenCiphertext = otherCipher.encryptToken(otherCipher.generateToken(), group.id);
+    rec.inviteCodeCiphertext = otherCipher.encryptInviteCode(
+      otherCipher.generateInviteCode(),
+      group.id,
+    );
+
+    const degraded = await req('GET', url, 'admin');
+    hdr(degraded, 200, 'no-store');
+    expect(S.InviteCredentialsSchema.parse(degraded.json())).toEqual({
+      inviteEnabled: true,
+      hasActiveToken: false,
+      inviteToken: null,
+      inviteUrl: null,
+      inviteCode: null,
+      inviteEmailCount: 7,
+      inviteEmailCap: S.MAX_INVITE_EMAILS_PER_GROUP,
+    });
+
+    nowIso = T2;
+    const rotatedRes = await req('POST', `${url}/rotate`, 'admin');
+    hdr(rotatedRes, 200, 'no-store');
+    const rotated = S.RotateInviteResponseSchema.parse(rotatedRes.json());
+    expect(rotated.inviteEnabled).toBe(true);
+
+    const recoveredRes = await req('GET', url, 'admin');
+    hdr(recoveredRes, 200, 'no-store');
+    expect(S.InviteCredentialsSchema.parse(recoveredRes.json())).toEqual({
+      inviteEnabled: true,
+      hasActiveToken: true,
+      inviteToken: rotated.inviteToken,
+      inviteUrl: rotated.inviteUrl,
+      inviteCode: rotated.inviteCode,
+      inviteEmailCount: 7,
+      inviteEmailCap: S.MAX_INVITE_EMAILS_PER_GROUP,
+    });
+
+    rec.inviteCodeCiphertext = otherCipher.encryptInviteCode(
+      otherCipher.generateInviteCode(),
+      group.id,
+    );
+    const partialRes = await req('GET', url, 'admin');
+    hdr(partialRes, 200, 'no-store');
+    expect(S.InviteCredentialsSchema.parse(partialRes.json())).toEqual({
+      inviteEnabled: true,
+      hasActiveToken: true,
+      inviteToken: rotated.inviteToken,
+      inviteUrl: rotated.inviteUrl,
+      inviteCode: null,
+      inviteEmailCount: 7,
+      inviteEmailCap: S.MAX_INVITE_EMAILS_PER_GROUP,
+    });
+  });
+
+  it('propagates non-decryption errors from inviteTokenCipher as 500 INTERNAL_ERROR', async () => {
+    const baseCipher = new AesGcmInviteTokenCipher(CFG.inviteTokenEncryptionKey);
+    let failMode: 'token' | 'code' = 'token';
+    const faultyCipher: InviteTokenCipher = {
+      generateToken: () => baseCipher.generateToken(),
+      hashToken: (token) => baseCipher.hashToken(token),
+      encryptToken: (token, groupId) => baseCipher.encryptToken(token, groupId),
+      decryptToken: (ciphertext, groupId) => {
+        if (failMode === 'token') throw new TypeError('Unexpected cipher failure');
+        return baseCipher.decryptToken(ciphertext, groupId);
+      },
+      generateInviteCode: () => baseCipher.generateInviteCode(),
+      encryptInviteCode: (code, groupId) => baseCipher.encryptInviteCode(code, groupId),
+      decryptInviteCode: (ciphertext, groupId) => {
+        if (failMode === 'code') throw new Error('Unexpected invite code failure');
+        return baseCipher.decryptInviteCode(ciphertext, groupId);
+      },
+    };
+    const { req, create } = setup(undefined, faultyCipher);
+    const { group } = await create();
+    const url = `${G}/${group.id}/invite`;
+
+    err(await req('GET', url, 'admin'), 500, 'INTERNAL_ERROR', 'errors.internalError');
+
+    failMode = 'code';
+    err(await req('GET', url, 'admin'), 500, 'INTERNAL_ERROR', 'errors.internalError');
   });
 });
 
