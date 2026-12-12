@@ -1,6 +1,6 @@
-import { HttpsUrlSchema, type GroupDetail, type GroupMember } from '@ssanta/shared';
+import type { GroupDetail, GroupMember } from '@ssanta/shared';
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { deriveInitials } from './ProfileAvatarPreview';
+import { UserAvatar } from './UserAvatar';
 import type { TranslateFn } from './types';
 
 export const INITIAL_VISIBLE_MEMBERS = 5;
@@ -11,9 +11,6 @@ const REMOVE_ICON_BTN =
   'inline-flex h-12 w-12 medium:h-9 medium:w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent text-stone-500 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700';
 const LEAVE_BTN =
   'self-start min-h-12 medium:min-h-9 shrink-0 cursor-pointer rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700';
-const AV_IMG = 'h-10 w-10 shrink-0 rounded-full border border-slate-200 object-cover';
-const AV_TXT =
-  'flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-sm font-bold text-white select-none';
 const ROW = 'flex flex-col gap-2 rounded-xl border p-3';
 
 export function selectVisibleMembers(
@@ -39,17 +36,7 @@ export interface GroupMemberListProps {
 }
 
 function MemberAvatar({ member: m }: { readonly member: GroupMember }): ReactElement {
-  const url = m.avatarUrl?.trim() ?? '';
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const failed = failedUrl === url;
-  const a = { src: url, alt: m.displayName, referrerPolicy: 'no-referrer' as const };
-  return url && HttpsUrlSchema.safeParse(url).success && !failed ? (
-    <img {...a} onError={() => setFailedUrl(url)} className={AV_IMG} />
-  ) : (
-    <div role="img" aria-label={m.displayName} className={AV_TXT}>
-      {deriveInitials(m.displayName)}
-    </div>
-  );
+  return <UserAvatar displayName={m.displayName} avatarUrl={m.avatarUrl} size="sm" />;
 }
 
 function RemoveMemberIcon(): ReactElement {

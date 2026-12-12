@@ -106,6 +106,8 @@ function openInvite(
   const meApiClient: MeApiClient = {
     getMyProfile: vi.fn(async () => prof),
     updateMyProfile: vi.fn(async () => prof),
+    uploadMyAvatar: vi.fn(async () => prof),
+    deleteMyAvatar: vi.fn(async () => prof),
   };
   const groupsApiClient = {
     listGroups: ok({ groups: [] }),

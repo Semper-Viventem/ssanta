@@ -1,22 +1,12 @@
-import { HttpsUrlSchema } from '@ssanta/shared';
-import { useState, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
+import { UserAvatar, deriveInitials } from './UserAvatar';
 import type { TranslateFn } from './types';
 
-const MAX_INITIALS_LENGTH = 2;
-
-export function deriveInitials(displayName: string): string {
-  const words = displayName.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return '?';
-  return words
-    .slice(0, MAX_INITIALS_LENGTH)
-    .map((w) => Array.from(w)[0] ?? '')
-    .join('')
-    .toLocaleUpperCase();
-}
+export { deriveInitials };
 
 export interface ProfileAvatarPreviewProps {
   readonly displayName: string;
-  readonly avatarUrl: string;
+  readonly avatarUrl: string | null;
   readonly t: TranslateFn;
 }
 
@@ -25,29 +15,12 @@ export function ProfileAvatarPreview({
   avatarUrl,
   t,
 }: ProfileAvatarPreviewProps): ReactElement {
-  const url = avatarUrl.trim();
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const imgFailed = failedUrl === url;
-  const label = displayName.trim() || t('profile.displayNameLabel');
-
-  if (url.length > 0 && HttpsUrlSchema.safeParse(url).success && !imgFailed) {
-    return (
-      <img
-        src={url}
-        alt={label}
-        referrerPolicy="no-referrer"
-        onError={() => setFailedUrl(url)}
-        className="h-16 w-16 shrink-0 rounded-full border border-slate-200 object-cover"
-      />
-    );
-  }
   return (
-    <div
-      role="img"
-      aria-label={label}
-      className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-lg font-bold text-white select-none"
-    >
-      {deriveInitials(displayName)}
-    </div>
+    <UserAvatar
+      displayName={displayName}
+      avatarUrl={avatarUrl}
+      size="lg"
+      fallbackLabel={t('profile.displayNameLabel')}
+    />
   );
 }

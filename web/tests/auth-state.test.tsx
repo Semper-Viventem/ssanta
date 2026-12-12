@@ -23,6 +23,10 @@ const BASE: UserProfile = {
   updatedAt: '2026-12-10T18:00:00.000Z',
 };
 const profileOf = (o: Partial<UserProfile> = {}): UserProfile => ({ ...BASE, ...o });
+const AVATAR_STUBS = () => ({
+  uploadMyAvatar: vi.fn(async () => profileOf()),
+  deleteMyAvatar: vi.fn(async () => profileOf()),
+});
 const jsonRes = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 function createFakeAuth() {
@@ -62,6 +66,7 @@ describe('AuthProvider transitions & registration race', () => {
         .mockRejectedValueOnce(new ApiClientError(503, 'INTERNAL_ERROR', 'errors.internalError'))
         .mockImplementationOnce(() => new Promise((r) => (resolveNext = r))),
       updateMyProfile: vi.fn(),
+      ...AVATAR_STUBS(),
     };
     const { result, onLocaleSync } = mountAuth(authClient, meClient);
     expect(result.current.status).toBe('initializing');
@@ -91,6 +96,7 @@ describe('AuthProvider transitions & registration race', () => {
     const meClient: MeApiClient = {
       getMyProfile: vi.fn(async () => profileOf({ emailVerified: false, displayName: 'alice' })),
       updateMyProfile: vi.fn(async () => profileOf({ emailVerified: false, displayName: 'Santa' })),
+      ...AVATAR_STUBS(),
     };
     const { result } = mountAuth(authClient, meClient);
     emit(null);
@@ -119,6 +125,7 @@ describe('AuthProvider stale session & catch-path recovery', () => {
     const meClient: MeApiClient = {
       getMyProfile: vi.fn(async () => profileOf({ emailVerified: false, displayName: 'alice' })),
       updateMyProfile: vi.fn(async () => profileOf({ emailVerified: false, displayName: 'Santa' })),
+      ...AVATAR_STUBS(),
     };
     const { result } = mountAuth(authClient, meClient);
     emit(null);
@@ -147,6 +154,7 @@ describe('AuthProvider stale session & catch-path recovery', () => {
         .mockResolvedValueOnce(profileOf({ emailVerified: false }))
         .mockResolvedValueOnce(profileOf({ uid: 'u2', email: 'b@b.co', displayName: 'Bob' })),
       updateMyProfile: vi.fn(() => new Promise<UserProfile>((r) => (resolvePatch = r))),
+      ...AVATAR_STUBS(),
     };
     const { result } = mountAuth(authClient, meClient);
     emit({ ...USER, emailVerified: false });
@@ -186,6 +194,7 @@ describe('AuthProvider verification, locale, error mapping & MeApiClient', () =>
         .mockResolvedValueOnce(profileOf({ emailVerified: false }))
         .mockResolvedValueOnce(profileOf({ emailVerified: true })),
       updateMyProfile: vi.fn(async () => profileOf({ emailVerified: true, locale: 'ru' })),
+      ...AVATAR_STUBS(),
     };
     const { result, onLocaleSync } = mountAuth(authClient, meClient);
     emit({ ...USER, emailVerified: false });
