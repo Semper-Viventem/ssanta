@@ -3,6 +3,7 @@ import type { RandomIntFn } from '@ssanta/shared';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { AesGcmInviteTokenCipher } from '../adapters/aes-gcm-invite-token-cipher.js';
 import { ConsoleNotificationSender } from '../adapters/console-notification-sender.js';
+import { GoogleOidcTokenVerifier } from '../adapters/google-oidc-token-verifier.js';
 import { InMemoryRateLimiter } from '../adapters/in-memory-rate-limiter.js';
 import { AppError } from '../application/app-error.js';
 import type { ServerConfig } from '../config/env.js';
@@ -10,6 +11,7 @@ import { createLoggerOptions } from '../config/logger.js';
 import { SystemClock, type Clock } from '../ports/clock.js';
 import type { DrawRepository } from '../ports/draw-repository.js';
 import type { GroupRepository } from '../ports/group-repository.js';
+import type { InternalJobOidcVerifier } from '../ports/internal-job-oidc-verifier.js';
 import type { InviteEmailRepository } from '../ports/invite-email-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { NotificationSender } from '../ports/notification-sender.js';
@@ -18,12 +20,14 @@ import type { QaRepository } from '../ports/qa-repository.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
+import type { WishlistDigestSweeperRepository } from '../ports/wishlist-digest-sweeper-repository.js';
 import type { WishlistRepository } from '../ports/wishlist-repository.js';
 import { registerDrawRoutes } from './draw-route.js';
 import { registerErrorHandling } from './error-mapper.js';
 import { registerExclusionRoutes } from './exclusions-route.js';
 import { registerGroupRoutes } from './groups-route.js';
 import { registerHealthRoute } from './health-route.js';
+import { registerInternalJobRoutes } from './internal-jobs-route.js';
 import { registerInviteRoutes } from './invites-route.js';
 import { registerMeRoutes } from './me-route.js';
 import { registerMemberRoutes } from './members-route.js';
@@ -98,6 +102,11 @@ const UNCONFIGURED_INVITE_EMAIL_REPOSITORY: InviteEmailRepository = {
   refundInviteEmailBatch: rejectUnconfigured,
 };
 
+const UNCONFIGURED_WISHLIST_DIGEST_SWEEPER_REPOSITORY: WishlistDigestSweeperRepository = {
+  listDueWishlistDigests: rejectUnconfigured,
+  claimDueWishlistDigest: rejectUnconfigured,
+};
+
 const defaultRandomInt: RandomIntFn = (maxExclusive) => cryptoRandomInt(0, maxExclusive);
 
 declare module 'fastify' {
@@ -110,6 +119,7 @@ declare module 'fastify' {
     wishlistRepository: WishlistRepository;
     qaRepository: QaRepository;
     inviteEmailRepository: InviteEmailRepository;
+    wishlistDigestSweeperRepository: WishlistDigestSweeperRepository;
     inviteTokenCipher: InviteTokenCipher;
     rateLimiter: RateLimiter;
   }
@@ -127,6 +137,8 @@ export interface ServerDependencies {
   readonly qaRepository?: QaRepository;
   readonly inviteEmailRepository?: InviteEmailRepository;
   readonly notificationTargetRepository?: NotificationTargetRepository;
+  readonly wishlistDigestSweeperRepository?: WishlistDigestSweeperRepository;
+  readonly internalJobOidcVerifier?: InternalJobOidcVerifier;
   readonly randomInt?: RandomIntFn;
   readonly inviteTokenCipher?: InviteTokenCipher;
   readonly rateLimiter?: RateLimiter;
@@ -145,6 +157,8 @@ interface ResolvedServerDependencies {
   readonly qaRepository: QaRepository;
   readonly inviteEmailRepository: InviteEmailRepository;
   readonly notificationTargetRepository?: NotificationTargetRepository;
+  readonly wishlistDigestSweeperRepository: WishlistDigestSweeperRepository;
+  readonly internalJobOidcVerifier?: InternalJobOidcVerifier;
   readonly randomInt: RandomIntFn;
   readonly inviteTokenCipher: InviteTokenCipher;
   readonly rateLimiter: RateLimiter;
@@ -155,6 +169,11 @@ function resolveDependencies(
   server: FastifyInstance,
 ): ResolvedServerDependencies {
   const clock = dependencies.clock ?? new SystemClock();
+  const internalJobOidcVerifier =
+    dependencies.internalJobOidcVerifier ??
+    (dependencies.config.internalJobOidcAudience !== undefined
+      ? new GoogleOidcTokenVerifier()
+      : undefined);
 
   return {
     config: dependencies.config,
@@ -173,6 +192,10 @@ function resolveDependencies(
     ...(dependencies.notificationTargetRepository !== undefined
       ? { notificationTargetRepository: dependencies.notificationTargetRepository }
       : {}),
+    wishlistDigestSweeperRepository:
+      dependencies.wishlistDigestSweeperRepository ??
+      UNCONFIGURED_WISHLIST_DIGEST_SWEEPER_REPOSITORY,
+    ...(internalJobOidcVerifier !== undefined ? { internalJobOidcVerifier } : {}),
     randomInt: dependencies.randomInt ?? defaultRandomInt,
     inviteTokenCipher:
       dependencies.inviteTokenCipher ??
@@ -198,6 +221,7 @@ function decorateServer(server: FastifyInstance, resolved: ResolvedServerDepende
   server.decorate('wishlistRepository', resolved.wishlistRepository);
   server.decorate('qaRepository', resolved.qaRepository);
   server.decorate('inviteEmailRepository', resolved.inviteEmailRepository);
+  server.decorate('wishlistDigestSweeperRepository', resolved.wishlistDigestSweeperRepository);
   server.decorate('inviteTokenCipher', resolved.inviteTokenCipher);
   server.decorate('rateLimiter', resolved.rateLimiter);
 }
@@ -265,6 +289,22 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     rateLimiter: d.rateLimiter,
     notificationSender: d.notificationSender,
     ...notificationTargets,
+  });
+  registerInternalJobRoutes(server, {
+    appBaseUrl,
+    clock: d.clock,
+    wishlistDigestSweeperRepository: d.wishlistDigestSweeperRepository,
+    notificationSender: d.notificationSender,
+    ...(d.config.internalJobSecret !== undefined
+      ? { internalJobSecret: d.config.internalJobSecret }
+      : {}),
+    ...(d.config.internalJobOidcAudience !== undefined
+      ? { internalJobOidcAudience: d.config.internalJobOidcAudience }
+      : {}),
+    ...(d.config.internalJobOidcServiceAccountEmail !== undefined
+      ? { internalJobOidcServiceAccountEmail: d.config.internalJobOidcServiceAccountEmail }
+      : {}),
+    ...(d.internalJobOidcVerifier !== undefined ? { oidcVerifier: d.internalJobOidcVerifier } : {}),
   });
 }
 

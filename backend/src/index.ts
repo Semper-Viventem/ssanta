@@ -9,7 +9,9 @@ import { FirestoreInviteEmailRepository } from './adapters/firestore-invite-emai
 import { FirestoreNotificationTargetRepository } from './adapters/firestore-notification-target-repository.js';
 import { FirestoreQaRepository } from './adapters/firestore-qa-repository.js';
 import { FirestoreUserProfileRepository } from './adapters/firestore-user-profile-repository.js';
+import { FirestoreWishlistDigestRepository } from './adapters/firestore-wishlist-digest-repository.js';
 import { FirestoreWishlistRepository } from './adapters/firestore-wishlist-repository.js';
+import { GoogleOidcTokenVerifier } from './adapters/google-oidc-token-verifier.js';
 import { InMemoryRateLimiter } from './adapters/in-memory-rate-limiter.js';
 import {
   ResendNotificationSender,
@@ -86,6 +88,8 @@ async function startServer(): Promise<void> {
     qaRepository: new FirestoreQaRepository(firestore),
     inviteEmailRepository: new FirestoreInviteEmailRepository(firestore),
     notificationTargetRepository: new FirestoreNotificationTargetRepository(firestore),
+    wishlistDigestSweeperRepository: new FirestoreWishlistDigestRepository(firestore),
+    internalJobOidcVerifier: new GoogleOidcTokenVerifier(),
     inviteTokenCipher: new AesGcmInviteTokenCipher(config.inviteTokenEncryptionKey),
     rateLimiter: new InMemoryRateLimiter(clock),
     logger,
