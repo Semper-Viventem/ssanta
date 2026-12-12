@@ -142,14 +142,8 @@ export function toGroupSummary(
     hasActiveAssignment,
   };
 }
-export function sortGroupMembers(members: readonly StoredMemberDocument[]): Shared.GroupMember[] {
-  const cmp = (a: StoredMemberDocument, b: StoredMemberDocument) =>
-    a.role !== b.role
-      ? a.role === 'ADMIN'
-        ? ORDER_BEFORE
-        : ORDER_AFTER
-      : compareLex(a.joinedAt, b.joinedAt) || compareLex(a.uid, b.uid);
-  return [...members].sort(cmp).map((m) => ({
+export function toGroupMember(m: StoredMemberDocument): Shared.GroupMember {
+  return {
     uid: m.uid,
     displayName: m.displayNameSnapshot,
     adminLabel: m.adminLabel,
@@ -157,7 +151,16 @@ export function sortGroupMembers(members: readonly StoredMemberDocument[]): Shar
     role: m.role,
     isParticipating: m.isParticipating,
     joinedAt: m.joinedAt,
-  }));
+  };
+}
+export function sortGroupMembers(members: readonly StoredMemberDocument[]): Shared.GroupMember[] {
+  const cmp = (a: StoredMemberDocument, b: StoredMemberDocument) =>
+    a.role !== b.role
+      ? a.role === 'ADMIN'
+        ? ORDER_BEFORE
+        : ORDER_AFTER
+      : compareLex(a.joinedAt, b.joinedAt) || compareLex(a.uid, b.uid);
+  return [...members].sort(cmp).map(toGroupMember);
 }
 export function toGroupDetail(
   g: StoredGroupDocument,

@@ -30,6 +30,7 @@ export type QaNotificationContext =
       readonly recipientLocale: Locale;
       readonly anonymousQaEnabled: boolean;
       readonly gifteeDisplayName: string;
+      readonly gifteeAdminLabel: string | null;
     };
 
 export interface NotificationTargetRepository {

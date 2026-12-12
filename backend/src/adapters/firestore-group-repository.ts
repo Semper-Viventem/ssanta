@@ -258,4 +258,7 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
     confirm,
     now,
   ) => Ops.updateAdminParticipation(this.opsCtx(), id, uid, part, confirm, now);
+
+  public updateMemberLabel: Repo.GroupRepository['updateMemberLabel'] = (input) =>
+    Ops.updateMemberLabel(this.opsCtx(), input);
 }

@@ -1,4 +1,4 @@
-import type * as S from '@ssanta/shared';
+import * as S from '@ssanta/shared';
 
 const [ORDER_BEFORE, ORDER_AFTER, ORDER_EQUAL] = [-1, 1, 0];
 
@@ -30,8 +30,10 @@ export function sortOtherWishlists(list: readonly S.OtherWishlist[]): S.OtherWis
       return a.isAssignedGiftee ? ORDER_BEFORE : ORDER_AFTER;
     }
     return (
-      compareCodePoints(a.owner.displayName, b.owner.displayName) ||
-      compareCodePoints(a.owner.uid, b.owner.uid)
+      compareCodePoints(
+        S.formatMemberDisplayName(a.owner.displayName, a.owner.adminLabel),
+        S.formatMemberDisplayName(b.owner.displayName, b.owner.adminLabel),
+      ) || compareCodePoints(a.owner.uid, b.owner.uid)
     );
   });
 }

@@ -71,6 +71,8 @@ describe('Pino log redaction', () => {
       'Redaction verification entry',
     );
 
+    expect(SENSITIVE_LOG_FIELDS).toContain('adminLabel');
+    expect(SENSITIVE_LOG_FIELDS).toContain('gifteeAdminLabel');
     expect(SENSITIVE_LOG_FIELDS).toContain('avatarStoragePath');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCode');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeHash');
@@ -125,12 +127,17 @@ describe('Pino nested log redaction', () => {
       'K9M4-X7P2',
       'nested-code-hash-secret',
       'v1.nested.code.ciphertext',
+      'Alexey Petrov (Secret Dept)',
+      'Giftee Secret Label',
     ];
 
     logger.info(
       {
         user: { profile: { email: secrets[0] } },
-        group: { draw: { assignments: [{ giverUid: secrets[1], receiverUid: secrets[2] }] } },
+        group: {
+          draw: { assignments: [{ giverUid: secrets[1], receiverUid: secrets[2] }] },
+          member: { adminLabel: secrets[10], gifteeAdminLabel: secrets[11] },
+        },
         body: {
           nested: {
             password: secrets[3],
@@ -151,6 +158,11 @@ describe('Pino nested log redaction', () => {
     const rawOutput = capture.readRaw();
     for (const secret of secrets) expect(rawOutput).not.toContain(secret);
     const [entry] = capture.readEntries();
+    const groupMember = (entry?.['group'] as { member: Record<string, unknown> }).member;
+    expect(groupMember).toEqual({
+      adminLabel: REDACTED_LOG_CENSOR,
+      gifteeAdminLabel: REDACTED_LOG_CENSOR,
+    });
     const incomingHeaders = (entry?.['incoming'] as { headers: Record<string, unknown> }).headers;
     expect(incomingHeaders).toEqual({
       authorization: REDACTED_LOG_CENSOR,

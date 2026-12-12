@@ -90,6 +90,7 @@ export class InMemoryNotificationTargetRepository implements NotificationTargetR
       recipientLocale: santa.locale,
       anonymousQaEnabled: santa.anonymousQa !== false,
       gifteeDisplayName: gifteeMember.displayName,
+      gifteeAdminLabel: gifteeMember.adminLabel,
     });
   }
 }

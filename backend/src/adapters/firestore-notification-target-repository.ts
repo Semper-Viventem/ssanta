@@ -117,6 +117,7 @@ export class FirestoreNotificationTargetRepository<
       recipientLocale: target.locale,
       anonymousQaEnabled: target.anonymousQaEnabled,
       gifteeDisplayName: gifteeMember.displayNameSnapshot,
+      gifteeAdminLabel: gifteeMember.adminLabel,
     };
   }
 }

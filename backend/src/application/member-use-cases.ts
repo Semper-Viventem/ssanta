@@ -1,5 +1,6 @@
 import * as S from '@ssanta/shared';
 import type { Clock } from '../ports/clock.js';
+import * as Errors from './app-error.js';
 import { assertResponseSchema, type GroupItemParams } from './group-lifecycle-use-cases.js';
 
 type MemberMutationParams = GroupItemParams & { readonly input: unknown; readonly clock: Clock };
@@ -35,4 +36,26 @@ export async function updateAdminParticipation(
     p.clock.now(),
   );
   return assertResponseSchema(S.UpdateAdminParticipationResponseSchema, res, 'admin participation');
+}
+
+export async function updateGroupMemberLabel(
+  p: MemberMutationParams & { readonly memberUid: string },
+): Promise<S.UpdateMemberLabelResponse> {
+  const parsed = S.UpdateMemberLabelRequestSchema.safeParse(p.input);
+  if (!parsed.success) {
+    if (parsed.error.issues.some((issue) => issue.path[0] === 'adminLabel')) {
+      throw Errors.validationError('errors.memberAdminLabelInvalid', {
+        fields: [{ path: 'adminLabel', messageKey: 'errors.memberAdminLabelInvalid' }],
+      });
+    }
+    throw parsed.error;
+  }
+  const member = await p.groupRepository.updateMemberLabel({
+    groupId: p.groupId,
+    actorUid: p.authUser.uid,
+    targetUid: p.memberUid,
+    adminLabel: parsed.data.adminLabel,
+    now: p.clock.now(),
+  });
+  return assertResponseSchema(S.UpdateMemberLabelResponseSchema, { member }, 'update member label');
 }

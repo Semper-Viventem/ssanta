@@ -78,6 +78,7 @@ const UNCONFIGURED_GROUP_REPOSITORY: GroupRepository = {
   leaveGroup: rejectUnconfigured,
   removeMember: rejectUnconfigured,
   updateAdminParticipation: rejectUnconfigured,
+  updateMemberLabel: rejectUnconfigured,
 };
 
 const UNCONFIGURED_DRAW_REPOSITORY: DrawRepository = {

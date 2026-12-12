@@ -90,7 +90,9 @@ export function sortMatchGraphPairs(
     })
     .sort(
       (a, b) =>
-        M.compareLex(a.giver.displayName, b.giver.displayName) ||
-        M.compareLex(a.giver.uid, b.giver.uid),
+        M.compareLex(
+          S.formatMemberDisplayName(a.giver.displayName, a.giver.adminLabel),
+          S.formatMemberDisplayName(b.giver.displayName, b.giver.adminLabel),
+        ) || M.compareLex(a.giver.uid, b.giver.uid),
     );
 }

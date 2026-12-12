@@ -52,6 +52,7 @@ export async function flushDueWishlistDigests(
         locale: payload.santaLocale,
         groupName: payload.groupName,
         gifteeDisplayName: payload.gifteeDisplayName,
+        gifteeAdminLabel: payload.gifteeAdminLabel,
         changeCount: payload.changeCount,
         groupUrl: buildGroupUrl(params.appBaseUrl, payload.groupId),
       });

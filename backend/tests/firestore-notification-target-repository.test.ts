@@ -54,6 +54,7 @@ describe('FirestoreNotificationTargetRepository', () => {
       uid: 'uid-a',
       groupId: 'grp-1',
       displayNameSnapshot: 'Alice',
+      adminLabel: 'Alice (Finance)',
       avatarUrlSnapshot: null,
       role: 'MEMBER',
       isParticipating: true,
@@ -88,6 +89,7 @@ describe('FirestoreNotificationTargetRepository Q&A lookups', () => {
       uid: 'uid-a',
       groupId: 'grp-1',
       displayNameSnapshot: 'Alice',
+      adminLabel: 'Alice (Finance)',
       avatarUrlSnapshot: null,
       role: 'MEMBER',
       isParticipating: true,
@@ -131,6 +133,7 @@ describe('FirestoreNotificationTargetRepository Q&A lookups', () => {
       recipientLocale: 'en',
       anonymousQaEnabled: false,
       gifteeDisplayName: 'Alice',
+      gifteeAdminLabel: 'Alice (Finance)',
     });
   });
 });

@@ -263,4 +263,32 @@ describe('FirestoreUserProfileRepository avatarStoragePath isolation', () => {
     );
     expect(memberDoc).not.toHaveProperty('avatarStoragePath');
   });
+
+  it('preserves group-scoped adminLabel on members/{uid} during global profile fan-out', async () => {
+    const fake = createFakeFirestore();
+    const repo = new FirestoreUserProfileRepository(fake.client);
+    await repo.createIfAbsent(makeProfile({ displayName: 'Fukidid' }));
+    const pathA = fake.seedMember('g-1', 'uid-1', 'Fukidid');
+    const pathB = fake.seedMember('g-2', 'uid-1', 'Fukidid');
+    fake.docs.set(pathA, { ...fake.docs.get(pathA), adminLabel: 'Alexey Petrov' });
+    fake.docs.set(pathB, { ...fake.docs.get(pathB), adminLabel: null });
+
+    await repo.updateWithMemberSnapshotFanout('uid-1', {
+      displayName: 'NewAlias',
+      avatarUrl: null,
+      updatedAt: '2026-01-06T00:00:00.000Z',
+      syncMemberSnapshots: true,
+    });
+
+    expect(fake.docs.get(pathA)).toMatchObject({
+      displayNameSnapshot: 'NewAlias',
+      avatarUrlSnapshot: null,
+      adminLabel: 'Alexey Petrov',
+    });
+    expect(fake.docs.get(pathB)).toMatchObject({
+      displayNameSnapshot: 'NewAlias',
+      avatarUrlSnapshot: null,
+      adminLabel: null,
+    });
+  });
 });

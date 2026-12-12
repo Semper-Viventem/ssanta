@@ -403,4 +403,14 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     const base = { groupId: g.meta.id, status, isParticipating };
     return ok({ ...base, participatingCount: countParticipating(g), removedExclusionsCount });
   }
+  public updateMemberLabel(input: Repo.UpdateMemberLabelRepoInput): Promise<Shared.GroupMember> {
+    this.callCount += 1;
+    const g = this.mutable(input.groupId, input.actorUid);
+    const existing = g.members.get(input.targetUid);
+    if (!existing) throw Errors.notFoundError();
+    if (existing.adminLabel === input.adminLabel) return ok(existing);
+    const updated: Shared.GroupMember = { ...existing, adminLabel: input.adminLabel };
+    g.members.set(input.targetUid, updated);
+    return ok(updated);
+  }
 }

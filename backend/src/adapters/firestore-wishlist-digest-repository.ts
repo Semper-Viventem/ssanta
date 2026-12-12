@@ -136,6 +136,7 @@ export class FirestoreWishlistDigestRepository<
           digestId: digest.id,
           groupName: group.name,
           gifteeDisplayName: gifteeMember.displayNameSnapshot,
+          gifteeAdminLabel: gifteeMember.adminLabel,
           changeCount: digest.changeCount,
           santaEmail: santaUser.email,
           santaLocale: santaUser.locale,

@@ -10,6 +10,7 @@ export interface ClaimedWishlistDigestPayload {
   readonly digestId: string;
   readonly groupName: string;
   readonly gifteeDisplayName: string;
+  readonly gifteeAdminLabel: string | null;
   readonly changeCount: number;
   readonly santaEmail: string;
   readonly santaLocale: Locale;
