@@ -351,7 +351,9 @@ describe('Auth, verification, and routing flows', () => {
 
     const first = renderApp({ path: '/profile' });
     expect(await screen.findByText(en.auth.signInHeading)).toBeInTheDocument();
-    await user.click(btn(en.auth.googleSignIn));
+    const googleBtn = btn(en.auth.googleSignIn);
+    expect(googleBtn.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    await user.click(googleBtn);
     expect(await screen.findByText(en.profile.heading)).toBeInTheDocument();
     await user.click(btn(en.nav.signOut));
     expect(await screen.findByText(en.auth.signInHeading)).toBeInTheDocument();
