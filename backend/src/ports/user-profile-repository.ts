@@ -5,6 +5,7 @@ export interface StoredUserProfile {
   readonly email: string;
   readonly displayName: string;
   readonly avatarUrl: string | null;
+  readonly avatarStoragePath: string | null;
   readonly locale: Locale;
   readonly notificationPrefs: NotificationPrefs;
   readonly createdAt: string;
@@ -15,6 +16,7 @@ export interface UpdateUserProfilePatch {
   readonly email?: string;
   readonly displayName?: string;
   readonly avatarUrl?: string | null;
+  readonly avatarStoragePath?: string | null;
   readonly locale?: Locale;
   readonly notificationPrefs?: NotificationPrefs;
   readonly updatedAt: string;

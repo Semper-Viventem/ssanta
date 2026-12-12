@@ -89,6 +89,7 @@ const makeProfile = (overrides: Partial<StoredUserProfile> = {}): StoredUserProf
   email: 'alice@example.com',
   displayName: 'Alice',
   avatarUrl: 'https://cdn.example.com/a.png',
+  avatarStoragePath: null,
   locale: 'en',
   notificationPrefs: { wishlistUpdates: true, anonymousQa: true },
   createdAt: '2026-01-01T00:00:00.000Z',
@@ -106,6 +107,13 @@ describe('FirestoreUserProfileRepository createIfAbsent & findByUid', () => {
 
     fake.docs.set(`${FIRESTORE_COLLECTIONS.users}/uid-iso`, { ...makeProfile({ uid: 'uid-iso' }) });
     await expect(repo.findByUid('uid-iso')).resolves.toEqual(makeProfile({ uid: 'uid-iso' }));
+
+    const legacyDoc = { ...makeProfile({ uid: 'uid-legacy' }) } as Record<string, unknown>;
+    delete legacyDoc['avatarStoragePath'];
+    fake.docs.set(`${FIRESTORE_COLLECTIONS.users}/uid-legacy`, legacyDoc);
+    await expect(repo.findByUid('uid-legacy')).resolves.toEqual(
+      makeProfile({ uid: 'uid-legacy', avatarStoragePath: null }),
+    );
   });
 
   it.each([
@@ -228,5 +236,31 @@ describe('FirestoreUserProfileRepository updateWithMemberSnapshotFanout', () => 
           fake.docs.get(p)?.['avatarUrlSnapshot'] === null,
       ),
     ).toBe(true);
+  });
+});
+
+describe('FirestoreUserProfileRepository avatarStoragePath isolation', () => {
+  it('persists avatarStoragePath on users/{uid} only and never writes it to members/{uid}', async () => {
+    const fake = createFakeFirestore();
+    const repo = new FirestoreUserProfileRepository(fake.client);
+    await repo.createIfAbsent(makeProfile());
+    const memberPath = fake.seedMember('g-1', 'uid-1', 'Alice');
+
+    const updated = await repo.updateWithMemberSnapshotFanout('uid-1', {
+      avatarUrl: '/api/v1/avatars/11111111-2222-4333-8444-555555555555',
+      avatarStoragePath: 'avatars/11111111-2222-4333-8444-555555555555.webp',
+      updatedAt: '2026-01-05T00:00:00.000Z',
+      syncMemberSnapshots: true,
+    });
+
+    expect(updated?.avatarStoragePath).toBe('avatars/11111111-2222-4333-8444-555555555555.webp');
+    expect(fake.docs.get(`${FIRESTORE_COLLECTIONS.users}/uid-1`)?.['avatarStoragePath']).toBe(
+      'avatars/11111111-2222-4333-8444-555555555555.webp',
+    );
+    const memberDoc = fake.docs.get(memberPath);
+    expect(memberDoc?.['avatarUrlSnapshot']).toBe(
+      '/api/v1/avatars/11111111-2222-4333-8444-555555555555',
+    );
+    expect(memberDoc).not.toHaveProperty('avatarStoragePath');
   });
 });

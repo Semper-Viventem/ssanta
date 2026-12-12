@@ -170,7 +170,13 @@ describe('seedTestMembers & cleanupSeededMembers', () => {
     authUsers.set(realUid, { uid: realUid, email: realEmail });
     const base = { uid: realUid, displayName: 'Real User', avatarUrl: null };
     const prefs = { wishlistUpdates: true, anonymousQa: true };
-    const profile = { ...base, email: realEmail, locale: 'en' as const, notificationPrefs: prefs };
+    const profile = {
+      ...base,
+      avatarStoragePath: null,
+      email: realEmail,
+      locale: 'en' as const,
+      notificationPrefs: prefs,
+    };
     profiles.set(realUid, { ...profile, createdAt: iso, updatedAt: iso });
     const member = { ...base, role: 'MEMBER' as const, isParticipating: true, joinedAt: iso };
     groupRepository.seedMember(GROUP_ID, member);
