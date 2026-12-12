@@ -122,8 +122,16 @@ Configure these DNS records in the GoDaddy DNS zone for `santa.kulikov.software`
   - Add the custom domain in Firebase Console -> Hosting.
   - Create the Firebase-provided `TXT` domain-ownership verification record in GoDaddy.
   - Create the Firebase-provided `A` records (`@` / subdomain) and wait for automatic Google-managed HTTPS/TLS certificate provisioning.
+  - Firebase Hosting responses (`firebase.json` & `firebase/firebase.json`) emit `Referrer-Policy: strict-origin-when-cross-origin` (preserving bare-origin OAuth popup/redirect compatibility without leaking paths or invite tokens), while backend `/api/**` Fastify responses keep `Referrer-Policy: no-referrer`.
 - **VPS Alternative:**
   - Point `A` (and `AAAA` if IPv6 is enabled) records to the VPS public IP; Caddy/Certbot provisions Let's Encrypt TLS automatically.
+
+### Same-Origin Firebase Auth Custom Domain (Google OAuth)
+To eliminate cross-origin third-party storage partitioning on Safari/Firefox during Google OAuth redirect sign-in, configure the custom domain as the same-origin Firebase `authDomain` (`VITE_FIREBASE_AUTH_DOMAIN=santa.kulikov.software` in `@ssanta/web`):
+1. Open **Google Cloud Console -> APIs & Services -> Credentials** for project `ssanta-7d0b4` and edit the **Web OAuth 2.0 Client** used by Firebase Auth.
+2. Add `https://santa.kulikov.software` under **Authorized JavaScript origins**.
+3. Add `https://santa.kulikov.software/__/auth/handler` under **Authorized redirect URIs**.
+4. Confirm `santa.kulikov.software` is listed under **Firebase Console -> Authentication -> Settings -> Authorized domains**, then deploy `@ssanta/web` built with `VITE_FIREBASE_AUTH_DOMAIN=santa.kulikov.software`.
 
 ### Transactional Email Authentication (Resend on GoDaddy)
 1. Add the sending domain (e.g., `santa.kulikov.software` or `send.santa.kulikov.software`) in the Resend dashboard.
