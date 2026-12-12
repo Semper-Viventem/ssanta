@@ -38,18 +38,16 @@ function createUnconfiguredDependencyError(): AppError {
   return new AppError(HTTP_STATUS_INTERNAL_SERVER_ERROR, 'INTERNAL_ERROR', 'errors.internalError');
 }
 
-const UNCONFIGURED_TOKEN_VERIFIER: TokenVerifier = {
-  verifyIdToken: () => Promise.reject(createUnconfiguredDependencyError()),
-};
-
-const UNCONFIGURED_USER_PROFILE_REPOSITORY: UserProfileRepository = {
-  findByUid: () => Promise.reject(createUnconfiguredDependencyError()),
-  createIfAbsent: () => Promise.reject(createUnconfiguredDependencyError()),
-  updateWithMemberSnapshotFanout: () => Promise.reject(createUnconfiguredDependencyError()),
-};
-
 const rejectUnconfigured = (): Promise<never> =>
   Promise.reject(createUnconfiguredDependencyError());
+
+const UNCONFIGURED_TOKEN_VERIFIER: TokenVerifier = { verifyIdToken: rejectUnconfigured };
+
+const UNCONFIGURED_USER_PROFILE_REPOSITORY: UserProfileRepository = {
+  findByUid: rejectUnconfigured,
+  createIfAbsent: rejectUnconfigured,
+  updateWithMemberSnapshotFanout: rejectUnconfigured,
+};
 
 const UNCONFIGURED_GROUP_REPOSITORY: GroupRepository = {
   listUserGroups: rejectUnconfigured,
@@ -125,6 +123,47 @@ export interface ServerDependencies {
   readonly logger?: FastifyBaseLogger;
 }
 
+interface ResolvedServerDependencies {
+  readonly config: ServerConfig;
+  readonly clock: Clock;
+  readonly notificationSender: NotificationSender;
+  readonly tokenVerifier: TokenVerifier;
+  readonly userProfileRepository: UserProfileRepository;
+  readonly groupRepository: GroupRepository;
+  readonly drawRepository: DrawRepository;
+  readonly wishlistRepository: WishlistRepository;
+  readonly qaRepository: QaRepository;
+  readonly randomInt: RandomIntFn;
+  readonly inviteTokenCipher: InviteTokenCipher;
+  readonly rateLimiter: RateLimiter;
+}
+
+function resolveDependencies(
+  dependencies: ServerDependencies,
+  server: FastifyInstance,
+): ResolvedServerDependencies {
+  const clock = dependencies.clock ?? new SystemClock();
+
+  return {
+    config: dependencies.config,
+    clock,
+    notificationSender:
+      dependencies.notificationSender ?? new ConsoleNotificationSender(server.log),
+    tokenVerifier: dependencies.tokenVerifier ?? UNCONFIGURED_TOKEN_VERIFIER,
+    userProfileRepository:
+      dependencies.userProfileRepository ?? UNCONFIGURED_USER_PROFILE_REPOSITORY,
+    groupRepository: dependencies.groupRepository ?? UNCONFIGURED_GROUP_REPOSITORY,
+    drawRepository: dependencies.drawRepository ?? UNCONFIGURED_DRAW_REPOSITORY,
+    wishlistRepository: dependencies.wishlistRepository ?? UNCONFIGURED_WISHLIST_REPOSITORY,
+    qaRepository: dependencies.qaRepository ?? UNCONFIGURED_QA_REPOSITORY,
+    randomInt: dependencies.randomInt ?? defaultRandomInt,
+    inviteTokenCipher:
+      dependencies.inviteTokenCipher ??
+      new AesGcmInviteTokenCipher(dependencies.config.inviteTokenEncryptionKey),
+    rateLimiter: dependencies.rateLimiter ?? new InMemoryRateLimiter(clock),
+  };
+}
+
 function registerSecurityHeaders(server: FastifyInstance): void {
   server.addHook('onSend', (_request, reply, payload, done) => {
     reply.header(CONTENT_TYPE_OPTIONS_HEADER, CONTENT_TYPE_OPTIONS_VALUE);
@@ -133,62 +172,83 @@ function registerSecurityHeaders(server: FastifyInstance): void {
   });
 }
 
+function decorateServer(server: FastifyInstance, resolved: ResolvedServerDependencies): void {
+  server.decorate('notificationSender', resolved.notificationSender);
+  server.decorate('tokenVerifier', resolved.tokenVerifier);
+  server.decorate('userProfileRepository', resolved.userProfileRepository);
+  server.decorate('groupRepository', resolved.groupRepository);
+  server.decorate('drawRepository', resolved.drawRepository);
+  server.decorate('wishlistRepository', resolved.wishlistRepository);
+  server.decorate('qaRepository', resolved.qaRepository);
+  server.decorate('inviteTokenCipher', resolved.inviteTokenCipher);
+  server.decorate('rateLimiter', resolved.rateLimiter);
+}
+
+function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencies): void {
+  const { appBaseUrl } = d.config;
+
+  registerHealthRoute(server, d.clock);
+  registerMeRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    userProfileRepository: d.userProfileRepository,
+  });
+  registerGroupRoutes(server, {
+    appBaseUrl,
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    userProfileRepository: d.userProfileRepository,
+    groupRepository: d.groupRepository,
+    inviteTokenCipher: d.inviteTokenCipher,
+  });
+  registerInviteRoutes(server, {
+    appBaseUrl,
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    userProfileRepository: d.userProfileRepository,
+    groupRepository: d.groupRepository,
+    inviteTokenCipher: d.inviteTokenCipher,
+    rateLimiter: d.rateLimiter,
+  });
+  registerMemberRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    groupRepository: d.groupRepository,
+  });
+  registerExclusionRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    drawRepository: d.drawRepository,
+  });
+  registerDrawRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    drawRepository: d.drawRepository,
+    randomInt: d.randomInt,
+  });
+  registerWishlistRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    wishlistRepository: d.wishlistRepository,
+  });
+  registerQaRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    qaRepository: d.qaRepository,
+    rateLimiter: d.rateLimiter,
+  });
+}
+
 export function buildServer(dependencies: ServerDependencies): FastifyInstance {
   const server = dependencies.logger
     ? Fastify({ loggerInstance: dependencies.logger })
     : Fastify({ logger: createLoggerOptions(dependencies.config.logLevel) });
 
-  const clock = dependencies.clock ?? new SystemClock();
-  const notificationSender =
-    dependencies.notificationSender ?? new ConsoleNotificationSender(server.log);
-  const tokenVerifier = dependencies.tokenVerifier ?? UNCONFIGURED_TOKEN_VERIFIER;
-  const userProfileRepository =
-    dependencies.userProfileRepository ?? UNCONFIGURED_USER_PROFILE_REPOSITORY;
-  const groupRepository = dependencies.groupRepository ?? UNCONFIGURED_GROUP_REPOSITORY;
-  const drawRepository = dependencies.drawRepository ?? UNCONFIGURED_DRAW_REPOSITORY;
-  const wishlistRepository = dependencies.wishlistRepository ?? UNCONFIGURED_WISHLIST_REPOSITORY;
-  const qaRepository = dependencies.qaRepository ?? UNCONFIGURED_QA_REPOSITORY;
-  const randomInt = dependencies.randomInt ?? defaultRandomInt;
-  const inviteTokenCipher =
-    dependencies.inviteTokenCipher ??
-    new AesGcmInviteTokenCipher(dependencies.config.inviteTokenEncryptionKey);
-  const rateLimiter = dependencies.rateLimiter ?? new InMemoryRateLimiter(clock);
-
-  server.decorate('notificationSender', notificationSender);
-  server.decorate('tokenVerifier', tokenVerifier);
-  server.decorate('userProfileRepository', userProfileRepository);
-  server.decorate('groupRepository', groupRepository);
-  server.decorate('drawRepository', drawRepository);
-  server.decorate('wishlistRepository', wishlistRepository);
-  server.decorate('qaRepository', qaRepository);
-  server.decorate('inviteTokenCipher', inviteTokenCipher);
-  server.decorate('rateLimiter', rateLimiter);
+  const resolved = resolveDependencies(dependencies, server);
+  decorateServer(server, resolved);
   registerSecurityHeaders(server);
   registerErrorHandling(server);
-  registerHealthRoute(server, clock);
-  registerMeRoutes(server, { clock, tokenVerifier, userProfileRepository });
-  registerGroupRoutes(server, {
-    appBaseUrl: dependencies.config.appBaseUrl,
-    clock,
-    tokenVerifier,
-    userProfileRepository,
-    groupRepository,
-    inviteTokenCipher,
-  });
-  registerInviteRoutes(server, {
-    appBaseUrl: dependencies.config.appBaseUrl,
-    clock,
-    tokenVerifier,
-    userProfileRepository,
-    groupRepository,
-    inviteTokenCipher,
-    rateLimiter,
-  });
-  registerMemberRoutes(server, { clock, tokenVerifier, groupRepository });
-  registerExclusionRoutes(server, { clock, tokenVerifier, drawRepository });
-  registerDrawRoutes(server, { clock, tokenVerifier, drawRepository, randomInt });
-  registerWishlistRoutes(server, { clock, tokenVerifier, wishlistRepository });
-  registerQaRoutes(server, { clock, tokenVerifier, qaRepository, rateLimiter });
+  registerApiRoutes(server, resolved);
 
   return server;
 }
