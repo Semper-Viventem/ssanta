@@ -2,7 +2,7 @@ import { z } from 'zod';
 import * as C from '../domain/constants.js';
 import { WishlistVisibilitySchema } from '../domain/enums.js';
 import * as V from './group-validation.js';
-import { HttpsUrlSchema } from './profile.js';
+import { AvatarUrlSchema } from './profile.js';
 
 const TITLE_ERR = 'errors.wishlistItemTitleInvalid';
 const URL_ERR = 'errors.wishlistItemUrlInvalid';
@@ -118,7 +118,7 @@ export const OwnWishlistSchema = strict({
 export const WishlistOwnerSummarySchema = strict({
   uid: V.NonEmptyId,
   displayName: z.string().trim().min(1).max(C.MAX_DISPLAY_NAME_LENGTH),
-  avatarUrl: HttpsUrlSchema.nullable(),
+  avatarUrl: AvatarUrlSchema.nullable(),
 });
 export const OtherWishlistSchema = strict({
   owner: WishlistOwnerSummarySchema,

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { MAX_DISPLAY_NAME_LENGTH } from '../domain/constants.js';
 import { GroupStatusSchema, MemberRoleSchema } from '../domain/enums.js';
 import * as V from './group-validation.js';
-import { HttpsUrlSchema } from './profile.js';
+import { AvatarUrlSchema } from './profile.js';
 
 const MemberMutationBase = {
   groupId: V.NonEmptyId,
@@ -18,7 +18,7 @@ export const GroupMemberSchema = z
   .object({
     uid: V.NonEmptyId,
     displayName: z.string().trim().min(1).max(MAX_DISPLAY_NAME_LENGTH),
-    avatarUrl: HttpsUrlSchema.nullable(),
+    avatarUrl: AvatarUrlSchema.nullable(),
     role: MemberRoleSchema,
     isParticipating: z.boolean(),
     joinedAt: V.IsoTimestamp,

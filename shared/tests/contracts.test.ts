@@ -28,8 +28,10 @@ describe('HealthResponseSchema', () => {
 });
 
 describe('ApiErrorEnvelopeSchema and ApiErrorCodeSchema', () => {
-  it('accepts all 14 canonical error codes and valid i18n message keys', () => {
-    expect(shared.API_ERROR_CODES).toHaveLength(14);
+  it('accepts all 16 canonical error codes and valid i18n message keys', () => {
+    expect(shared.API_ERROR_CODES).toHaveLength(16);
+    expect(shared.API_ERROR_CODES).toContain('PAYLOAD_TOO_LARGE');
+    expect(shared.API_ERROR_CODES).toContain('UNSUPPORTED_MEDIA_TYPE');
     for (const code of shared.API_ERROR_CODES) {
       expect(shared.ApiErrorCodeSchema.safeParse(code).success).toBe(true);
     }
@@ -42,6 +44,16 @@ describe('ApiErrorEnvelopeSchema and ApiErrorCodeSchema', () => {
       },
     };
     expect(shared.ApiErrorEnvelopeSchema.safeParse(envelope).success).toBe(true);
+    expect(
+      shared.ApiErrorEnvelopeSchema.safeParse({
+        error: { code: 'PAYLOAD_TOO_LARGE', messageKey: 'errors.avatarTooLarge' },
+      }).success,
+    ).toBe(true);
+    expect(
+      shared.ApiErrorEnvelopeSchema.safeParse({
+        error: { code: 'UNSUPPORTED_MEDIA_TYPE', messageKey: 'errors.avatarUnsupportedType' },
+      }).success,
+    ).toBe(true);
   });
 
   it('rejects unknown message keys and forbidden prose or requestId fields', () => {
@@ -81,10 +93,20 @@ describe('Domain constants, enums, and Firestore collections', () => {
       MAX_BUDGET_AMOUNT: shared.MAX_BUDGET_AMOUNT,
       MAX_DISPLAY_NAME_LENGTH: shared.MAX_DISPLAY_NAME_LENGTH,
       MAX_AVATAR_URL_LENGTH: shared.MAX_AVATAR_URL_LENGTH,
+      AVATAR_ALLOWED_CONTENT_TYPES: shared.AVATAR_ALLOWED_CONTENT_TYPES,
+      MAX_AVATAR_UPLOAD_BYTES: shared.MAX_AVATAR_UPLOAD_BYTES,
+      AVATAR_OUTPUT_SIZE_PX: shared.AVATAR_OUTPUT_SIZE_PX,
+      AVATAR_OUTPUT_WEBP_QUALITY: shared.AVATAR_OUTPUT_WEBP_QUALITY,
+      AVATAR_MAX_INPUT_PIXELS: shared.AVATAR_MAX_INPUT_PIXELS,
+      AVATAR_UPLOAD_RATE_LIMIT_MAX: shared.AVATAR_UPLOAD_RATE_LIMIT_MAX,
+      AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS: shared.AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS,
+      AVATAR_CACHE_MAX_AGE_SECONDS: shared.AVATAR_CACHE_MAX_AGE_SECONDS,
       FIRESTORE_BATCH_LIMIT: shared.FIRESTORE_BATCH_LIMIT,
       API_VERSION_PREFIX: shared.API_VERSION_PREFIX,
       HEALTH_ENDPOINT_PATH: shared.HEALTH_ENDPOINT_PATH,
       ME_ENDPOINT_PATH: shared.ME_ENDPOINT_PATH,
+      ME_AVATAR_ENDPOINT_PATH: shared.ME_AVATAR_ENDPOINT_PATH,
+      AVATARS_ENDPOINT_PATH: shared.AVATARS_ENDPOINT_PATH,
     }).toEqual({
       MIN_PARTICIPANTS_FOR_DRAW: 3,
       MAX_GROUP_MEMBERS: 100,
@@ -101,10 +123,20 @@ describe('Domain constants, enums, and Firestore collections', () => {
       MAX_BUDGET_AMOUNT: 1_000_000_000,
       MAX_DISPLAY_NAME_LENGTH: 80,
       MAX_AVATAR_URL_LENGTH: 2048,
+      AVATAR_ALLOWED_CONTENT_TYPES: ['image/jpeg', 'image/png', 'image/webp'],
+      MAX_AVATAR_UPLOAD_BYTES: 5_242_880,
+      AVATAR_OUTPUT_SIZE_PX: 256,
+      AVATAR_OUTPUT_WEBP_QUALITY: 82,
+      AVATAR_MAX_INPUT_PIXELS: 16_777_216,
+      AVATAR_UPLOAD_RATE_LIMIT_MAX: 10,
+      AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS: 600_000,
+      AVATAR_CACHE_MAX_AGE_SECONDS: 31_536_000,
       FIRESTORE_BATCH_LIMIT: 500,
       API_VERSION_PREFIX: '/api/v1',
       HEALTH_ENDPOINT_PATH: '/api/v1/health',
       ME_ENDPOINT_PATH: '/api/v1/me',
+      ME_AVATAR_ENDPOINT_PATH: '/api/v1/me/avatar',
+      AVATARS_ENDPOINT_PATH: '/api/v1/avatars',
     });
   });
 
