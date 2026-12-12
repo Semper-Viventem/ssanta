@@ -26,6 +26,7 @@ flowchart LR
     subgraph DataAndMail["Managed Platform Services"]
         Auth["Firebase Auth"]
         Firestore["Cloud Firestore (Default-Deny Rules)"]
+        Storage["Private Cloud Storage (Uniform IAM, No Public Access)"]
         Resend["Resend Email API (SPF/DKIM/DMARC)"]
     end
 
@@ -38,6 +39,7 @@ flowchart LR
     ApiProxy -->|"/api/v1/*"| Backend
     Scheduler -->|"POST /internal/jobs/flush-wishlist-digests"| Backend
     Backend -->|"firebase-admin"| Firestore
+    Backend -->|"firebase-admin/storage"| Storage
     Backend -->|"Verify ID Token"| Auth
     Backend -->|"M5+ NotificationSender"| Resend
 ```
@@ -52,7 +54,7 @@ flowchart LR
 
 ## Edge Routing & Internal Job Isolation
 
-- **Public Routes (`/api/**`):** Rewritten by Firebase Hosting (or VPS reverse proxy) to `@ssanta/backend`. All sensitive responses set `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
+- **Public Routes (`/api/**`):** Rewritten by Firebase Hosting (or VPS reverse proxy) to `@ssanta/backend`. All sensitive responses and all `4xx`/`5xx` error responses set `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`. Uploaded profile avatars (`GET /api/v1/avatars/:avatarId`) are served exclusively by `@ssanta/backend` from the private Cloud Storage bucket with `Content-Type: image/webp`, `Content-Security-Policy: default-src 'none'; sandbox`, and `Cache-Control: public, max-age=31536000, immutable` so Firebase Hosting's CDN caches them at the edge while keeping the bucket 100% private.
 - **Internal Scheduled Routes (`/internal/jobs/*`):** Strictly excluded from public edge rewrites. `POST /internal/jobs/flush-wishlist-digests` fails closed (`503`) if neither `INTERNAL_JOB_SECRET` nor `INTERNAL_JOB_OIDC_AUDIENCE` is configured. On GCP, Cloud Scheduler invokes Cloud Run directly every 5 minutes (`--http-method=POST --headers="Content-Type=application/json" --message-body="{}"`) with an IAM OIDC token verified against `INTERNAL_JOB_OIDC_AUDIENCE` and `INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` (fail-closed required in `NODE_ENV=production`; optional only in `development`/`test`); on a VPS, host cron calls loopback (`127.0.0.1:8080`) with a timing-safe `X-Internal-Job-Secret` header.
 
 ## CI Quality Gate (`.github/workflows/ci.yml`)
@@ -67,6 +69,7 @@ Every Pull Request (including stacked PRs targeting non-`master` base branches) 
 6. `npm test` — Vitest unit, API contract, and React component tests
 7. `npm run test:rules` — Firestore Emulator default-deny security rules matrix
 8. `docker build -f infra/Dockerfile -t ssanta-backend:ci .` — verifies production container buildability
+9. `docker run --rm ssanta-backend:ci node -e "..."` — verifies `sharp` native Alpine/musl libvips WebP encoding inside the runner container
 
 ## Related Documentation
 
