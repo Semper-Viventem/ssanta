@@ -11,7 +11,7 @@ This roadmap organizes delivery into incremental, verifiable milestones aligned 
 | **M2** | Authentication, Profiles, Groups & Shareable Invites *(Complete)* | Firebase Auth (Google + Email/Password), user profiles, group creation/editing, Admin participation toggle, shareable invite links & short human-typeable invite codes (`004-invite-codes`, `Implemented`), and full localized `en`/`ru` flows | `PR-1`, `PR-2`, `PR-3` (core), `PR-8` (localized flows) |
 | **M3** | Exclusions, Secret Santa Draw & Re-Draw *(Complete — Feature `005`: `005-exclusions-and-draw`, `Implemented`)* | Admin exclusion management (bidirectional default + one-way), feasibility validation, atomic randomized draw & re-draw, strict secrecy enforcement, and opt-in admin match-graph confirmation | `PR-3`, `PR-4`, `PR-5` |
 | **M4** | Per-Group Wishlists, Privacy Controls & Anonymous Q&A *(Complete — Feature `006`: `006-wishlists-and-qa`, `Implemented`)* | Per-group wishlists with continuous editability, visibility toggles (Secret Santa only vs. Everyone), and dual-thread anonymous Q&A messaging with zero identity leakage | `PR-6`, `PR-7` |
-| **M5** | Email Notifications, Multi-Language Polish & Production Launch | Transactional email notifications (including debounced wishlist digests), full multi-language UI & email verification, security hardening, and production deployment on custom GoDaddy domain | `PR-8`, Hardening & Launch |
+| **M5** | Email Notifications, Multi-Language Polish & Production Launch *(In Progress — Feature `007`: `007-email-notifications-and-launch-hardening`, `Approved`)* | Transactional email notifications (including debounced wishlist digests), full multi-language UI & email verification, security hardening, and production deployment on custom GoDaddy domain | `PR-8`, Hardening & Launch |
 
 ## Milestone Exit Criteria
 
@@ -44,7 +44,7 @@ This roadmap organizes delivery into incremental, verifiable milestones aligned 
 - Per-group wishlist visibility (`Secret Santa only` default — never visible to other members or non-Santa Admins — vs. `Everyone in the group`) is enforced strictly on the backend and reflected clearly in the UI, with wishlists preserved and access atomically transferred on Re-Draw (`PR-6`).
 - Post-draw anonymous Q&A presents two unmistakably separate threads (**Your Giftee** vs. **Your Secret Santa**), with backend tests verifying strict `(Santa, Giftee)` pair isolation (never readable by other members or the group Admin), zero Santa identity leakage in API payloads, and clean archiving across re-draws (`PR-7`).
 
-### M5 — Email Notifications, Multi-Language Polish & Production Launch
+### M5 — Email Notifications, Multi-Language Polish & Production Launch *(In Progress — Feature `007`: `007-email-notifications-and-launch-hardening` — Approved)*
 - Localized transactional emails fire reliably across all 4 v1 categories: optional Admin-triggered group invite emails (rate-limited/capped per group), mandatory draw ready and admin re-draw notifications, debounced/batched wishlist updates (cancelling stale pending digests on Re-Draw), and anonymous Q&A messages (preserving anonymity and honoring user notification preferences) (`PR-2`, `PR-8`).
 - All confirmed launch locales are complete across UI strings, date/currency formatting, and email templates, verified on both desktop and mobile browsers (`PR-8`).
 - End-to-end security/secrecy audit, responsive UI QA, monitoring/logging, and production deployment are live on the custom GoDaddy domain with HTTPS and verified email sender records (SPF/DKIM/DMARC).

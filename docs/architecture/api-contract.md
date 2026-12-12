@@ -88,7 +88,7 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
 | `INVITE_EMAIL_LIMIT_REACHED` | `409` | Requested Admin invite email batch would exceed `MAX_INVITE_EMAILS_PER_GROUP` (`A-18`). Includes `details: { cap, sentCount, requestedCount }`. |
 | `GROUP_ARCHIVED` | `409` | Mutation attempted on a group in read-only `ARCHIVED` state (`A-16`). |
 | `RATE_LIMITED` | `429` | Caller exceeded sliding-window rate limit (invite emails, invite token/code lookup or join, Q&A messaging, or API burst). Includes `Retry-After` header. |
-| `INTERNAL_ERROR` | `500` | Unexpected server failure (sanitized; zero internal details or PII). |
+| `INTERNAL_ERROR` | `500 / 503` | Unexpected server failure (`500`, sanitized; zero internal details or PII), or `503` for fail-closed unconfigured internal job authentication (`POST /internal/jobs/flush-wishlist-digests`). |
 
 ### 1.6 Caching & Security Headers
 - **Default on all authenticated responses:** `Cache-Control: private, no-cache`.
@@ -102,7 +102,7 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
   - `GET /api/v1/invites/:token`
   - `POST /api/v1/invites/code/preview`
   - `PATCH /api/v1/groups/:groupId/invite` *(emitted unconditionally for defense-in-depth, and mandatory when regenerating a previously revoked token and code)*
-  - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `PUT /api/v1/groups/:groupId/wishlists/me`, `POST /api/v1/groups`, and `POST /api/v1/groups/:groupId/invite/rotate`.
+  - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `PUT /api/v1/groups/:groupId/wishlists/me`, `POST /api/v1/groups`, `POST /api/v1/groups/:groupId/invite/rotate`, `POST /api/v1/groups/:groupId/invite/emails`, and `POST /internal/jobs/flush-wishlist-digests`.
 - **Security Headers on all responses:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
 
 ### 1.7 Rate Limiting & Named Bounds
@@ -111,8 +111,8 @@ All numeric bounds are defined as named constants in `@ssanta/shared` or backend
 - `MAX_WISHLIST_ITEMS = 50`, `MAX_WISHLIST_ITEM_TITLE_LENGTH = 160`, `MAX_WISHLIST_ITEM_URL_LENGTH = 2048`, `MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000`
 - `MAX_QA_MESSAGE_LENGTH = 2000`, `DEFAULT_QA_PAGE_SIZE = 50`, `MAX_QA_PAGE_SIZE = 100`, `MAX_QA_CURSOR_LENGTH = 256`
 - `INVITE_CODE_LENGTH = 8`, `INVITE_CODE_SEGMENT_LENGTH = 4`, `INVITE_CODE_SEPARATOR = '-'`, `INVITE_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ'`, `MAX_INVITE_CODE_INPUT_LENGTH = 32`, `MAX_INVITE_CODE_GENERATION_ATTEMPTS = 5`
-- `MAX_INVITE_EMAILS_PER_GROUP = 100` (per-group lifetime cap, `A-18`) and `MAX_INVITE_EMAILS_PER_REQUEST = 20` (per-request batch cap)
-- Sliding-window rate limits enforced on `POST /groups/:groupId/invite/emails`, `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages` (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), returning `429 RATE_LIMITED` with `Retry-After`.
+- `MAX_INVITE_EMAILS_PER_GROUP = 100` (per-group lifetime cap, `A-18`), `MAX_INVITE_EMAILS_PER_REQUEST = 20` (per-request batch cap, checked before deduplication), `MAX_EMAIL_LENGTH = 254`, `MAX_WISHLIST_DIGEST_SWEEP_BATCH = 50`, and `EMAIL_DISPATCH_CONCURRENCY = 5`
+- Sliding-window rate limits enforced on `POST /groups/:groupId/invite/emails` (`INVITE_EMAILS_RATE_LIMIT_MAX = 5` per `INVITE_EMAILS_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per Admin/group), `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages` (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), returning `429 RATE_LIMITED` with `Retry-After`.
 
 ---
 
@@ -623,20 +623,21 @@ Enable or disable joining via the group's shareable invite link and paired short
 - **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
 
 #### `POST /api/v1/groups/:groupId/invite/emails`
-Optionally send localized group invitation emails containing the group's shareable invite link (`PR-2`, `PR-8`, `A-18`).
+Optionally send localized group invitation emails containing the group's shareable invite link and paired short invite code (`PR-2`, `PR-8`, `A-18`).
 - **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
+- **Cache-Control:** `no-store`.
+- **Rate Limit:** Per-Admin/group sliding window of **`5` requests / `10` minutes** (`INVITE_EMAILS_RATE_LIMIT_MAX = 5` per `INVITE_EMAILS_RATE_LIMIT_WINDOW_MS = 600_000` ms); exceeding the limit returns `429 RATE_LIMITED` with `Retry-After`.
 - **Request Body:**
   ```json
   {
     "emails": ["bob@example.com", "carol@example.com"]
   }
   ```
-  - `emails`: non-empty array of valid email addresses (`1..MAX_INVITE_EMAILS_PER_REQUEST` = `20`, deduplicated case-insensitively server-side).
+  - `emails`: non-empty array of valid email addresses (`1..MAX_INVITE_EMAILS_PER_REQUEST` = `20` raw entries checked prior to deduplication; each trimmed, lowercased, `<= MAX_EMAIL_LENGTH` = `254` chars, zero ASCII control chars, deduplicated case-insensitively server-side). `emails`-path validation failures return `400 VALIDATION_ERROR` with top-level `messageKey` set to `"errors.inviteEmailsEmpty"`, `"errors.inviteEmailsTooMany"`, or `"errors.inviteEmailInvalid"`; `.strict()` unknown fields or non-object bodies keep `"errors.validationFailed"`.
 - **Behavior:**
-  - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`; rejects `inviteEnabled === false`, `inviteTokenHash === null`, or `status === "DRAWN"` with `409 INVITE_DISABLED`.
-  - Checks `inviteEmailCount + uniqueEmails.length <= MAX_INVITE_EMAILS_PER_GROUP` (`100`); rejects with `409 INVITE_EMAIL_LIMIT_REACHED` if exceeded (`A-18`).
   - Enforces per-Admin/group rate limit (`429 RATE_LIMITED`).
-  - Atomically increments `inviteEmailCount` and appends `INVITE_EMAILS_SENT`, then decrypts the active invite link in memory and dispatches localized invitation emails via `NotificationSender`.
+  - Inside a single atomic Firestore transaction: rejects `ARCHIVED` with `409 GROUP_ARCHIVED`; rejects `inviteEnabled === false`, `inviteTokenHash === null`, `inviteTokenCiphertext === null`, or `status === "DRAWN"` with `409 INVITE_DISABLED`; validates AES-256-GCM decryption of `inviteTokenCiphertext` (and non-null `inviteCodeCiphertext`) prior to mutating Firestore (returning `409 INVITE_DISABLED` with `messageKey: "errors.inviteRotateRequired"` without consuming quota if decryption fails); checks `inviteEmailCount + uniqueEmails.length <= MAX_INVITE_EMAILS_PER_GROUP` (`100`, else `409 INVITE_EMAIL_LIMIT_REACHED`); atomically increments `inviteEmailCount` and appends `INVITE_EMAILS_SENT` (`metadata: { recipientCount }`).
+  - Post-commit: dispatches localized HTML + plain-text invitation emails (using the Admin's preferred `users/{actorUid}.locale`, fallback `"en"`) via `NotificationSender` with bounded concurrency (`EMAIL_DISPATCH_CONCURRENCY = 5`) and hashed non-PII idempotency keys. If all sends fail (`deliveredCount === 0`), executes a best-effort compensating transaction decrementing `inviteEmailCount` by `uniqueEmails.length` (clamped `>= 0`) so provider outages never burn the 100-email group cap, and returns `500 INTERNAL_ERROR` (`messageKey: "errors.emailDeliveryFailed"`). If `deliveredCount >= 1` (including partial delivery `1 <= deliveredCount < uniqueEmails.length`), retains conservative `inviteEmailCount` accounting for the attempted batch and returns `200 OK` with `sentCount: deliveredCount`.
 - **Response (`200 OK`):**
   ```json
   {
@@ -645,8 +646,8 @@ Optionally send localized group invitation emails containing the group's shareab
     "inviteEmailCap": 100
   }
   ```
-- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`, `409 INVITE_DISABLED`, `409 INVITE_EMAIL_LIMIT_REACHED`, `429 RATE_LIMITED`.
-- **Secrecy Notes:** Never logs recipient email addresses (`architecture-guidelines.md` §5.3); records only `{ groupId, sentCount, notificationStatus }`.
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`, `409 INVITE_DISABLED`, `409 INVITE_EMAIL_LIMIT_REACHED`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`.
+- **Secrecy Notes:** Never logs recipient email addresses, raw invite links, or short invite codes (`architecture-guidelines.md` §5.3); records only `{ groupId, category, attemptedCount, deliveredCount, failedCount }`.
 
 ---
 
@@ -1145,6 +1146,36 @@ Send an anonymous message or reply within a Q&A thread.
 
 ---
 
+### 3.10 Internal Scheduled Jobs (Non-Public, `PR-8`, `A-7`, `A-15`)
+
+#### `POST /internal/jobs/flush-wishlist-digests`
+Internal operational endpoint invoked every 5 minutes by GCP Cloud Scheduler or VPS cron to sweep and deliver due debounced post-draw wishlist update digest emails. Lives strictly outside `/api/v1/*` and Firebase Hosting's public `/api/**` rewrite.
+- **Auth / Role (Dual-Mode Fail-Closed):**
+  - Accepts `X-Internal-Job-Secret` verified via timing-safe SHA-256 comparison against `INTERNAL_JOB_SECRET`, **OR** `Authorization: Bearer <OIDC-JWT>` verified via Google OIDC token verification against `INTERNAL_JOB_OIDC_AUDIENCE` (and optional `INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL`).
+  - **Fail-Closed:** If neither `INTERNAL_JOB_SECRET` nor `INTERNAL_JOB_OIDC_AUDIENCE` is configured, rejects every request with **`503`** (`code: "INTERNAL_ERROR"`, `messageKey: "errors.internalJobAuthNotConfigured"`). If configured and credentials are missing or invalid, rejects with **`401 UNAUTHENTICATED`**.
+- **Cache-Control:** **`Cache-Control: no-store`** (mandatory).
+- **Request Body:** Accepts either an empty request body with omitted `Content-Type` (e.g., bare `POST` from cron/`curl`) **or** `Content-Type: application/json` with `{}` (treating `undefined`, `null`, or `""` as `{}` before strict empty-object validation; any non-empty or unknown JSON payload returns `400 VALIDATION_ERROR`).
+- **Behavior:**
+  - Queries `collectionGroup("wishlistDigests")` where `status == "PENDING" && sendAfterAt <= now`, ordered by `sendAfterAt ASC`, capped at `MAX_WISHLIST_DIGEST_SWEEP_BATCH` (`50`).
+  - For each candidate digest, runs an individual atomic Firestore transaction reading `wishlistDigests/{digestId}`, `groups/{groupId}`, `members/{santaUid}`, `members/{gifteeUid}`, and `users/{santaUid}`:
+    - If missing, `status !== "PENDING"`, or `sendAfterAt > now`: skips without writing (`skippedCount += 1`).
+    - If group missing, `group.status !== "DRAWN"`, `group.activeDrawId !== digest.drawId`, Santa or Giftee not participating, or `users/{santaUid}.notificationPrefs.wishlistUpdates === false`: atomically sets `status = "CANCELLED"` (`cancelledCount += 1`).
+    - Otherwise: atomically sets `status = "SENT"` (`sentAt = now`, `updatedAt = now`) **before** sending (at-most-once guarantee), then dispatches one localized `WISHLIST_UPDATED` email in Santa's `locale` (`en` fallback) with a hashed non-PII idempotency key (`sentCount += 1` on success, `failedCount += 1` on provider failure).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "scannedCount": 3,
+    "sentCount": 2,
+    "cancelledCount": 1,
+    "skippedCount": 0,
+    "failedCount": 0
+  }
+  ```
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `503` (unconfigured internal job auth).
+- **Secrecy Notes:** Outbound digest emails contain **ONLY** `groupName`, `gifteeDisplayName`, `changeCount`, and `${APP_BASE_URL}/groups/${encodeURIComponent(groupId)}` — **NEVER** wishlist item titles, URLs, notes, or prices. Logs and idempotency keys NEVER include recipient emails, raw `digestId` (which embeds `gifteeUid`), or secret headers.
+
+---
+
 ## 4. Mandatory Secrecy & API Contract Test Matrix (M2–M5)
 
 Every endpoint implementation in Milestones `M2`–`M5` **MUST** ship with automated HTTP API contract tests (positive and negative) covering the following non-negotiable invariants before merging:
@@ -1165,3 +1196,5 @@ Every endpoint implementation in Milestones `M2`–`M5` **MUST** ship with autom
 | **T-12** | M4 | `GET /qa/threads`, `GET/POST /qa/threads/:threadId/messages` | (a) Giftee reading `asGiftee` thread & messages; (b) Giftee replying; (c) Third-party member, non-pair group `ADMIN`, or post-draw opted-out `ADMIN`; (d) `GET` or `POST` on prior-round thread after Re-Draw; (e) `GET /qa/threads` in `REDRAW_REQUIRED` / `POST` in `REDRAW_REQUIRED` or `ARCHIVED` | (a)/(b) `200`/`201`; (c)/(d) strictly `404 NOT_FOUND`; (e) `200` `{ asSanta: null, asGiftee: null }` on `GET /qa/threads`, `409 CONFLICT` / `409 GROUP_ARCHIVED` on `POST` | All Q&A responses set **`Cache-Control: no-store`**; zero `santaUid`/`email`/`displayName`/`avatarUrl` in Giftee DTOs or outbound email payloads; `threadId` & message `id` are opaque (`PR-7`, `A-4`, `A-6`). |
 | **T-13** | M2–M5 | All mutating endpoints when `status === "ARCHIVED"` | Group `ADMIN` and `MEMBER` | `409 GROUP_ARCHIVED` (except `POST /unarchive` & confirmed `DELETE /groups/:groupId`) | Archival enforces strict read-only state reversibly (`A-16`). |
 | **T-14** | M2–M5 | All `4xx` / `5xx` responses & backend logger spy | Invalid payloads, auth failures, simulated internal error | Standardized `{ error: { code, messageKey, details? } }` | Zero stack traces, zero hardcoded user-facing prose, zero PII/emails/tokens/assignments/Q&A bodies in responses or logs (`architecture-guidelines.md` §5.3). |
+| **T-15** | M5 | `POST /groups/:groupId/invite/emails`, `POST /groups/:groupId/draw`, `POST /groups/:groupId/redraw`, `POST /groups/:groupId/qa/threads/:threadId/messages` | Admin sending invite emails (including undecryptable ciphertext, cap/rate-limit, partial delivery & total transport failure); Admin running draw/redraw with opted-out users & non-participating Admin; Santa/Giftee sending Q&A messages with `anonymousQa` enabled vs. disabled | `200` / `201` (even if `NotificationSender` fails on draw/redraw/Q&A); `409 INVITE_DISABLED` / `INVITE_EMAIL_LIMIT_REACHED`; `429 RATE_LIMITED`; `500` on total invite-email transport failure (with compensating quota refund) | Draw/Re-Draw emails are mandatory (`A-15`), omit non-participating Admin (`A-6`), and contain **ZERO** giftee names/UIDs; Q&A emails honor `anonymousQa`, contain **ZERO** raw message body, and omit **ALL** Santa identity fields when notifying Giftee (`PR-7`); invite emails use Admin locale, refund `inviteEmailCount` on `deliveredCount === 0` (`500`), retain conservative `inviteEmailCount` on partial delivery (`200`), and record only `{ recipientCount }` in audit logs; Pino logs contain zero recipient emails, subjects, HTML/text bodies, or invite credentials. |
+| **T-16** | M5 | `POST /internal/jobs/flush-wishlist-digests` | (a) Unconfigured internal auth; (b) Missing/invalid secret or OIDC token; (c) Authorized sweep (both empty-body/no-`Content-Type` `POST` and `Content-Type: application/json` `{}`) with due `PENDING`, future `PENDING`, stale (`REDRAW_REQUIRED`/`ARCHIVED`/superseded `drawId`), opted-out (`wishlistUpdates: false`), and overlapping second sweep | (a) `503`; (b) `401 UNAUTHENTICATED`; (c) `200 OK` (`Cache-Control: no-store`) with exact counts | Fail-closed auth enforced; both empty-body and JSON `{}` requests accepted; stale/opted-out digests atomically `CANCELLED`; due digests atomically claimed `SENT` before send (zero duplicate emails on overlapping sweeps); digest emails contain **ZERO** private wishlist item titles, URLs, notes, or prices; hashed idempotency keys & Pino logs contain zero `gifteeUid`/`digestId`/emails (`A-7`, `PR-6`, `PR-8`). |
