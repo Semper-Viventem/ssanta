@@ -15,7 +15,7 @@ web/
 │   │   ├── firebase-auth.ts          # firebase/app + firebase/auth ONLY (+ HMR-safe emulator connect)
 │   │   ├── http-client.ts            # Shared authenticated JSON/204 client, timeout & Retry-After parsing
 │   │   ├── api-client.ts             # GET/PATCH /api/v1/me typed adapter
-│   │   ├── groups-client.ts          # Composes all 30 /api/v1/groups* & /api/v1/invites* Zod-validated adapters
+│   │   ├── groups-client.ts          # Composes all 31 /api/v1/groups* & /api/v1/invites* Zod-validated adapters
 │   │   ├── wishlist-qa-client.ts     # M4 per-group wishlist & anonymous Q&A endpoint methods (5 endpoints)
 │   │   ├── health-client.ts          # GET /api/v1/health Zod HTTP adapter
 │   │   └── i18n.ts                   # i18next setup & <html lang> / document.title sync
@@ -25,12 +25,13 @@ web/
 │   │   ├── AuthContext.tsx           # 5-state AuthStatus, registration displayName & locale sync
 │   │   ├── auth-error-keys.ts        # Maps AuthClientError & ApiClientError -> I18nMessageKey
 │   │   ├── formatters.ts             # Locale currency, wishlist price, UTC-safe ISO date & timestamp formatters
+│   │   ├── invite-email-input.ts     # Pure multi-delimiter invite email list parser & shared Zod validator
 │   │   ├── invite-input-parser.ts    # Strict pasted-link extractor & short invite-code parser
 │   │   ├── return-to.ts              # Open-redirect & auth-loop safe returnTo sanitizer
 │   │   ├── use-profile-editor.ts     # Profile draft, client validation, external sync & minimal PATCH
 │   │   ├── use-groups-list.ts        # Dashboard GET /api/v1/groups hook with AbortController guard
 │   │   ├── use-create-group-form.ts  # Create Group state, shared validation & initialInvite handoff
-│   │   ├── use-group-detail.ts       # Group detail, Admin invite fetch, history.state scrub, mutations & applyDrawCompleted
+│   │   ├── use-group-detail.ts       # Group detail, Admin invite fetch, history.state scrub, mutations, invite emails & applyDrawCompleted
 │   │   ├── use-group-exclusions.ts   # Admin-only exclusions CRUD & live feasibility refreshed on roster changes
 │   │   ├── use-group-draw.ts         # Admin draw/re-draw (in-flight lock) & strictly ephemeral match graph state
 │   │   ├── use-my-assignment.ts      # Participating-member GET /my-assignment hook (0 calls for non-participants)
@@ -48,7 +49,7 @@ web/
 │   │   ├── GroupDetailPage.tsx       # Priority-ordered workspace (wide 8/4 split: MyAssignmentCard, 2-col
 │   │   │                             #   GroupWishlistsCard + MyWishlistCard, AnonymousQaCard + QaThreadPanel;
 │   │   │                             #   expandable GroupMemberList capped at 5 rows with currentUser pinned &
-│   │   │                             #   embedded GroupInviteCard footer) + separate admin-controls-section
+│   │   │                             #   embedded GroupInviteCard + GroupInviteEmailsForm footer) + separate admin-controls-section
 │   │   │                             #   (expanded 2-col GroupDrawCard, GroupExclusionsCard,
 │   │   │                             #   GroupAdminSettingsPanel, GroupDangerZoneCard) + ConfirmActionDialog
 │   │   ├── InvitePreviewCard.tsx     # Shared stateless preview card + 4-branch !canJoin notices
@@ -57,7 +58,7 @@ web/
 │   │   ├── ProfilePage.tsx / ProfileAvatarPreview.tsx / ProfileNotificationSection.tsx # Centered max-w-2xl profile editor
 │   │   └── LanguageSwitcher.tsx / HealthStatusBadge.tsx / types.ts
 │   └── App.tsx / main.tsx            # React Router v8 routes (/, /join, /groups/new, /groups/:groupId, /invite/:token, /profile, /auth, /verify-email)
-└── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, draw hooks, exclusions/draw/reveal UI, wishlist/Q&A client, hooks, UI & integration tests, InvitePage & JoinByCodePage tests
+└── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, invite emails form, draw hooks, exclusions/draw/reveal UI, wishlist/Q&A client, hooks, UI & integration tests, InvitePage & JoinByCodePage tests
 ```
 
 ## Key Design Invariants

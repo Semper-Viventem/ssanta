@@ -1,4 +1,9 @@
 import { createHash } from 'node:crypto';
+import {
+  ASCII_CONTROL_CHAR_PATTERN,
+  NormalizedEmailAddressSchema,
+  WHITESPACE_CHAR_PATTERN,
+} from '@ssanta/shared';
 import { z } from 'zod';
 
 export const DEFAULT_SERVER_PORT = 3001;
@@ -8,6 +13,7 @@ export const DEFAULT_SERVER_HOST = '0.0.0.0';
 export const DEFAULT_FIREBASE_PROJECT_ID = 'ssanta-local-dev';
 export const DEFAULT_APP_BASE_URL = 'http://localhost:5173';
 export const INVITE_CIPHER_KEY_BYTES = 32;
+export const MIN_PROD_INTERNAL_JOB_SECRET_LENGTH = 32;
 
 const HEX_KEY_PATTERN = /^[0-9a-fA-F]{64}$/;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -26,6 +32,14 @@ const OptionalNonEmptyStringSchema = z.preprocess(
   z.string().trim().min(1).optional(),
 );
 
+const OptionalRawConfigStringSchema = z.preprocess(
+  (value) =>
+    typeof value === 'string' && value.trim() === '' && !ASCII_CONTROL_CHAR_PATTERN.test(value)
+      ? undefined
+      : value,
+  z.string().optional(),
+);
+
 const RawServerEnvSchema = z.object({
   PORT: z.coerce
     .number()
@@ -41,6 +55,11 @@ const RawServerEnvSchema = z.object({
   FIRESTORE_EMULATOR_HOST: OptionalNonEmptyStringSchema,
   APP_BASE_URL: OptionalNonEmptyStringSchema,
   INVITE_TOKEN_ENCRYPTION_KEY: OptionalNonEmptyStringSchema,
+  RESEND_API_KEY: OptionalRawConfigStringSchema,
+  EMAIL_FROM_ADDRESS: OptionalRawConfigStringSchema,
+  INTERNAL_JOB_SECRET: OptionalRawConfigStringSchema,
+  INTERNAL_JOB_OIDC_AUDIENCE: OptionalRawConfigStringSchema,
+  INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL: OptionalRawConfigStringSchema,
 });
 
 export interface ServerConfig {
@@ -54,6 +73,11 @@ export interface ServerConfig {
   readonly firebaseProjectId?: string;
   readonly firebaseAuthEmulatorHost?: string;
   readonly firestoreEmulatorHost?: string;
+  readonly resendApiKey?: string;
+  readonly emailFromAddress?: string;
+  readonly internalJobSecret?: string;
+  readonly internalJobOidcAudience?: string;
+  readonly internalJobOidcServiceAccountEmail?: string;
 }
 
 export function decodeEncryptionKey(raw: string): Buffer {
@@ -71,6 +95,109 @@ export function decodeEncryptionKey(raw: string): Buffer {
 
 export function deriveDevFallbackEncryptionKey(): Buffer {
   return createHash('sha256').update(DEV_FALLBACK_KEY_SEED, 'utf8').digest();
+}
+
+export function parseEmailFromAddress(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  if (ASCII_CONTROL_CHAR_PATTERN.test(raw)) {
+    throw new Error('Invalid EMAIL_FROM_ADDRESS: must not contain control characters');
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed.includes(',') || trimmed.includes(';')) {
+    throw new Error('Invalid EMAIL_FROM_ADDRESS');
+  }
+  const openIdx = trimmed.indexOf('<');
+  const closeIdx = trimmed.indexOf('>');
+  if (openIdx === -1 && closeIdx === -1) {
+    if (!NormalizedEmailAddressSchema.safeParse(trimmed).success) {
+      throw new Error('Invalid EMAIL_FROM_ADDRESS');
+    }
+    return trimmed;
+  }
+  const hasMultipleBrackets =
+    trimmed.indexOf('<', openIdx + 1) !== -1 || trimmed.indexOf('>', closeIdx + 1) !== -1;
+  if (
+    openIdx <= 0 ||
+    closeIdx !== trimmed.length - 1 ||
+    openIdx > closeIdx ||
+    hasMultipleBrackets
+  ) {
+    throw new Error('Invalid EMAIL_FROM_ADDRESS');
+  }
+  const displayName = trimmed.slice(0, openIdx).trim();
+  const address = trimmed.slice(openIdx + 1, closeIdx);
+  if (
+    displayName === '' ||
+    address !== address.trim() ||
+    !NormalizedEmailAddressSchema.safeParse(address).success
+  ) {
+    throw new Error('Invalid EMAIL_FROM_ADDRESS');
+  }
+  return trimmed;
+}
+
+function parseResendApiKey(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  if (ASCII_CONTROL_CHAR_PATTERN.test(raw)) {
+    throw new Error('Invalid RESEND_API_KEY: must not contain control characters');
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '' || WHITESPACE_CHAR_PATTERN.test(trimmed)) {
+    throw new Error('Invalid RESEND_API_KEY: must not contain whitespace');
+  }
+  return trimmed;
+}
+
+function parseInternalJobSecret(raw: string | undefined, nodeEnv: NodeEnv): string | undefined {
+  if (raw === undefined) return undefined;
+  if (ASCII_CONTROL_CHAR_PATTERN.test(raw)) {
+    throw new Error('Invalid INTERNAL_JOB_SECRET: must not contain control characters');
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    throw new Error('Invalid INTERNAL_JOB_SECRET');
+  }
+  if (nodeEnv === 'production' && trimmed.length < MIN_PROD_INTERNAL_JOB_SECRET_LENGTH) {
+    throw new Error('Invalid INTERNAL_JOB_SECRET: must be at least 32 characters in production');
+  }
+  return trimmed;
+}
+
+function parseInternalJobOidcAudience(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  if (ASCII_CONTROL_CHAR_PATTERN.test(raw)) {
+    throw new Error('Invalid INTERNAL_JOB_OIDC_AUDIENCE');
+  }
+  const trimmed = raw.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid INTERNAL_JOB_OIDC_AUDIENCE');
+  }
+  const hasForbiddenParts =
+    parsed.protocol !== 'https:' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    parsed.search !== '' ||
+    parsed.hash !== '';
+  if (hasForbiddenParts) {
+    throw new Error('Invalid INTERNAL_JOB_OIDC_AUDIENCE: expected clean https URL');
+  }
+  const cleanPath = parsed.pathname.replace(TRAILING_SLASHES, '');
+  return cleanPath === '' ? parsed.origin : `${parsed.origin}${cleanPath}`;
+}
+
+function parseInternalJobOidcServiceAccountEmail(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  if (ASCII_CONTROL_CHAR_PATTERN.test(raw)) {
+    throw new Error('Invalid INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL');
+  }
+  const parsed = NormalizedEmailAddressSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error('Invalid INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL');
+  }
+  return parsed.data;
 }
 
 function parseAppBaseUrl(rawUrl: string | undefined, nodeEnv: NodeEnv): string {
@@ -110,6 +237,47 @@ function resolveEncryptionKey(rawKey: string | undefined, nodeEnv: NodeEnv) {
   return { key: deriveDevFallbackEncryptionKey(), usedDevFallback: true };
 }
 
+function resolveEmailConfig(parsed: z.output<typeof RawServerEnvSchema>) {
+  const resendApiKey = parseResendApiKey(parsed.RESEND_API_KEY);
+  const emailFromAddress = parseEmailFromAddress(parsed.EMAIL_FROM_ADDRESS);
+  if (resendApiKey !== undefined && emailFromAddress === undefined) {
+    throw new Error('EMAIL_FROM_ADDRESS is required when RESEND_API_KEY is configured');
+  }
+  return {
+    ...(resendApiKey !== undefined ? { resendApiKey } : {}),
+    ...(emailFromAddress !== undefined ? { emailFromAddress } : {}),
+  };
+}
+
+function resolveInternalJobConfig(parsed: z.output<typeof RawServerEnvSchema>) {
+  const internalJobSecret = parseInternalJobSecret(parsed.INTERNAL_JOB_SECRET, parsed.NODE_ENV);
+  const internalJobOidcAudience = parseInternalJobOidcAudience(parsed.INTERNAL_JOB_OIDC_AUDIENCE);
+  const internalJobOidcServiceAccountEmail = parseInternalJobOidcServiceAccountEmail(
+    parsed.INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL,
+  );
+  if (internalJobOidcServiceAccountEmail !== undefined && internalJobOidcAudience === undefined) {
+    throw new Error(
+      'INTERNAL_JOB_OIDC_AUDIENCE is required when INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL is configured',
+    );
+  }
+  if (
+    parsed.NODE_ENV === 'production' &&
+    internalJobOidcAudience !== undefined &&
+    internalJobOidcServiceAccountEmail === undefined
+  ) {
+    throw new Error(
+      'INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL is required when INTERNAL_JOB_OIDC_AUDIENCE is configured in production',
+    );
+  }
+  return {
+    ...(internalJobSecret !== undefined ? { internalJobSecret } : {}),
+    ...(internalJobOidcAudience !== undefined ? { internalJobOidcAudience } : {}),
+    ...(internalJobOidcServiceAccountEmail !== undefined
+      ? { internalJobOidcServiceAccountEmail }
+      : {}),
+  };
+}
+
 export function loadServerConfig(
   rawEnv: Readonly<Record<string, string | undefined>> = process.env,
 ): ServerConfig {
@@ -124,6 +292,8 @@ export function loadServerConfig(
     parsed.FIRESTORE_EMULATOR_HOST !== undefined;
   const firebaseProjectId =
     parsed.FIREBASE_PROJECT_ID ?? (usingEmulators ? DEFAULT_FIREBASE_PROJECT_ID : undefined);
+  const emailConfig = resolveEmailConfig(parsed);
+  const internalJobConfig = resolveInternalJobConfig(parsed);
 
   return {
     port: parsed.PORT,
@@ -140,5 +310,7 @@ export function loadServerConfig(
     ...(parsed.FIRESTORE_EMULATOR_HOST !== undefined
       ? { firestoreEmulatorHost: parsed.FIRESTORE_EMULATOR_HOST }
       : {}),
+    ...emailConfig,
+    ...internalJobConfig,
   };
 }

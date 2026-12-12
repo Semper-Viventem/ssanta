@@ -43,6 +43,11 @@ export interface GroupsApiClient extends WishlistQaApiClient {
   ): Promise<S.UpdateInviteSettingsResponse>;
   rotateGroupInvite(groupId: string, signal?: AbortSignal): Promise<S.RotateInviteResponse>;
   revokeGroupInvite(groupId: string, signal?: AbortSignal): Promise<S.RevokeInviteResponse>;
+  sendInviteEmails(
+    groupId: string,
+    input: S.SendInviteEmailsRequestInput,
+    signal?: AbortSignal,
+  ): Promise<S.SendInviteEmailsResponse>;
   getInvitePreview(token: string, signal?: AbortSignal): Promise<S.InvitePreview>;
   joinGroupByInvite(token: string, signal?: AbortSignal): Promise<S.JoinGroupResponse>;
   previewInviteByCode(code: string, signal?: AbortSignal): Promise<S.InvitePreview>;
@@ -148,6 +153,8 @@ export function createGroupsApiClient(
       json('POST', `${groupPath(id)}/invite/rotate`, S.RotateInviteResponseSchema, s),
     revokeGroupInvite: (id, s) =>
       json('DELETE', `${groupPath(id)}/invite`, S.RevokeInviteResponseSchema, s),
+    sendInviteEmails: (id, inpt, s) =>
+      json('POST', `${groupPath(id)}/invite/emails`, S.SendInviteEmailsResponseSchema, s, inpt),
     getInvitePreview: (tok, s) => json('GET', invitePath(tok), S.InvitePreviewSchema, s),
     joinGroupByInvite: (tok, s) =>
       json('POST', `${invitePath(tok)}/join`, S.JoinGroupResponseSchema, s),

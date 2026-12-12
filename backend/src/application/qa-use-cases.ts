@@ -1,10 +1,14 @@
 import * as S from '@ssanta/shared';
 import type { Clock } from '../ports/clock.js';
+import type { NotificationSender } from '../ports/notification-sender.js';
+import type { NotificationTargetRepository } from '../ports/notification-target-repository.js';
 import type { ListQaMessagesOptions, QaRepository } from '../ports/qa-repository.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { VerifiedAuthUser } from '../ports/token-verifier.js';
 import { invalidPaginationCursorError, rateLimitedError } from './app-error.js';
+import type { NotificationDispatchLogger } from './email-batch-dispatcher.js';
 import { assertResponseSchema } from './group-lifecycle-use-cases.js';
+import { dispatchQaNotification } from './notification-dispatch.js';
 
 export { decodeQaCursor, encodeQaCursor } from './qa-cursor.js';
 
@@ -52,6 +56,10 @@ export async function sendQaMessage(
     readonly input: unknown;
     readonly clock: Clock;
     readonly rateLimiter: RateLimiter;
+    readonly appBaseUrl?: string;
+    readonly notificationTargetRepository?: NotificationTargetRepository;
+    readonly notificationSender?: NotificationSender;
+    readonly logger?: NotificationDispatchLogger;
   },
 ): Promise<S.QaMessage> {
   const decision = p.rateLimiter.consume(
@@ -70,5 +78,26 @@ export async function sendQaMessage(
     body,
     p.clock.now(),
   );
-  return assertResponseSchema(S.SendQaMessageResponseSchema, res, 'send qa message');
+  const validated = assertResponseSchema(S.SendQaMessageResponseSchema, res, 'send qa message');
+  if (
+    p.notificationTargetRepository !== undefined &&
+    p.notificationSender !== undefined &&
+    p.appBaseUrl !== undefined
+  ) {
+    await dispatchQaNotification(
+      {
+        appBaseUrl: p.appBaseUrl,
+        notificationTargetRepository: p.notificationTargetRepository,
+        notificationSender: p.notificationSender,
+        ...(p.logger !== undefined ? { logger: p.logger } : {}),
+      },
+      {
+        groupId: p.groupId,
+        threadId: p.threadId,
+        messageId: validated.id,
+        senderRole: validated.senderRole,
+      },
+    );
+  }
+  return validated;
 }

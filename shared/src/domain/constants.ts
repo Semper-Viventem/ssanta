@@ -19,7 +19,10 @@ export const MAX_INVITE_CODE_INPUT_LENGTH = 32;
 export const MAX_INVITE_CODE_GENERATION_ATTEMPTS = 5;
 export const MAX_INVITE_EMAILS_PER_GROUP = 100;
 export const MAX_INVITE_EMAILS_PER_REQUEST = 20;
+export const MAX_EMAIL_LENGTH = 254;
 export const WISHLIST_DIGEST_DEBOUNCE_MINUTES = 15;
+export const MAX_WISHLIST_DIGEST_SWEEP_BATCH = 50;
+export const EMAIL_DISPATCH_CONCURRENCY = 5;
 export const MAX_BUDGET_AMOUNT = 1_000_000_000;
 export const BUDGET_DECIMAL_FACTOR = 100;
 export const ISO_CURRENCY_CODE_LENGTH = 3;
@@ -56,6 +59,8 @@ export const INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5;
 export const INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000;
 export const QA_MESSAGE_RATE_LIMIT_MAX = 30;
 export const QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000;
+export const INVITE_EMAILS_RATE_LIMIT_MAX = 5;
+export const INVITE_EMAILS_RATE_LIMIT_WINDOW_MS = 600_000;
 
 const ASCII_CONTROL_MIN_CODE = 0x00;
 const ASCII_CONTROL_MAX_CODE = 0x1f;
@@ -78,6 +83,7 @@ export const GROUPS_ENDPOINT_PATH = '/api/v1/groups';
 export const INVITES_ENDPOINT_PATH = '/api/v1/invites';
 export const INVITES_CODE_PREVIEW_ENDPOINT_PATH = '/api/v1/invites/code/preview';
 export const INVITES_CODE_JOIN_ENDPOINT_PATH = '/api/v1/invites/code/join';
+export const INTERNAL_FLUSH_WISHLIST_DIGESTS_PATH = '/internal/jobs/flush-wishlist-digests';
 export const BACKEND_SERVICE_NAME = 'ssanta-backend';
 
 export const FIRESTORE_COLLECTIONS = {

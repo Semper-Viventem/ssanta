@@ -15,7 +15,9 @@
     "@ssanta/shared": "*",
     "fastify": "^5.2.1",
     "firebase-admin": "^14.6.0",
+    "google-auth-library": "^11.4.0",
     "pino": "^9.6.0",
+    "resend": "^6.44.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {

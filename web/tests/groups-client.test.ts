@@ -457,3 +457,35 @@ describe('GroupsApiClient M3 endpoints (19-25)', () => {
     expect(calls[6]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
   });
 });
+
+describe('GroupsApiClient M5 invite emails endpoint', () => {
+  it('posts invite email batches, encodes groupId, forwards AbortSignal, and validates schema', async () => {
+    const ctrl = new AbortController();
+    ctrl.abort();
+    const okRes: S.SendInviteEmailsResponse = {
+      sentCount: 2,
+      inviteEmailCount: 5,
+      inviteEmailCap: 100,
+    };
+    const { fetcher, calls } = makeRecorder([jsonRes(okRes), jsonRes({ invalid: true })]);
+    const api = createGroupsApiClient(TOKEN, fetcher);
+    const gid = 'grp/m5 1';
+    const payload: S.SendInviteEmailsRequestInput = {
+      emails: ['alice@example.com', 'bob@example.com'],
+    };
+
+    expect(await api.sendInviteEmails(gid, payload, ctrl.signal)).toEqual(okRes);
+    await expect(api.sendInviteEmails(gid, payload)).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      messageKey: 'common.unexpectedError',
+    });
+
+    const expectedUrl = `${S.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(gid)}/invite/emails`;
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.url).toBe(expectedUrl);
+    expect(calls[0]?.init?.body).toBe(JSON.stringify(payload));
+    expect(calls[0]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
+    expect(calls[0]?.init?.signal?.aborted).toBe(true);
+    expect(calls[1]?.init?.signal?.aborted).toBe(false);
+  });
+});

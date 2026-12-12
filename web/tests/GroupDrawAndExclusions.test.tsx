@@ -105,6 +105,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
       inviteUrl: 'https://ssanta.example/invite/t1',
       inviteCode: 'K9M4-X7P2',
     }),
+    sendInviteEmails: ok({ sentCount: 1, inviteEmailCount: 1, inviteEmailCap: 100 }),
     listExclusions: ok({ exclusions: [], feasibility: F_OK }),
     createExclusion: ok({
       exclusion: mkExc('e1', 'u-a', 'u-b', 'BIDIRECTIONAL'),

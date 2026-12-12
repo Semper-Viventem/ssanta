@@ -12,12 +12,15 @@ const SENSITIVE_HEADER_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers.referer',
+  'req.headers.x-internal-job-secret',
   '*.headers.authorization',
   '*.headers.cookie',
   '*.headers.referer',
+  '*.headers.x-internal-job-secret',
   'headers.authorization',
   'headers.cookie',
   'headers.referer',
+  'headers.x-internal-job-secret',
 ] as const;
 
 export const SENSITIVE_LOG_FIELDS = [
@@ -65,6 +68,20 @@ export const SENSITIVE_LOG_FIELDS = [
   'asGiftee',
   'password',
   'token',
+  'to',
+  'recipient',
+  'recipients',
+  'html',
+  'text',
+  'subject',
+  'digestId',
+  'inviteEmail',
+  'inviteEmails',
+  'resendApiKey',
+  'RESEND_API_KEY',
+  'internalJobSecret',
+  'INTERNAL_JOB_SECRET',
+  'x-internal-job-secret',
 ] as const;
 
 export const REDACTED_LOG_PATHS: readonly string[] = [

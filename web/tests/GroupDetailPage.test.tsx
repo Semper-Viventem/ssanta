@@ -137,6 +137,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient => {
       hasActiveToken = false;
       return { groupId: 'g1', inviteEnabled: false, hasActiveToken: false };
     }),
+    sendInviteEmails: ok({ sentCount: 1, inviteEmailCount: 1, inviteEmailCap: 100 }),
     archiveGroup: ok(ARCH),
     unarchiveGroup: ok({ id: 'g1', status: 'OPEN', preArchiveStatus: null, updatedAt: TS }),
     ...M3_STUBS(),

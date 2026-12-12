@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 const [ORDER_BEFORE, ORDER_AFTER, ORDER_EQUAL] = [-1, 1, 0];
 
-export type FirestoreWhereOp = '==' | 'array-contains';
+export type FirestoreWhereOp = '==' | '<=' | 'array-contains';
 export type FirestoreOrderDirection = 'asc' | 'desc';
 export type DocSnap<D> = {
   readonly exists: boolean;

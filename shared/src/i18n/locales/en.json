@@ -185,7 +185,23 @@
     "revokeConfirmBody": "Both the current invite link and short code will immediately stop working and joining will be disabled until you generate a new invite.",
     "redrawWarningTitle": "Re-draw will be required",
     "redrawWarningBody": "Re-opening joining on a drawn group invalidates current assignments and requires a re-draw.",
-    "inviteEmailsComingSoon": "Optional email invitations arrive in a future update."
+    "emailSectionTitle": "Invite by email",
+    "emailQuotaBadge": "{{used}} / {{cap}} sent",
+    "emailInputLabel": "Recipient email addresses",
+    "emailInputPlaceholder": "friend@example.com, coworker@example.com",
+    "emailInputHint": "Separate multiple emails with commas or new lines — up to 20 per send.",
+    "emailSendButton": "Send invite emails",
+    "emailSendingButton": "Sending...",
+    "emailSentSuccess": "Invitation emails sent: {{count}}.",
+    "emailSentPartial": "Sent {{sent}} of {{requested}} invitation emails. Please verify any undelivered addresses.",
+    "emailDisabledPausedOrRevoked": "Enable and activate the invite link before sending invitation emails.",
+    "emailDisabledDrawn": "This group has already been drawn and is no longer accepting new members.",
+    "emailDisabledArchived": "This group is archived and cannot send invitation emails.",
+    "emailDisabledQuotaReached": "This group has reached the 100-email invitation limit.",
+    "emailClientEmpty": "Enter at least one email address.",
+    "emailClientInvalid": "Check that every email address is valid.",
+    "emailClientTooMany": "You can send at most 20 invitation emails at a time.",
+    "emailClientQuotaExceeded": "Remaining invitation emails for this group: {{remaining}}."
   },
   "joinByCode": {
     "heading": "Join a group with a code",
@@ -385,7 +401,57 @@
     "wishlistDuplicateItemId": "Duplicate wishlist item identifiers are not allowed.",
     "qaMessageBodyInvalid": "Message is required and must be 2,000 characters or fewer.",
     "qaThreadPaused": "Anonymous Q&A is paused until the Admin runs a re-draw.",
-    "invalidPaginationCursor": "The pagination cursor is invalid or expired. Please refresh."
+    "invalidPaginationCursor": "The pagination cursor is invalid or expired. Please refresh.",
+    "inviteEmailInvalid": "One or more recipient email addresses are invalid.",
+    "inviteEmailsEmpty": "Enter at least one recipient email address.",
+    "inviteEmailsTooMany": "You can send at most 20 invitation emails per request.",
+    "inviteEmailLimitReached": "This group has reached its invitation email limit.",
+    "inviteRotateRequired": "Rotate the group invite link and code before sending invitation emails.",
+    "emailDeliveryFailed": "We could not send the invitation emails right now. Please try again shortly.",
+    "internalJobAuthNotConfigured": "Internal scheduled job authentication is not configured."
+  },
+  "emails": {
+    "brandName": "Secret Santa",
+    "footerPrivacyNote": "Sent by Secret Santa — privacy-first, ad-free, and tracking-free.",
+    "fallbackLinkHint": "If the button does not work, copy and paste this link into your browser:",
+    "signInRequiredNote": "Sign in or create an account to view private group details and join this exchange.",
+    "groupInvite": {
+      "subject": "You're invited to {{groupName}} on Secret Santa",
+      "heading": "You're invited to {{groupName}}",
+      "intro": "{{organizerName}} invited you to join the {{groupName}} Secret Santa gift exchange.",
+      "budgetLine": "Suggested budget: {{budget}}",
+      "exchangeDateLine": "Exchange date: {{exchangeDate}}",
+      "codeLabel": "Or join with this short invite code:",
+      "ctaLabel": "Open group invite"
+    },
+    "drawReady": {
+      "subject": "Names are drawn for {{groupName}}!",
+      "heading": "Your Secret Santa match is ready",
+      "body": "Names have been drawn for {{groupName}}. Sign in to reveal your assigned recipient privately — we never put matches in email.",
+      "ctaLabel": "Reveal my assignment"
+    },
+    "redrawReady": {
+      "subject": "New draw completed for {{groupName}}",
+      "heading": "A fresh Secret Santa draw is ready",
+      "body": "The organizer ran a re-draw for {{groupName}}. Sign in to view your updated Secret Santa assignment privately.",
+      "ctaLabel": "View updated assignment"
+    },
+    "wishlistUpdated": {
+      "subject": "Wishlist updated in {{groupName}}",
+      "heading": "Your recipient updated their wishlist",
+      "bodySingle": "{{gifteeName}} updated their wishlist in {{groupName}}. Sign in to view their latest gift ideas.",
+      "bodyMultiple": "{{gifteeName}} made {{count}} updates to their wishlist in {{groupName}}. Sign in to view their latest gift ideas.",
+      "ctaLabel": "View wishlist in app"
+    },
+    "qaMessage": {
+      "subjectForGiftee": "New message from Your Secret Santa in {{groupName}}",
+      "headingForGiftee": "Your Secret Santa sent you a message",
+      "bodyForGiftee": "Your Secret Santa posted a new anonymous message in {{groupName}}. Sign in to read it and reply.",
+      "subjectForSanta": "New anonymous Q&A reply in {{groupName}}",
+      "headingForSanta": "{{gifteeName}} replied in anonymous Q&A",
+      "bodyForSanta": "{{gifteeName}} sent a new reply in your anonymous Q&A thread in {{groupName}}. Sign in to read it.",
+      "ctaLabel": "Open anonymous Q&A"
+    }
   },
   "common": {
     "loading": "Loading...",

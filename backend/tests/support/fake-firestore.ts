@@ -22,8 +22,37 @@ function toComparable(v: unknown): string | number {
     return ts.toDate().toISOString();
   return String(v ?? '');
 }
-const matches = (d: DocData, w: Where): boolean =>
-  w.op === '==' ? d[w.f] === w.v : Array.isArray(d[w.f]) && (d[w.f] as unknown[]).includes(w.v);
+type OrderedComparable =
+  | { readonly kind: 'timestamp'; readonly value: number }
+  | { readonly kind: 'number'; readonly value: number }
+  | { readonly kind: 'string'; readonly value: string };
+
+function toOrderedComparable(v: unknown): OrderedComparable | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'number') return Number.isNaN(v) ? null : { kind: 'number', value: v };
+  if (typeof v === 'string') return { kind: 'string', value: v };
+  if (v instanceof Date) {
+    const ms = v.getTime();
+    return Number.isNaN(ms) ? null : { kind: 'timestamp', value: ms };
+  }
+  const ts = v as { toDate?: () => Date };
+  if (typeof v === 'object' && typeof ts.toDate === 'function') {
+    const ms = ts.toDate().getTime();
+    return Number.isNaN(ms) ? null : { kind: 'timestamp', value: ms };
+  }
+  return null;
+}
+
+function matches(d: DocData, w: Where): boolean {
+  if (w.op === '==') return d[w.f] === w.v;
+  if (w.op === '<=') {
+    const left = toOrderedComparable(d[w.f]);
+    const right = toOrderedComparable(w.v);
+    if (left === null || right === null || left.kind !== right.kind) return false;
+    return left.value <= right.value;
+  }
+  return Array.isArray(d[w.f]) && (d[w.f] as unknown[]).includes(w.v);
+}
 const docIdOf = (path: string): string => path.split('/').at(-1) ?? '';
 function compareEntries(
   [lp, l]: readonly [string, DocData],

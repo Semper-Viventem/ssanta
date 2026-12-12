@@ -1,9 +1,12 @@
 import * as S from '@ssanta/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import * as InviteEmailUC from '../application/invite-email-use-cases.js';
 import * as UC from '../application/invite-use-cases.js';
 import type { Clock } from '../ports/clock.js';
 import type { GroupRepository } from '../ports/group-repository.js';
+import type { InviteEmailRepository } from '../ports/invite-email-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
+import type { NotificationSender } from '../ports/notification-sender.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
@@ -24,7 +27,9 @@ export interface InvitesRouteDependencies {
   readonly tokenVerifier: TokenVerifier;
   readonly userProfileRepository: UserProfileRepository;
   readonly groupRepository: GroupRepository;
+  readonly inviteEmailRepository: InviteEmailRepository;
   readonly inviteTokenCipher: InviteTokenCipher;
+  readonly notificationSender: NotificationSender;
   readonly rateLimiter: RateLimiter;
 }
 
@@ -95,6 +100,18 @@ export function registerInviteRoutes(server: FastifyInstance, d: InvitesRouteDep
 
   server.patch(invitePath, { preHandler }, async (req, reply) => {
     const res = await UC.updateGroupInviteSettings({ ...groupCtx(req), input: req.body });
+    return sendJson(reply, HTTP_OK, res, CACHE_NO_STORE);
+  });
+
+  server.post(`${invitePath}/emails`, { preHandler }, async (req, reply) => {
+    const ctx = groupCtx(req);
+    const res = await InviteEmailUC.sendGroupInviteEmails({
+      ...ctx,
+      input: req.body,
+      inviteEmailRepository: d.inviteEmailRepository,
+      notificationSender: d.notificationSender,
+      logger: req.log,
+    });
     return sendJson(reply, HTTP_OK, res, CACHE_NO_STORE);
   });
 }

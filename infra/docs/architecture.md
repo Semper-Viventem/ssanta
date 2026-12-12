@@ -53,7 +53,7 @@ flowchart LR
 ## Edge Routing & Internal Job Isolation
 
 - **Public Routes (`/api/**`):** Rewritten by Firebase Hosting (or VPS reverse proxy) to `@ssanta/backend`. All sensitive responses set `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
-- **Internal Scheduled Routes (`/internal/jobs/*`):** Strictly excluded from public edge rewrites. On GCP, Cloud Scheduler invokes Cloud Run directly with an IAM OIDC token; on a VPS, host cron calls loopback (`127.0.0.1:8080`) with `INTERNAL_JOB_SECRET`.
+- **Internal Scheduled Routes (`/internal/jobs/*`):** Strictly excluded from public edge rewrites. `POST /internal/jobs/flush-wishlist-digests` fails closed (`503`) if neither `INTERNAL_JOB_SECRET` nor `INTERNAL_JOB_OIDC_AUDIENCE` is configured. On GCP, Cloud Scheduler invokes Cloud Run directly every 5 minutes (`--http-method=POST --headers="Content-Type=application/json" --message-body="{}"`) with an IAM OIDC token verified against `INTERNAL_JOB_OIDC_AUDIENCE` and `INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` (fail-closed required in `NODE_ENV=production`; optional only in `development`/`test`); on a VPS, host cron calls loopback (`127.0.0.1:8080`) with a timing-safe `X-Internal-Job-Secret` header.
 
 ## CI Quality Gate (`.github/workflows/ci.yml`)
 

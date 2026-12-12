@@ -8,6 +8,7 @@ import {
   decodeEncryptionKey,
   deriveDevFallbackEncryptionKey,
   loadServerConfig,
+  parseEmailFromAddress,
 } from '../src/config/env.js';
 
 const VALID_HEX_KEY = '0123456789abcdef'.repeat(4);
@@ -147,5 +148,132 @@ describe('loadServerConfig validation', () => {
     expect(() => loadServerConfig({ HOST: '   ' })).toThrow();
     expect(() => loadServerConfig({ NODE_ENV: 'staging' })).toThrow();
     expect(() => loadServerConfig({ LOG_LEVEL: 'verbose' })).toThrow();
+  });
+});
+
+describe('email and internal job env validation', () => {
+  const validProdBase = {
+    NODE_ENV: 'production',
+    APP_BASE_URL: PROD_URL,
+    INVITE_TOKEN_ENCRYPTION_KEY: VALID_HEX_KEY,
+  };
+
+  it('parses valid Resend, EMAIL_FROM_ADDRESS, and internal job settings', () => {
+    expect(parseEmailFromAddress('noreply@santa.kulikov.software')).toBe(
+      'noreply@santa.kulikov.software',
+    );
+    expect(parseEmailFromAddress('Secret Santa <noreply@santa.kulikov.software>')).toBe(
+      'Secret Santa <noreply@santa.kulikov.software>',
+    );
+    const config = loadServerConfig({
+      ...validProdBase,
+      RESEND_API_KEY: 're_live_token_123456',
+      EMAIL_FROM_ADDRESS: 'Secret Santa <noreply@santa.kulikov.software>',
+      INTERNAL_JOB_SECRET: 'a'.repeat(32),
+      INTERNAL_JOB_OIDC_AUDIENCE: 'https://ssanta-backend-xyz.run.app/',
+      INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL: 'Scheduler@ssanta.iam.gserviceaccount.com',
+    });
+    expect(config).toMatchObject({
+      resendApiKey: 're_live_token_123456',
+      emailFromAddress: 'Secret Santa <noreply@santa.kulikov.software>',
+      internalJobSecret: 'a'.repeat(32),
+      internalJobOidcAudience: 'https://ssanta-backend-xyz.run.app',
+      internalJobOidcServiceAccountEmail: 'scheduler@ssanta.iam.gserviceaccount.com',
+    });
+  });
+
+  it('rejects misconfigured Resend, EMAIL_FROM_ADDRESS, and internal job settings', () => {
+    expect(() => loadServerConfig({ RESEND_API_KEY: 're_test_123' })).toThrow(
+      /EMAIL_FROM_ADDRESS is required/,
+    );
+    expect(() =>
+      loadServerConfig({
+        RESEND_API_KEY: 're_test_123\r\n',
+        EMAIL_FROM_ADDRESS: 'noreply@example.com',
+      }),
+    ).toThrow(/RESEND_API_KEY/);
+    expect(() =>
+      loadServerConfig({
+        RESEND_API_KEY: 're_test 123',
+        EMAIL_FROM_ADDRESS: 'noreply@example.com',
+      }),
+    ).toThrow(/RESEND_API_KEY/);
+
+    for (const badFrom of [
+      'noreply@example.com\r\nBcc: attacker@evil.test',
+      'Secret Santa <noreply@example.com>\n',
+      'a@example.com, b@example.com',
+      'a@example.com; b@example.com',
+      'Secret Santa <<noreply@example.com>>',
+      'Secret Santa <noreply@example.com',
+      'Secret Santa noreply@example.com>',
+      '<noreply@example.com>',
+      'Secret Santa <not-an-email>',
+      'not-an-email',
+    ]) {
+      expect(() => parseEmailFromAddress(badFrom)).toThrow(/EMAIL_FROM_ADDRESS/);
+    }
+
+    expect(() =>
+      loadServerConfig({ ...validProdBase, INTERNAL_JOB_SECRET: 'short-prod-secret' }),
+    ).toThrow(/at least 32 characters/);
+    expect(() => loadServerConfig({ INTERNAL_JOB_SECRET: 'dev-secret\nline2' })).toThrow(
+      /INTERNAL_JOB_SECRET/,
+    );
+    expect(loadServerConfig({ INTERNAL_JOB_SECRET: 'dev-short-secret' }).internalJobSecret).toBe(
+      'dev-short-secret',
+    );
+    expect(() =>
+      loadServerConfig({
+        INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL: 'svc@ssanta.iam.gserviceaccount.com',
+      }),
+    ).toThrow(/INTERNAL_JOB_OIDC_AUDIENCE is required/);
+    expect(() =>
+      loadServerConfig({ INTERNAL_JOB_OIDC_AUDIENCE: 'http://insecure.example.com' }),
+    ).toThrow(/INTERNAL_JOB_OIDC_AUDIENCE/);
+    expect(() =>
+      loadServerConfig({
+        INTERNAL_JOB_OIDC_AUDIENCE: 'https://ssanta.run.app',
+        INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL: 'not-an-email',
+      }),
+    ).toThrow(/INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL/);
+  });
+});
+
+describe('internal job OIDC principal pinning', () => {
+  const validProdBase = {
+    NODE_ENV: 'production',
+    APP_BASE_URL: PROD_URL,
+    INVITE_TOKEN_ENCRYPTION_KEY: VALID_HEX_KEY,
+  };
+
+  it('requires INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL with OIDC audience in production only', () => {
+    expect(() =>
+      loadServerConfig({
+        ...validProdBase,
+        INTERNAL_JOB_OIDC_AUDIENCE: 'https://ssanta-backend-xyz.run.app',
+      }),
+    ).toThrow(
+      'INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL is required when INTERNAL_JOB_OIDC_AUDIENCE is configured in production',
+    );
+
+    const prodPinned = loadServerConfig({
+      ...validProdBase,
+      INTERNAL_JOB_OIDC_AUDIENCE: 'https://ssanta-backend-xyz.run.app',
+      INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL: 'scheduler@ssanta.iam.gserviceaccount.com',
+    });
+    expect(prodPinned.internalJobOidcAudience).toBe('https://ssanta-backend-xyz.run.app');
+    expect(prodPinned.internalJobOidcServiceAccountEmail).toBe(
+      'scheduler@ssanta.iam.gserviceaccount.com',
+    );
+
+    for (const nodeEnv of ['development', 'test'] as const) {
+      const nonProd = loadServerConfig({
+        NODE_ENV: nodeEnv,
+        INTERNAL_JOB_OIDC_AUDIENCE: 'https://ssanta-backend-xyz.run.app',
+      });
+      expect(nonProd.internalJobOidcAudience).toBe('https://ssanta-backend-xyz.run.app');
+      expect(nonProd.internalJobOidcServiceAccountEmail).toBeUndefined();
+    }
   });
 });

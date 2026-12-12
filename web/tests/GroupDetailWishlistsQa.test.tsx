@@ -76,6 +76,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
       inviteUrl: 'https://ssanta.example/invite/tok',
       inviteCode: 'K9M4-X7P2',
     }),
+    sendInviteEmails: ok({ sentCount: 1, inviteEmailCount: 1, inviteEmailCap: 100 }),
     listExclusions: ok({ exclusions: [], feasibility: FEAS }),
     getMyAssignment: ok({
       drawId: 'd1',

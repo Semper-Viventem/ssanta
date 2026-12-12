@@ -5,17 +5,43 @@ import { createFirebaseAdminClients } from './adapters/firebase-admin.js';
 import { FirebaseTokenVerifier } from './adapters/firebase-token-verifier.js';
 import { FirestoreDrawRepository } from './adapters/firestore-draw-repository.js';
 import { FirestoreGroupRepository } from './adapters/firestore-group-repository.js';
+import { FirestoreInviteEmailRepository } from './adapters/firestore-invite-email-repository.js';
+import { FirestoreNotificationTargetRepository } from './adapters/firestore-notification-target-repository.js';
 import { FirestoreQaRepository } from './adapters/firestore-qa-repository.js';
 import { FirestoreUserProfileRepository } from './adapters/firestore-user-profile-repository.js';
+import { FirestoreWishlistDigestRepository } from './adapters/firestore-wishlist-digest-repository.js';
 import { FirestoreWishlistRepository } from './adapters/firestore-wishlist-repository.js';
+import { GoogleOidcTokenVerifier } from './adapters/google-oidc-token-verifier.js';
 import { InMemoryRateLimiter } from './adapters/in-memory-rate-limiter.js';
-import { loadServerConfig } from './config/env.js';
+import {
+  ResendNotificationSender,
+  createResendEmailClient,
+} from './adapters/resend-notification-sender.js';
+import { loadServerConfig, type ServerConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { buildServer } from './http/build-server.js';
 import { SystemClock } from './ports/clock.js';
+import type { NotificationSender } from './ports/notification-sender.js';
 
 const EXIT_CODE_OK = 0;
 const EXIT_CODE_FAILURE = 1;
+
+function createNotificationSender(config: ServerConfig, logger: Logger): NotificationSender {
+  if (config.resendApiKey !== undefined && config.emailFromAddress !== undefined) {
+    return new ResendNotificationSender({
+      fromAddress: config.emailFromAddress,
+      client: createResendEmailClient(config.resendApiKey),
+      logger,
+    });
+  }
+  if (config.nodeEnv === 'production') {
+    logger.warn(
+      { nodeEnv: config.nodeEnv },
+      'RESEND_API_KEY is not configured; falling back to console notification stub',
+    );
+  }
+  return new ConsoleNotificationSender(logger);
+}
 
 function registerShutdownSignals(closeServer: () => Promise<void>, logger: Logger): void {
   let shuttingDown = false;
@@ -53,13 +79,17 @@ async function startServer(): Promise<void> {
   const server = buildServer({
     config,
     clock,
-    notificationSender: new ConsoleNotificationSender(logger),
+    notificationSender: createNotificationSender(config, logger),
     tokenVerifier: new FirebaseTokenVerifier(auth),
     userProfileRepository: new FirestoreUserProfileRepository(firestore),
     groupRepository: new FirestoreGroupRepository(firestore, logger),
     drawRepository: new FirestoreDrawRepository(firestore),
     wishlistRepository: new FirestoreWishlistRepository(firestore),
     qaRepository: new FirestoreQaRepository(firestore),
+    inviteEmailRepository: new FirestoreInviteEmailRepository(firestore),
+    notificationTargetRepository: new FirestoreNotificationTargetRepository(firestore),
+    wishlistDigestSweeperRepository: new FirestoreWishlistDigestRepository(firestore),
+    internalJobOidcVerifier: new GoogleOidcTokenVerifier(),
     inviteTokenCipher: new AesGcmInviteTokenCipher(config.inviteTokenEncryptionKey),
     rateLimiter: new InMemoryRateLimiter(clock),
     logger,

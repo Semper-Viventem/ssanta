@@ -1,6 +1,6 @@
 # `infra/` — Container, CI & Deployment Runbook
 
-Production container packaging, CI verification pipeline, and deployment/DNS runbooks for **Secret Santa (`ssanta`)**.
+Production container packaging, CI verification pipeline, and deployment/DNS/scheduler runbooks for **Secret Santa (`ssanta`)**.
 
 ## Contents
 
@@ -45,13 +45,31 @@ curl -i http://127.0.0.1:8080/api/v1/health
 
 ---
 
-## 2. Primary Deployment Topology (Google Cloud + Firebase)
+## 2. Primary Deployment Topology (Google Cloud + Firebase — `ssanta-7d0b4`)
 
-Live GCP/Firebase provisioning happens in Milestone M5; the locked topology is:
+Production runs on GCP/Firebase project `ssanta-7d0b4` (`https://santa.kulikov.software`):
 
 1. **Static SPA (`web/dist`):** Deployed to **Firebase Hosting** over global CDN with SPA fallback (`** -> /index.html`).
-2. **Backend API (`@ssanta/backend`):** Built from `infra/Dockerfile` and deployed to **Google Cloud Run** (`serviceId: ssanta-backend`, co-located in `us-central1` alongside Cloud Firestore `nam5` on `ssanta-7d0b4`). Firebase Hosting rewrites `/api/**` to Cloud Run (see `firebase/firebase.json`), keeping web and API same-origin.
-3. **Scheduled Background Jobs (M5):** **Cloud Scheduler** sends an authenticated `POST` to `POST /internal/jobs/flush-wishlist-digests` directly on the Cloud Run service URL every **5 minutes** using a Cloud Run IAM OIDC service-account token. Because `/internal/**` is outside Firebase Hosting's `/api/**` rewrite, it is never publicly reachable through the web domain.
+2. **Backend API (`@ssanta/backend`):** Built from `infra/Dockerfile` and deployed to **Google Cloud Run** (`serviceId: ssanta-backend`, region `us-central1`, co-located alongside Cloud Firestore `nam5`). Firebase Hosting rewrites `/api/**` to Cloud Run (see `firebase/firebase.json`), keeping web and API same-origin.
+3. **Scheduled Wishlist Digest Sweeper (`flush-wishlist-digests`):** **Cloud Scheduler** sends an authenticated `POST` every **5 minutes** directly to the Cloud Run service URL (`POST https://<cloud-run-service-url>/internal/jobs/flush-wishlist-digests`). Because `/internal/**` is outside Firebase Hosting's `/api/**` rewrite, it is never publicly reachable through the web domain.
+
+### Provisioning Cloud Scheduler (`flush-wishlist-digests`)
+
+Create a dedicated least-privilege service account with `roles/run.invoker` on `ssanta-backend`, mount both `INTERNAL_JOB_OIDC_AUDIENCE` and `INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` on Cloud Run (`INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` is fail-closed required whenever `INTERNAL_JOB_OIDC_AUDIENCE` is configured in `NODE_ENV=production`), and create the scheduler job:
+
+```bash
+gcloud scheduler jobs create http flush-wishlist-digests \
+  --location=us-central1 \
+  --schedule="*/5 * * * *" \
+  --uri="https://<cloud-run-service-url>/internal/jobs/flush-wishlist-digests" \
+  --http-method=POST \
+  --headers="Content-Type=application/json" \
+  --message-body="{}" \
+  --oidc-service-account-email="ssanta-scheduler@ssanta-7d0b4.iam.gserviceaccount.com" \
+  --oidc-token-audience="https://<cloud-run-service-url>"
+```
+
+*(Alternatively, mount `INTERNAL_JOB_SECRET` via GCP Secret Manager and send it in the `X-Internal-Job-Secret` header; if neither `INTERNAL_JOB_SECRET` nor `INTERNAL_JOB_OIDC_AUDIENCE` is configured, the endpoint fails closed with HTTP `503`.)*
 
 ---
 
@@ -60,7 +78,7 @@ Live GCP/Firebase provisioning happens in Milestone M5; the locked topology is:
 `infra/Dockerfile` has zero Cloud Run-specific runtime dependencies. To host on a personal Linux VPS:
 
 1. Build `web/dist` (`npm run build --workspace=@ssanta/web`) and copy static assets to `/var/www/ssanta`.
-2. Run the container bound strictly to loopback with a restricted env file:
+2. Run the container bound strictly to loopback with a restricted `0600` env file:
    ```bash
    docker run -d --name ssanta-backend --restart unless-stopped \
      -p 127.0.0.1:8080:8080 --env-file /etc/ssanta/backend.env ssanta-backend
@@ -69,13 +87,16 @@ Live GCP/Firebase provisioning happens in Milestone M5; the locked topology is:
    - Reverse-proxy `/api/*` -> `http://127.0.0.1:8080`
    - Do **not** proxy `/internal/*` to the public internet
    - Serve `/var/www/ssanta` with `try_files {path} /index.html` for client-side routes
-4. Schedule a host `cron` job every 5 minutes (M5+) calling `http://127.0.0.1:8080/internal/jobs/flush-wishlist-digests` with the configured `INTERNAL_JOB_SECRET` header.
+4. Schedule a host `cron` job every 5 minutes calling loopback directly with `INTERNAL_JOB_SECRET`:
+   ```cron
+   */5 * * * * curl -fsS -X POST -H "X-Internal-Job-Secret: $INTERNAL_JOB_SECRET" http://127.0.0.1:8080/internal/jobs/flush-wishlist-digests > /dev/null
+   ```
 
 ---
 
 ## 4. GoDaddy Custom Domain DNS & TLS Checklist
 
-Configure these DNS records in the GoDaddy DNS zone prior to M5 production launch:
+Configure these DNS records in the GoDaddy DNS zone for `santa.kulikov.software`:
 
 ### Web & API Custom Domain
 - **Firebase Hosting (Primary):**
@@ -85,11 +106,14 @@ Configure these DNS records in the GoDaddy DNS zone prior to M5 production launc
 - **VPS Alternative:**
   - Point `A` (and `AAAA` if IPv6 is enabled) records to the VPS public IP; Caddy/Certbot provisions Let's Encrypt TLS automatically.
 
-### Transactional Email Authentication (Resend on GoDaddy, M5)
-- **SPF (`TXT`):** Publish Resend's required `TXT` record on the verified sending domain/subdomain (e.g., `send.<yourdomain>`).
-- **DKIM (`TXT`):** Publish Resend's domain-verification DKIM `TXT` record(s) exactly as generated in the Resend dashboard.
-- **DMARC (`TXT`):** Publish `_dmarc.<yourdomain>` (e.g., `v=DMARC1; p=quarantine; rua=mailto:...`, tightening to `p=reject` after verifying delivery).
-- Verify all three records show **Verified** in Resend before enabling live email delivery.
+### Transactional Email Authentication (Resend on GoDaddy)
+1. Add the sending domain (e.g., `santa.kulikov.software` or `send.santa.kulikov.software`) in the Resend dashboard.
+2. Publish the Resend-generated DNS records in GoDaddy:
+   - **SPF (`TXT` / `MX`):** Publish Resend's required SPF `TXT` (and bounce `MX` if using the `send` subdomain) record.
+   - **DKIM (`TXT`):** Publish Resend's domain-verification DKIM `TXT` record(s) exactly as generated in Resend.
+   - **DMARC (`TXT`):** Publish `_dmarc.santa.kulikov.software` (e.g., `v=DMARC1; p=quarantine; rua=mailto:...`, tightening to `p=reject` after verifying delivery).
+3. **Disable Open & Click Tracking** in Resend domain settings to preserve strict privacy-first, tracking-free compliance.
+4. Confirm all records show **Verified** in Resend, store `RESEND_API_KEY` in GCP Secret Manager, and mount it into Cloud Run `ssanta-backend` alongside `EMAIL_FROM_ADDRESS="Secret Santa <noreply@santa.kulikov.software>"`.
 
 ---
 
@@ -103,12 +127,14 @@ Never commit `.env*` files or secrets to Git. Inject production secrets via **GC
 | `PORT` | M1 | `3001` dev / `8080` container | HTTP listen port (overridden by Cloud Run automatically) |
 | `HOST` | M1 | `0.0.0.0` | HTTP bind interface |
 | `LOG_LEVEL` | M1 | `info` | Pino structured log threshold (`debug`, `info`, `warn`, `error`) |
-| `FIREBASE_PROJECT_ID` | M2 | Required in prod | Target Firebase / GCP project for `firebase-admin` |
-| `INVITE_TOKEN_ENCRYPTION_KEY` | M2 | Secret (32 bytes) | AES-256-GCM key encrypting active group invite tokens at rest (introduced in M2 / Feature `003` alongside `APP_BASE_URL`) |
-| `APP_BASE_URL` | M2 | Required in prod (HTTPS origin); defaults to `http://localhost:5173` in local dev/test | Public HTTPS origin used to construct shareable invite URLs (introduced in M2 / Feature `003`) and notification links (M5) |
-| `RESEND_API_KEY` | M5 | Secret | Resend API credential behind `NotificationSender` port |
-| `EMAIL_FROM_ADDRESS` | M5 | Required in prod | Verified custom-domain sender address for Resend |
-| `INTERNAL_JOB_SECRET` | M5 (VPS) | Secret (VPS only) | Authenticates internal cron calls when not using Cloud Run IAM OIDC |
+| `FIREBASE_PROJECT_ID` | M2 | Required in prod | Target Firebase / GCP project for `firebase-admin` (`ssanta-7d0b4`) |
+| `INVITE_TOKEN_ENCRYPTION_KEY` | M2 | Secret (32 bytes) | AES-256-GCM key encrypting active group invite tokens & codes at rest |
+| `APP_BASE_URL` | M2 | Required in prod (HTTPS origin); defaults to `http://localhost:5173` in local dev/test | Public HTTPS origin used to construct shareable invite URLs and notification links |
+| `RESEND_API_KEY` | M5 | Optional secret (falls back to console stub if unset) | Resend API credential behind `NotificationSender` port |
+| `EMAIL_FROM_ADDRESS` | M5 | Required when `RESEND_API_KEY` is set | Verified custom-domain sender address (e.g., `Secret Santa <noreply@santa.kulikov.software>`) |
+| `INTERNAL_JOB_SECRET` | M5 | Optional secret (`>= 32` chars in prod) | Timing-safe `X-Internal-Job-Secret` auth for `/internal/jobs/flush-wishlist-digests` (VPS cron or header auth) |
+| `INTERNAL_JOB_OIDC_AUDIENCE` | M5 | Optional HTTPS URL | Expected `aud` claim for Cloud Scheduler OIDC Bearer JWT verification on `/internal/jobs/flush-wishlist-digests` |
+| `INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` | M5 | Required when `INTERNAL_JOB_OIDC_AUDIENCE` is set in `NODE_ENV=production` (optional in dev/test; requires `INTERNAL_JOB_OIDC_AUDIENCE`) | Pins Cloud Scheduler OIDC token `email` (`email_verified: true`) to a dedicated invoker service account |
 
 ---
 
