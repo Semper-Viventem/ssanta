@@ -313,3 +313,112 @@ describe('GroupMemberList expand/collapse & footer', () => {
     expect(expandedItems[6]).toHaveAttribute('aria-current', 'true');
   });
 });
+
+describe('GroupMemberList Admin labels & inline editor behavior', () => {
+  it('renders resolved name parts, primary initials, deduplicates case-insensitively, and enforces Admin/ARCHIVED edit visibility', async () => {
+    const u = userEvent.setup();
+    const labeledMembers: S.GroupMember[] = [
+      { ...ADM, uid: 'u-a', displayName: 'alex', adminLabel: 'Alex', avatarUrl: null },
+      { ...BOB, uid: 'u-b', displayName: 'Fukidid', adminLabel: 'Alexey Petrov', avatarUrl: null },
+    ];
+    const onUpdateLabel = vi.fn(
+      async (memberUid: string, input: S.UpdateMemberLabelRequestInput) => ({
+        ok: true as const,
+        member: {
+          ...(labeledMembers.find((x) => x.uid === memberUid) ?? BOB),
+          adminLabel: input.adminLabel,
+        },
+      }),
+    );
+    const labeledGroup = grp({ members: labeledMembers });
+    const v = render(
+      <GroupMemberList group={labeledGroup} onUpdateMemberLabel={onUpdateLabel} t={tr} />,
+    );
+
+    const adminRow = screen.getByText('Alex').closest('li')!;
+    expect(within(adminRow).queryByText('(alex)')).toBeNull();
+    expect(within(adminRow).getByRole('img', { name: 'Alex' })).toHaveTextContent('A');
+
+    const bobRow = screen.getByText('Alexey Petrov').closest('li')!;
+    expect(within(bobRow).getByText('(Fukidid)')).toBeInTheDocument();
+    expect(within(bobRow).getByRole('img', { name: 'Alexey Petrov (Fukidid)' })).toHaveTextContent(
+      'AP',
+    );
+
+    const editAdminBtn = btn('Edit group label for Alex', adminRow);
+    const editBobBtn = btn('Edit group label for Alexey Petrov (Fukidid)', bobRow);
+    await u.click(editAdminBtn);
+    expect(screen.getByTestId('member-label-editor-u-a')).toBeInTheDocument();
+    await u.click(editBobBtn);
+    expect(screen.queryByTestId('member-label-editor-u-a')).toBeNull();
+    expect(screen.getByTestId('member-label-editor-u-b')).toBeInTheDocument();
+
+    await u.click(btn(en.members.labelClearButton, bobRow));
+    expect(onUpdateLabel).toHaveBeenCalledWith('u-b', { adminLabel: null });
+    expect(await screen.findByRole('status')).toHaveTextContent(en.members.labelClearedNotice);
+    expect(screen.queryByTestId('member-label-editor-u-b')).toBeNull();
+
+    await u.click(editAdminBtn);
+    expect(screen.getByTestId('member-label-editor-u-a')).toBeInTheDocument();
+    v.rerender(
+      <GroupMemberList
+        group={{ ...labeledGroup, status: 'ARCHIVED' }}
+        onUpdateMemberLabel={onUpdateLabel}
+        t={tr}
+      />,
+    );
+    expect(screen.queryByTestId('member-label-editor-u-a')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Edit group label for/i })).toBeNull();
+
+    v.rerender(<GroupMemberList group={labeledGroup} onUpdateMemberLabel={onUpdateLabel} t={tr} />);
+    expect(screen.queryByTestId('member-label-editor-u-a')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Edit group label for/i })).toHaveLength(2);
+
+    v.rerender(
+      <GroupMemberList
+        group={{
+          ...labeledGroup,
+          currentUser: { uid: 'u-b', role: 'MEMBER', isParticipating: true },
+          invite: null,
+        }}
+        onUpdateMemberLabel={onUpdateLabel}
+        t={tr}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /Edit group label for/i })).toBeNull();
+  });
+});
+
+describe('GroupMemberList inline editor resets on collapse & group switch', () => {
+  it('closes an active inline editor on hidden row when collapsing with Show fewer and on group switch', async () => {
+    const u = userEvent.setup();
+    const members: S.GroupMember[] = Array.from({ length: 7 }, (_, idx) => ({
+      ...BOB,
+      uid: `u-${idx + 1}`,
+      displayName: `Member ${idx + 1}`,
+      role: idx === 0 ? 'ADMIN' : 'MEMBER',
+    }));
+    const sevenGroup = grp({
+      id: 'g-collapse',
+      currentUser: { uid: 'u-1', role: 'ADMIN', isParticipating: true },
+      members,
+      participatingCount: 7,
+    });
+    const v = render(<GroupMemberList group={sevenGroup} t={tr} />);
+    await u.click(btn('Show all 7 members'));
+    await u.click(btn('Edit group label for Member 6'));
+    expect(screen.getByTestId('member-label-editor-u-6')).toBeInTheDocument();
+
+    await u.click(btn(en.members.showFewerButton));
+    expect(screen.queryByTestId('member-label-editor-u-6')).toBeNull();
+    await u.click(btn('Show all 7 members'));
+    expect(screen.queryByTestId('member-label-editor-u-6')).toBeNull();
+
+    await u.click(btn('Edit group label for Member 1'));
+    expect(screen.getByTestId('member-label-editor-u-1')).toBeInTheDocument();
+    v.rerender(<GroupMemberList group={{ ...sevenGroup, id: 'g-other' }} t={tr} />);
+    expect(screen.queryByTestId('member-label-editor-u-1')).toBeNull();
+    v.rerender(<GroupMemberList group={sevenGroup} t={tr} />);
+    expect(screen.queryByTestId('member-label-editor-u-1')).toBeNull();
+  });
+});
