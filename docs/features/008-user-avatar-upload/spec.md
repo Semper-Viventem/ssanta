@@ -1,6 +1,6 @@
 # Feature Specification: 008 — User Profile Avatar Upload & Management
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Related Product Requirements:** `PR-1`, `PR-8`, `A-5`, `A-12` (from [docs/product/requirements.md](../../product/requirements.md))
 - **Target Milestone:** `M6` *(Post-v1 Enhancement)*
 - **Technical Plan:** [plan.md](plan.md)
@@ -25,7 +25,7 @@ Feature `008` gives **all authenticated users** (both Email/Password and Google 
 
 ## 3. Functional Requirements & Acceptance Criteria
 
-- [ ] **AC-1 (Domain-Portable `AvatarUrlSchema` & Shared Contracts):**
+- [x] **AC-1 (Domain-Portable `AvatarUrlSchema` & Shared Contracts):**
   - `@ssanta/shared` defines `AvatarUrlSchema` accepting **EITHER**:
     1. A valid `https://` URL (`1..MAX_AVATAR_URL_LENGTH` = `2048` chars, zero unsafe schemes) for Google Sign-In profile photos, **OR**
     2. A clean same-origin uploaded avatar path matching canonical lowercase UUIDv4: `/^\/api\/v1\/avatars\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/`.
@@ -33,7 +33,7 @@ Feature `008` gives **all authenticated users** (both Email/Password and Google 
   - `UpdateProfileRequestSchema` (`PATCH /api/v1/me`) continues to accept only `HttpsUrlSchema.nullable()` (valid `https://` URL or `null` / empty string normalized to `null`) so callers cannot inject arbitrary `/api/v1/avatars/:uuid` paths via `PATCH /api/v1/me`; uploaded avatar paths are assigned exclusively by `PUT /api/v1/me/avatar`.
   - `@ssanta/shared` adds canonical error codes `PAYLOAD_TOO_LARGE` (`413`) and `UNSUPPORTED_MEDIA_TYPE` (`415`) plus `AvatarMutationResponseSchema` (`{ profile: UserProfile }`).
 
-- [ ] **AC-2 (Avatar Upload & Server-Side Normalization — `PUT /api/v1/me/avatar`):**
+- [x] **AC-2 (Avatar Upload & Server-Side Normalization — `PUT /api/v1/me/avatar`):**
   - Enforces strict pre-buffering request gating so unauthenticated, unconfigured, malformed, oversized, or rate-limited requests **never** buffer `5 MiB` into memory and rejected pre-flight requests **never** burn rate-limit quota:
     1. **`onRequest` Authentication:** Requires a valid Firebase Auth ID token (`401 UNAUTHENTICATED` if missing/invalid/expired); **`email_verified` is NOT required** (matching `GET /api/v1/me` and `PATCH /api/v1/me` per `PR-1` / `A-12`).
     2. **`preParsing` Storage Availability:** If `FIREBASE_STORAGE_BUCKET` (or injected `AvatarStorage`) is not configured, fails closed with **`503`** (`code: 'INTERNAL_ERROR'`, `messageKey: 'errors.avatarStorageNotConfigured'`).
@@ -51,14 +51,14 @@ Feature `008` gives **all authenticated users** (both Email/Password and Google 
     - If replacing a prior uploaded avatar (`previousStoragePath !== null`), best-effort deletes `previousStoragePath` after Firestore commits without failing the `200 OK` response.
   - Emits `Cache-Control: private, no-cache` (plus global `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`) and returns **`200 OK`** `{ profile: UserProfile }` — **never** exposing internal `avatarStoragePath` in any API response.
 
-- [ ] **AC-3 (Avatar Removal & `PATCH /api/v1/me` Storage Cleanup — `DELETE /api/v1/me/avatar`):**
+- [x] **AC-3 (Avatar Removal & `PATCH /api/v1/me` Storage Cleanup — `DELETE /api/v1/me/avatar`):**
   - Requires a valid Firebase Auth ID token (`401 UNAUTHENTICATED`); **`email_verified` is NOT required**.
   - Idempotently clears `avatarUrl: null` and `avatarStoragePath: null` on `users/{uid}`, fans out `avatarUrlSnapshot: null` to all of the user's `members` documents when `avatarUrl` changed, and best-effort deletes any prior `avatarStoragePath` object from Cloud Storage (succeeding even when `FIREBASE_STORAGE_BUCKET` is not configured if the user had only a Google `https://` photo or `null`).
   - Calling `DELETE /api/v1/me/avatar` when `avatarUrl` is already `null` succeeds idempotently with `200 OK` `{ profile: UserProfile }`.
   - Emits `Cache-Control: private, no-cache` and returns **`200 OK`** `{ profile: UserProfile }`.
   - Updating `avatarUrl` via `PATCH /api/v1/me` (either clearing to `null` or setting a different `https://` URL) also clears `avatarStoragePath: null` and best-effort deletes any prior `avatarStoragePath` object so orphaned Cloud Storage objects never accumulate.
 
-- [ ] **AC-4 (Public Edge-Cacheable Avatar Serving — `GET /api/v1/avatars/:avatarId`):**
+- [x] **AC-4 (Public Edge-Cacheable Avatar Serving — `GET /api/v1/avatars/:avatarId`):**
   - Public endpoint (no `Authorization` header required so standard `<img src="/api/v1/avatars/{avatarId}">` works natively and Firebase Hosting CDN caches responses).
   - Strictly validates `:avatarId` against untrimmed canonical lowercase UUIDv4 (`/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/`). Any invalid format (path traversal `../`, leading/trailing whitespace, uppercase characters, `.webp` suffix, non-UUIDv4) returns **`404 NOT_FOUND`** without touching storage.
   - If `AvatarStorage` is not configured or `avatars/{avatarId}.webp` does not exist, returns **`404 NOT_FOUND`** (standard JSON error envelope with explicit `Cache-Control: no-store`; all `4xx`/`5xx` error responses emit `Cache-Control: no-store` and are **never** cached as `immutable`).
@@ -69,11 +69,11 @@ Feature `008` gives **all authenticated users** (both Email/Password and Google 
     - `X-Content-Type-Options: nosniff`
     - `Referrer-Policy: no-referrer`
 
-- [ ] **AC-5 (Shared `<UserAvatar>` Component Across `web/`):**
+- [x] **AC-5 (Shared `<UserAvatar>` Component Across `web/`):**
   - Consolidates the three duplicated avatar renderers (`ProfileAvatarPreview`, `GroupMemberList`'s `MemberAvatar`, and `MyAssignmentCard`'s `GifteeAvatar`) into a single reusable `web/src/ui/UserAvatar.tsx` component supporting size variants (`sm` / `md` / `lg`) and optional accent ring styling.
   - Validates `avatarUrl` via `AvatarUrlSchema.safeParse(url).success` (supporting both `https://` Google photos and `/api/v1/avatars/{uuid}` paths), keeps `referrerPolicy="no-referrer"`, and falls back automatically to deterministic Festive Initials (`deriveInitials`) whenever `avatarUrl` is `null`, invalid, or triggers `onError`.
 
-- [ ] **AC-6 (Profile Page Upload, Replace & Remove UX):**
+- [x] **AC-6 (Profile Page Upload, Replace & Remove UX):**
   - `/profile` renders `<UserAvatar size="lg" />` alongside accessible avatar controls:
     - Hidden `<input type="file" accept="image/jpeg,image/png,image/webp">` triggered by a localized button (**"Upload photo"** when `avatarUrl === null`, **"Change photo"** when a photo is set) with `>= 48px` (`min-h-12`) mobile touch targets.
     - Localized **"Remove photo"** button (`>= 48px` mobile touch target) shown strictly whenever `profile.avatarUrl !== null`.
