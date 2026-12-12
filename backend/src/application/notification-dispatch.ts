@@ -103,6 +103,7 @@ export async function dispatchQaNotification(
             locale: context.recipientLocale,
             groupName: context.groupName,
             gifteeDisplayName: context.gifteeDisplayName,
+            gifteeAdminLabel: context.gifteeAdminLabel,
             groupUrl,
           });
 

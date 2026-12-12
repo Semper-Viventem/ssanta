@@ -20,6 +20,7 @@ function seedDrawnGroupWithDigest(
     readonly gifteeParticipating?: boolean;
     readonly wishlistUpdates?: boolean;
     readonly santaLocale?: string;
+    readonly gifteeAdminLabel?: string | null;
   } = {},
 ) {
   const ts = Timestamp.fromDate(PAST_1);
@@ -57,6 +58,7 @@ function seedDrawnGroupWithDigest(
     uid: 'uid-giftee',
     groupId,
     displayNameSnapshot: 'Giftee Name',
+    ...(overrides.gifteeAdminLabel !== undefined ? { adminLabel: overrides.gifteeAdminLabel } : {}),
     avatarUrlSnapshot: null,
     role: 'MEMBER',
     isParticipating: overrides.gifteeParticipating ?? true,
@@ -116,7 +118,10 @@ describe('FirestoreWishlistDigestRepository', () => {
 
   it('atomically claims due digest SENT at-most-once and skips concurrent/re-debounced edits', async () => {
     const fake = createFakeFirestore();
-    seedDrawnGroupWithDigest(fake.docs, 'grp-ok', { santaLocale: 'ru' });
+    seedDrawnGroupWithDigest(fake.docs, 'grp-ok', {
+      santaLocale: 'ru',
+      gifteeAdminLabel: 'Giftee (QA)',
+    });
     const repo = new FirestoreWishlistDigestRepository(fake.client);
 
     const first = await repo.claimDueWishlistDigest('grp-ok', 'draw-1_uid-giftee', NOW);
@@ -127,6 +132,7 @@ describe('FirestoreWishlistDigestRepository', () => {
         digestId: 'draw-1_uid-giftee',
         groupName: 'Group grp-ok',
         gifteeDisplayName: 'Giftee Name',
+        gifteeAdminLabel: 'Giftee (QA)',
         changeCount: 3,
         santaEmail: 'santa@example.com',
         santaLocale: 'ru',

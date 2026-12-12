@@ -7,6 +7,7 @@ import type { TokenVerifier } from '../ports/token-verifier.js';
 import { createRequireAuthenticatedUser, requireVerifiedEmail } from './auth-hook.js';
 import {
   CACHE_CONTROL,
+  CACHE_NO_STORE,
   CACHE_PRIVATE_NO_CACHE,
   EMPTY_BODY_SCHEMA,
   HTTP_NO_CONTENT,
@@ -45,5 +46,18 @@ export function registerMemberRoutes(server: FastifyInstance, d: MembersRouteDep
     const authUser = requireAuthUser(req);
     const res = await UC.updateAdminParticipation({ ...d, authUser, groupId, input: req.body });
     return sendJson(reply, HTTP_OK, res);
+  });
+
+  server.patch(`${itemPath}/members/:memberUid/label`, { preHandler }, async (req, reply) => {
+    const { groupId, memberUid } = S.GroupMemberParamsSchema.parse(req.params);
+    const authUser = requireAuthUser(req);
+    const res = await UC.updateGroupMemberLabel({
+      ...d,
+      authUser,
+      groupId,
+      memberUid,
+      input: req.body,
+    });
+    return sendJson(reply, HTTP_OK, res, CACHE_NO_STORE);
   });
 }

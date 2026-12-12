@@ -20,6 +20,7 @@ export interface RecordedAuditEvent {
 }
 
 const ok = <T>(v: T) => Promise.resolve(v);
+const compareCodePoints = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const isDrawn = (g: FakeGroupRecord) =>
   g.meta.status === 'DRAWN' ||
   (g.meta.status === 'ARCHIVED' && g.meta.preArchiveStatus === 'DRAWN');
@@ -175,7 +176,13 @@ export class InMemoryDrawRepository implements DrawRepository {
     };
     const pairs = [...assignments.values()]
       .map((a) => ({ giver: m(a.giverUid), receiver: m(a.receiverUid) }))
-      .sort((a, b) => a.giver.displayName.localeCompare(b.giver.displayName));
+      .sort(
+        (a, b) =>
+          compareCodePoints(
+            S.formatMemberDisplayName(a.giver.displayName, a.giver.adminLabel),
+            S.formatMemberDisplayName(b.giver.displayName, b.giver.adminLabel),
+          ) || compareCodePoints(a.giver.uid, b.giver.uid),
+      );
     const meta = { drawId, roundNumber };
     this.auditEvents.push({
       groupId: gid,

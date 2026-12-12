@@ -30,6 +30,8 @@ export const SENSITIVE_LOG_FIELDS = [
   'emails',
   'displayName',
   'displayNameSnapshot',
+  'adminLabel',
+  'gifteeAdminLabel',
   'avatarUrl',
   'avatarUrlSnapshot',
   'avatarStoragePath',

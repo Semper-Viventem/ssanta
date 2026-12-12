@@ -1,6 +1,7 @@
 import type {
   ArchiveGroupResponse,
   GroupDetail,
+  GroupMember,
   GroupStatus,
   GroupSummary,
   InvitePreview,
@@ -90,6 +91,14 @@ export interface UpdateInviteEnabledResult {
   readonly generatedFreshToken: boolean;
 }
 
+export interface UpdateMemberLabelRepoInput {
+  readonly groupId: string;
+  readonly actorUid: string;
+  readonly targetUid: string;
+  readonly adminLabel: string | null;
+  readonly now: Date;
+}
+
 export interface GroupRepository {
   listUserGroups(uid: string): Promise<readonly GroupSummary[]>;
   findGroupDetail(groupId: string, callerUid: string): Promise<FindGroupDetailResult>;
@@ -145,4 +154,5 @@ export interface GroupRepository {
     confirmRedrawRequired: boolean,
     now: Date,
   ): Promise<UpdateAdminParticipationResponse>;
+  updateMemberLabel(input: UpdateMemberLabelRepoInput): Promise<GroupMember>;
 }
