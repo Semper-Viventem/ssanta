@@ -13,6 +13,7 @@ import type { GroupRepository } from '../ports/group-repository.js';
 import type { InviteEmailRepository } from '../ports/invite-email-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { NotificationSender } from '../ports/notification-sender.js';
+import type { NotificationTargetRepository } from '../ports/notification-target-repository.js';
 import type { QaRepository } from '../ports/qa-repository.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
@@ -125,6 +126,7 @@ export interface ServerDependencies {
   readonly wishlistRepository?: WishlistRepository;
   readonly qaRepository?: QaRepository;
   readonly inviteEmailRepository?: InviteEmailRepository;
+  readonly notificationTargetRepository?: NotificationTargetRepository;
   readonly randomInt?: RandomIntFn;
   readonly inviteTokenCipher?: InviteTokenCipher;
   readonly rateLimiter?: RateLimiter;
@@ -142,6 +144,7 @@ interface ResolvedServerDependencies {
   readonly wishlistRepository: WishlistRepository;
   readonly qaRepository: QaRepository;
   readonly inviteEmailRepository: InviteEmailRepository;
+  readonly notificationTargetRepository?: NotificationTargetRepository;
   readonly randomInt: RandomIntFn;
   readonly inviteTokenCipher: InviteTokenCipher;
   readonly rateLimiter: RateLimiter;
@@ -167,6 +170,9 @@ function resolveDependencies(
     qaRepository: dependencies.qaRepository ?? UNCONFIGURED_QA_REPOSITORY,
     inviteEmailRepository:
       dependencies.inviteEmailRepository ?? UNCONFIGURED_INVITE_EMAIL_REPOSITORY,
+    ...(dependencies.notificationTargetRepository !== undefined
+      ? { notificationTargetRepository: dependencies.notificationTargetRepository }
+      : {}),
     randomInt: dependencies.randomInt ?? defaultRandomInt,
     inviteTokenCipher:
       dependencies.inviteTokenCipher ??
@@ -198,6 +204,9 @@ function decorateServer(server: FastifyInstance, resolved: ResolvedServerDepende
 
 function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencies): void {
   const { appBaseUrl } = d.config;
+  const targetRepo = d.notificationTargetRepository;
+  const notificationTargets =
+    targetRepo !== undefined ? { notificationTargetRepository: targetRepo } : {};
 
   registerHealthRoute(server, d.clock);
   registerMeRoutes(server, {
@@ -235,10 +244,13 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     drawRepository: d.drawRepository,
   });
   registerDrawRoutes(server, {
+    appBaseUrl,
     clock: d.clock,
     tokenVerifier: d.tokenVerifier,
     drawRepository: d.drawRepository,
     randomInt: d.randomInt,
+    notificationSender: d.notificationSender,
+    ...notificationTargets,
   });
   registerWishlistRoutes(server, {
     clock: d.clock,
@@ -246,10 +258,13 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     wishlistRepository: d.wishlistRepository,
   });
   registerQaRoutes(server, {
+    appBaseUrl,
     clock: d.clock,
     tokenVerifier: d.tokenVerifier,
     qaRepository: d.qaRepository,
     rateLimiter: d.rateLimiter,
+    notificationSender: d.notificationSender,
+    ...notificationTargets,
   });
 }
 
