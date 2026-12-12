@@ -13,8 +13,8 @@ web/
 │   ├── styles/theme.css              # Tailwind v4 @theme breakpoints, shell max-width & UI tokens
 │   ├── adapters/
 │   │   ├── firebase-auth.ts          # firebase/app + firebase/auth ONLY (+ HMR-safe emulator connect)
-│   │   ├── http-client.ts            # Shared authenticated JSON/204 client, timeout & Retry-After parsing
-│   │   ├── api-client.ts             # GET/PATCH /api/v1/me typed adapter
+│   │   ├── http-client.ts            # Shared authenticated JSON/204/binary client, timeouts & Retry-After parsing
+│   │   ├── api-client.ts             # GET/PATCH /api/v1/me & PUT/DELETE /api/v1/me/avatar typed adapter
 │   │   ├── groups-client.ts          # Composes all 31 /api/v1/groups* & /api/v1/invites* Zod-validated adapters
 │   │   ├── wishlist-qa-client.ts     # M4 per-group wishlist & anonymous Q&A endpoint methods (5 endpoints)
 │   │   ├── health-client.ts          # GET /api/v1/health Zod HTTP adapter
@@ -22,13 +22,14 @@ web/
 │   ├── routes/
 │   │   └── group-routes.tsx          # Route wrappers (Dashboard, CreateGroup, GroupDetail, Invite, JoinByCode)
 │   ├── state/
-│   │   ├── AuthContext.tsx           # 5-state AuthStatus, registration displayName & locale sync
+│   │   ├── AuthContext.tsx           # 5-state AuthStatus, registration displayName, avatar mutations & locale sync
 │   │   ├── auth-error-keys.ts        # Maps AuthClientError & ApiClientError -> I18nMessageKey
 │   │   ├── formatters.ts             # Locale currency, wishlist price, UTC-safe ISO date & timestamp formatters
 │   │   ├── invite-email-input.ts     # Pure multi-delimiter invite email list parser & shared Zod validator
 │   │   ├── invite-input-parser.ts    # Strict pasted-link extractor & short invite-code parser
 │   │   ├── return-to.ts              # Open-redirect & auth-loop safe returnTo sanitizer
 │   │   ├── use-profile-editor.ts     # Profile draft, client validation, external sync & minimal PATCH
+│   │   ├── use-avatar-upload.ts      # Client-side avatar validation, in-flight lock, uid-switch & unmount guards
 │   │   ├── use-groups-list.ts        # Dashboard GET /api/v1/groups hook with AbortController guard
 │   │   ├── use-create-group-form.ts  # Create Group state, shared validation & initialInvite handoff
 │   │   ├── use-group-detail.ts       # Group detail, Admin invite fetch, history.state scrub, mutations, invite emails & applyDrawCompleted
@@ -55,7 +56,8 @@ web/
 │   │   ├── InvitePreviewCard.tsx     # Shared stateless preview card + 4-branch !canJoin notices
 │   │   ├── InvitePage.tsx            # Centered max-w-2xl A-17 generic unauth prompt & verified link preview/join
 │   │   ├── JoinByCodePage.tsx        # Centered max-w-2xl verified /join code entry form + InvitePreviewCard delegation
-│   │   ├── ProfilePage.tsx / ProfileAvatarPreview.tsx / ProfileNotificationSection.tsx # Centered max-w-2xl profile editor
+│   │   ├── UserAvatar.tsx            # Shared sm/md/lg avatar primitive (AvatarUrlSchema + Festive Initials fallback)
+│   │   ├── ProfilePage.tsx / ProfileAvatarPreview.tsx / ProfileAvatarControls.tsx / ProfileNotificationSection.tsx # Centered max-w-2xl profile editor & avatar upload/removal
 │   │   └── LanguageSwitcher.tsx / HealthStatusBadge.tsx / types.ts
 │   └── App.tsx / main.tsx            # React Router v8 routes (/, /join, /groups/new, /groups/:groupId, /invite/:token, /profile, /auth, /verify-email)
 └── tests/                            # setup.ts, auth/return-to/profile, client/formatters, dashboard/create, group detail, invite emails form, draw hooks, exclusions/draw/reveal UI, wishlist/Q&A client, hooks, UI & integration tests, InvitePage & JoinByCodePage tests
@@ -64,7 +66,7 @@ web/
 ## Key Design Invariants
 
 - **Strict Inward Layering:** `src/App.tsx` and `src/routes/group-routes.tsx` compose `src/ui/` and `src/state/`; `src/state/` calls `src/adapters/`; `src/adapters/` depends on `@ssanta/shared`. Root `eslint.config.mjs` blocks `src/ui/` from importing `src/adapters/` and permanently bans `@ssanta/backend`, `firebase-admin`, `firebase/firestore`, and `firebase/analytics` across `web/src/`.
-- **Firebase Auth-Only Browser Perimeter & Invite Privacy (`A-17`):** Firebase Client SDK usage is strictly limited to `firebase/app` and `firebase/auth`. All persistent profile, group, member, and invite reads/writes go through `@ssanta/backend` (`/api/v1/me`, `/api/v1/groups*`, `/api/v1/invites*`). On `/invite/:token`, unauthenticated visitors see only a generic localized sign-in prompt with zero API calls, and unverified visitors redirect to `/verify-email?returnTo=...` before any invite metadata is fetched; `/join` is strictly gated behind verified authentication (`/auth?returnTo=%2Fjoin` and `/verify-email?returnTo=%2Fjoin`) and submits short invite codes exclusively via `POST` JSON bodies.
+- **Firebase Auth-Only Browser Perimeter & Invite Privacy (`A-17`):** Firebase Client SDK usage is strictly limited to `firebase/app` and `firebase/auth` (zero Firebase Client Storage SDK). All persistent profile, avatar upload/removal, group, member, and invite reads/writes go through `@ssanta/backend` (`/api/v1/me`, `/api/v1/me/avatar`, `/api/v1/groups*`, `/api/v1/invites*`), and uploaded avatars render natively via `<img src="/api/v1/avatars/:avatarId" referrerPolicy="no-referrer" />` inside `<UserAvatar>`. On `/invite/:token`, unauthenticated visitors see only a generic localized sign-in prompt with zero API calls, and unverified visitors redirect to `/verify-email?returnTo=...` before any invite metadata is fetched; `/join` is strictly gated behind verified authentication (`/auth?returnTo=%2Fjoin` and `/verify-email?returnTo=%2Fjoin`) and submits short invite codes exclusively via `POST` JSON bodies.
 - **CSS-Only Responsive Tokens & Desktop Layout:** `src/styles/theme.css` defines `--breakpoint-medium: 37.5rem` (`600px`), `--breakpoint-expanded: 52.5rem` (`840px`), `--breakpoint-wide: 75rem` (`1200px`), and `--container-shell: 80rem` (`1280px`), with `>= 48px` (`min-h-12`) interactive touch targets. Focused auth, feedback, form, profile, and invite views (`AuthPage`, `VerifyEmailPage`, `AuthStatusFeedback`, `CreateGroupPage`, `ProfilePage`, `InvitePage`, `JoinByCodePage`) center at `max-w-2xl`; `DashboardPage` renders a 2-column desktop group grid (`expanded:grid-cols-2`); and `GroupDetailPage` uses a priority-ordered participant workspace (`wide:grid-cols-12` 8/4 split placing assignment, 2-column wishlists, and Q&A beside the expandable `GroupMemberList` with `currentUser` pinned in the 5-row collapsed preview and embedded `GroupInviteCard`) above a visually separated `admin-controls-section` (`expanded:grid-cols-2`).
 - **Typed Localization:** UI components accept `TranslateFn = (key: I18nMessageKey, params?: Readonly<Record<string, string | number>>) => string`, preventing key typos and hardcoded copy while updating synchronously on locale changes.
 - **Ephemeral Admin Match Graph & Secrecy Boundaries:** Disclosed assignment pairs from `POST /api/v1/groups/:groupId/draw/disclose` are gated behind an explicit confirmation dialog on every view, kept strictly in component-local React `useState` inside `useGroupDraw` (never persisted to `localStorage`, `sessionStorage`, URL, or `history.state`), and automatically cleared on hide, re-draw, `activeDrawId`/group change, or unmount. Non-admin `MEMBER` views never render `GroupExclusionsCard` or `GroupDrawCard` and issue zero Admin API calls. Wishlist visibility filtering (`SANTA_ONLY` vs. `EVERYONE`) and anonymous Q&A Santa-identity masking are enforced server-side and reflected cleanly in the UI: non-participating Admins issue zero `/qa/threads` calls and see no wishlist editor controls, external wishlist URLs only render for validated `http://`/`https://` links with `rel="noopener noreferrer" target="_blank"`, and Giftee Q&A panels render strictly the localized `"Your Secret Santa"` alias with zero Santa identity fields.

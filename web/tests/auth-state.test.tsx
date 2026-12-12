@@ -252,3 +252,48 @@ describe('AuthProvider verification, locale, error mapping & MeApiClient', () =>
     expect(unauthFetch).not.toHaveBeenCalled();
   });
 });
+
+describe('AuthProvider avatar mutations', () => {
+  it('updates profile on uploadAvatar/deleteAvatar and ignores stale cross-account avatar mutations', async () => {
+    const uploadedUrl = '/api/v1/avatars/123e4567-e89b-42d3-a456-426614174000';
+    const { authClient, emit } = createFakeAuth();
+    let resolveStaleUpload: ((p: UserProfile) => void) | undefined;
+    const meClient: MeApiClient = {
+      getMyProfile: vi
+        .fn()
+        .mockResolvedValueOnce(profileOf())
+        .mockResolvedValueOnce(profileOf({ uid: 'u2', email: 'b@b.co', displayName: 'Bob' })),
+      updateMyProfile: vi.fn(async () => profileOf()),
+      uploadMyAvatar: vi
+        .fn<MeApiClient['uploadMyAvatar']>()
+        .mockResolvedValueOnce(profileOf({ avatarUrl: uploadedUrl }))
+        .mockImplementationOnce(() => new Promise((r) => (resolveStaleUpload = r))),
+      deleteMyAvatar: vi.fn(async () => profileOf({ avatarUrl: null })),
+    };
+    const { result } = mountAuth(authClient, meClient);
+    emit(USER);
+    await waitFor(() => expect(result.current.status).toBe('authenticated'));
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'a.jpg', { type: 'image/jpeg' });
+    await act(async () => {
+      await result.current.uploadAvatar(file);
+    });
+    expect(result.current.profile?.avatarUrl).toBe(uploadedUrl);
+
+    await act(async () => {
+      await result.current.deleteAvatar();
+    });
+    expect(result.current.profile?.avatarUrl).toBeNull();
+
+    let stalePromise: Promise<UserProfile> | undefined;
+    act(() => void (stalePromise = result.current.uploadAvatar(file)));
+    emit({ uid: 'u2', email: 'b@b.co', emailVerified: true, displayName: 'Bob' });
+    await waitFor(() => expect(result.current.profile?.uid).toBe('u2'));
+    await act(async () => {
+      resolveStaleUpload?.(profileOf({ uid: 'u1', avatarUrl: uploadedUrl }));
+      await stalePromise;
+    });
+    expect(result.current.profile?.uid).toBe('u2');
+    expect(result.current.profile?.avatarUrl).toBeNull();
+  });
+});

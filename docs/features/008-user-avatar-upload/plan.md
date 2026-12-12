@@ -1,6 +1,6 @@
 # Technical Plan: 008 — User Profile Avatar Upload & Management
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web`, `infra` *(Cloud Firestore default-deny `firebase/firestore.rules` and `firebase/firestore.indexes.json` require zero changes — the existing `members` `COLLECTION_GROUP` single-field `uid ASC` override already supports avatar snapshot fan-out, and Cloud Storage is private IAM-only via `firebase-admin/storage` with zero client Storage SDK)*
 
@@ -77,11 +77,11 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
 - [x] `docs/architecture/api-contract.md` (§1.2, §1.3, §1.5, §1.6, §1.7, §3.2, new `PUT /api/v1/me/avatar`, `DELETE /api/v1/me/avatar`, `GET /api/v1/avatars/:avatarId`, and `T-17` in §4).
 - [x] `docs/architecture/data-model.md` (§3 named constants, §4.1 `users/{uid}` internal `avatarStoragePath` + updated `avatarUrl` contract, §4.4 `avatarUrlSnapshot` reference, and new §4.13 Private Cloud Storage `avatars/{avatarId}.webp` layout & IAM security boundary).
 - [x] `docs/features/README.md`, `docs/product/roadmap.md`, and `docs/features/007-email-notifications-and-launch-hardening/{spec,plan}.md` *(M5 marked Complete & live on `https://santa.kulikov.software`; Feature `008` added as `In Review`)*.
-- [ ] Package-level docs updated inside their owning PRs:
+- [x] Package-level docs updated inside their owning PRs:
   - `shared/README.md` & `shared/docs/architecture.md` (PR 1)
-  - `backend/README.md`, `backend/docs/architecture.md`, `infra/README.md` & `infra/docs/architecture.md` (PR 3b)
+  - `backend/README.md`, `backend/docs/architecture.md`, `infra/README.md` & `infra/docs/architecture.md` (PR 3c)
   - `web/README.md` & `web/docs/architecture.md` (PR 5)
-- [ ] Completion changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-implement-feature-008-user-avatar-upload.md`, Feature `008` status -> `Implemented`, and Milestone `M6` Feature `008` status update (PR 5).
+- [x] Completion changelog entry in `docs/changelog/YYYY-MM-DD_HHMM-implement-feature-008-user-avatar-upload.md`, Feature `008` status -> `Implemented`, and Milestone `M6` Feature `008` status update (PR 5).
 
 ## 3. Detailed Design by Module
 
@@ -201,7 +201,7 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
       2. If `existing.avatarUrl !== null || existing.avatarStoragePath !== null || existing.email !== authUser.email`: persist `{ avatarUrl: null, avatarStoragePath: null, ...(emailSync), updatedAt, syncMemberSnapshots: existing.avatarUrl !== null }` via `updateWithMemberSnapshotFanout(...)`.
       3. If `previousStoragePath !== null && avatarStorage !== undefined`: best-effort `avatarStorage.deleteObject(previousStoragePath)` inside `try/catch`.
       4. Validate and return `{ profile: toUserProfileDto(finalStored, authUser.emailVerified) }` via `AvatarMutationResponseSchema`.
-    - `getPublicAvatar(params)`:
+    - `getUploadedAvatar(params)`:
       1. Validate `avatarId` against untrimmed `AvatarIdParamSchema` (`AVATAR_ID_UUID_V4_PATTERN`); if invalid, throw `notFoundError()`.
       2. If `!avatarStorage`, throw `notFoundError()`.
       3. Read `avatars/${avatarId}.webp` via `avatarStorage.getObject(...)`; if `null`, throw `notFoundError()`.
@@ -224,7 +224,7 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
        - Calls `deleteUserAvatar(...)`, sets `Cache-Control: private, no-cache`, returns `200 OK` `{ profile }`.
     3. `GET /api/v1/avatars/:avatarId`:
        - Public (zero auth hook).
-       - Calls `getPublicAvatar(...)`; on `200 OK`, sets:
+       - Calls `getUploadedAvatar(...)`; on `200 OK`, sets:
          - `Content-Type: image/webp`
          - `Cache-Control: public, max-age=31536000, immutable`
          - `Content-Security-Policy: default-src 'none'; sandbox`
@@ -240,8 +240,8 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
   - Validates `avatarUrl` with `AvatarUrlSchema.safeParse(url).success` (accepts both `https://` Google photos and `/api/v1/avatars/{uuid}` paths).
   - Defaults `ariaLabel` to `displayName` for image `alt` and initials `aria-label` (falling back to `fallbackLabel` when blank), enabling Feature `009` dual-name accessibility interop where callers pass `displayName={primary}` (`adminLabel ?? displayName`) for initials alongside `ariaLabel={formatMemberDisplayName(displayName, adminLabel)}` for full accessible naming.
   - Tracks `failedUrl` in local state (`failedUrl === url`), sets `referrerPolicy="no-referrer"`, and renders the deterministic Festive Initials circle (`role="img"`, `aria-label={label}`) on missing, invalid, or failed images.
-  - Migrates all three call sites and removes `web/src/ui/ProfileAvatarPreview.tsx`:
-    - `web/src/ui/ProfilePage.tsx` (`size="lg"`)
+  - Migrates all three call sites to `<UserAvatar>`, keeping `web/src/ui/ProfileAvatarPreview.tsx` as a thin `<UserAvatar size="lg">` wrapper that re-exports `deriveInitials` for backwards compatibility:
+    - `web/src/ui/ProfilePage.tsx` (via `ProfileAvatarPreview` → `<UserAvatar size="lg" />`)
     - `web/src/ui/GroupMemberList.tsx` (`size="sm"`, replaces `MemberAvatar`)
     - `web/src/ui/MyAssignmentCard.tsx` (`size="md"`, `accent="giftee"`, replaces `GifteeAvatar`)
 - **HTTP & API Adapters (`web/src/adapters/http-client.ts`, `web/src/adapters/api-client.ts`):**
@@ -250,12 +250,12 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
     - Export `BinaryRequestOptions<T>` and `authenticatedBinaryRequest<T>(config, options)` sharing token lookup, timeout `AbortController`, `parseErrorResponse`, and JSON response schema validation with `authenticatedJsonRequest` (DRY helper for timeout/fetch/error handling, keeping every function `< 100` lines).
   - `api-client.ts`:
     - Extend `MeApiClient` with:
-      - `uploadMyAvatar(file: Blob, contentType: string, signal?: AbortSignal): Promise<UserProfile>` → `PUT /api/v1/me/avatar` via `authenticatedBinaryRequest` (`AvatarMutationResponseSchema`, `timeoutMs: AVATAR_UPLOAD_TIMEOUT_MS`), returning `res.profile`.
+      - `uploadMyAvatar(file: File | Blob, signal?: AbortSignal): Promise<UserProfile>` → `PUT /api/v1/me/avatar` via `authenticatedBinaryRequest` (`contentType: file.type`, `AvatarMutationResponseSchema`, `timeoutMs: AVATAR_UPLOAD_TIMEOUT_MS`), returning `res.profile`.
       - `deleteMyAvatar(signal?: AbortSignal): Promise<UserProfile>` → `DELETE /api/v1/me/avatar` via `authenticatedJsonRequest` (`AvatarMutationResponseSchema`), returning `res.profile`.
 - **State Management (`web/src/state/AuthContext.tsx`, `web/src/state/use-avatar-upload.ts`):**
-  - `AuthContext.tsx`: add `uploadAvatar(file: Blob, contentType: string): Promise<UserProfile>` and `removeAvatar(): Promise<UserProfile>` to `AuthContextValue`, both invoking `apply(updated)` on success so `AuthContext.profile` refreshes immediately across the app.
+  - `AuthContext.tsx`: add `uploadAvatar(file: File | Blob): Promise<UserProfile>` and `deleteAvatar(): Promise<UserProfile>` to `AuthContextValue`, both invoking `apply(updated)` on success so `AuthContext.profile` refreshes immediately across the app.
   - `web/src/state/use-avatar-upload.ts`:
-    - Dedicated hook `useAvatarUpload(uid, onUpload, onRemove)` returning `{ busy: 'idle' | 'uploading' | 'removing', errorKey, statusKey, selectFile, removeAvatar }`.
+    - Dedicated hook `useAvatarUpload(uid, onUpload, onRemove)` returning `{ busyAction, errorKey, successKey, uploadFile, removeAvatar, clearFeedback }` (`busyAction: 'upload' | 'remove' | null`).
     - Validates `file` client-side BEFORE calling `onUpload`:
       - Checks `AVATAR_ALLOWED_CONTENT_TYPES.includes(file.type.toLowerCase())` → else `'errors.avatarUnsupportedType'`.
       - Checks `file.size > 0` → else `'errors.avatarInvalidImage'`.
@@ -267,7 +267,7 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
     - Upload/Change button (`min-h-12`, `ui-b2`) opening the hidden file input, resetting `event.target.value = ''` after reading `files?.[0]`.
     - Remove photo button (`min-h-12`, secondary rose-tinted destructive outline) shown strictly when `hasAvatar === true`.
     - Localized hint (`profile.avatarUploadHint`), polite status banner (`role="status"`), and inline error alert (`role="alert"`).
-  - `ProfilePage.tsx` & `App.tsx`: wires `useAvatarUpload(p.profile.uid, p.onUploadAvatar, p.onRemoveAvatar)` inside `ProfileRoute` and passes `avatarUpload` to `ProfilePage`.
+  - `ProfilePage.tsx` & `App.tsx`: wires `useAvatarUpload(p.profile.uid, p.onUploadAvatar, p.onDeleteAvatar)` inside `ProfileRoute` and passes `avatarUpload` to `ProfilePage`.
 
 ### 3.4 Firebase Rules, Indexes & Emulator Config (`firebase/`)
 
@@ -321,17 +321,18 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
 
 ## 5. Planned Commit & Stacked PR Plan
 
-All PRs stay strictly under **750 hand-written changed lines**, compile cleanly, and pass 100% of automated checks on their own (`master <- PR 1 <- PR 2 <- PR 3a <- PR 3b <- PR 4 <- PR 5`):
+All PRs stay strictly under **750 hand-written changed lines**, compile cleanly, and pass 100% of automated checks on their own (`master <- PR 1 <- PR 2 <- PR 3a <- PR 3b <- PR 3c <- PR 4 <- PR 5`):
 
 | Stack PR | Conventional Commit / Scope | Primary Files | Est. Lines |
 | --- | --- | --- | --- |
 | **Docs (direct to `master`)** | `docs(features): author Feature 008 avatar upload spec, plan & sync architecture docs` | `docs/features/008-user-avatar-upload/{spec,plan}.md`, `docs/architecture/{api-contract,data-model}.md`, `docs/features/README.md`, `docs/product/roadmap.md`, `docs/features/007-*/{spec,plan}.md` | Docs only |
 | **PR 1** | `feat(shared): add AvatarUrlSchema, avatar constants, error codes & en/ru i18n keys` | `shared/src/domain/constants.ts`, `shared/src/contracts/{common,profile,member,draw,wishlist}.ts`, `shared/src/i18n/locales/{en,ru}.json`, `shared/src/index.ts`, `shared/tests/*`, `shared/{README.md,docs/architecture.md}` | ~320 |
-| **PR 2** | `feat(backend): add sharp avatar processor, GCS storage adapter, error mapping & Alpine CI smoke test` | `backend/package.json`, `package-lock.json` *(retaining glibc + musl optional `sharp`/`libvips` entries)*, `.github/workflows/ci.yml` *(Alpine `sharp` WebP smoke test)*, `backend/src/config/{env,logger}.ts`, `backend/src/adapters/{firebase-admin,sharp-avatar-processor,gcs-avatar-storage}.ts`, `backend/src/ports/{avatar-storage,avatar-image-processor}.ts`, `backend/src/application/app-error.ts`, `backend/src/http/error-mapper.ts`, `backend/tests/*` | ~540 |
-| **PR 3a** | `feat(backend): persist avatarStoragePath & clean up replaced avatars on PATCH /me` | `backend/src/ports/user-profile-repository.ts`, `backend/src/adapters/firestore-user-profile-repository.ts`, `backend/src/application/{user-profile-dto,get-or-bootstrap-user-profile,update-user-profile}.ts`, `backend/src/http/me-route.ts`, repository & existing profile test fixture updates | ~350 |
-| **PR 3b** | `feat(backend): add PUT/DELETE /api/v1/me/avatar, public GET /api/v1/avatars/:avatarId & T-17 tests` | `backend/src/application/avatar-use-cases.ts`, `backend/src/http/{avatar-route,build-server}.ts`, `backend/src/index.ts`, `backend/tests/avatar-api.test.ts` (`T-17`), `backend/{README.md,docs/architecture.md}`, `infra/{README.md,docs/architecture.md}` | ~450 |
-| **PR 4** | `feat(web): extract shared UserAvatar component & add binary avatar API client` | `web/src/ui/UserAvatar.tsx` (delete `ProfileAvatarPreview.tsx`), `web/src/ui/{ProfilePage,GroupMemberList,MyAssignmentCard}.tsx`, `web/src/adapters/{http-client,api-client}.ts`, `web/tests/*` | ~430 |
-| **PR 5** | `feat(web): add profile avatar upload, replace & remove controls` | `web/src/state/{AuthContext,use-avatar-upload}.tsx`, `web/src/ui/{ProfileAvatarControls,ProfilePage}.tsx`, `web/src/App.tsx`, `web/tests/*`, `web/{README.md,docs/architecture.md}`, `docs/changelog/*`, Feature `008` status -> `Implemented` | ~490 |
+| **PR 2** | `feat(backend): add sharp avatar processor, storage ports, error mapping & Alpine CI smoke test` | `eslint.config.mjs`, `backend/package.json`, `package-lock.json` *(retaining glibc + musl optional `sharp`/`libvips` entries)*, `.github/workflows/ci.yml` *(Alpine `sharp` WebP smoke test)*, `backend/src/config/{env,logger}.ts`, `backend/src/adapters/{firebase-admin,sharp-avatar-processor}.ts`, `backend/src/ports/{avatar-storage,avatar-image-processor}.ts`, `backend/src/application/app-error.ts`, `backend/src/http/error-mapper.ts`, `backend/tests/{sharp-avatar-processor,env,logger-redaction,firebase-admin,health}.test.ts` | ~645 |
+| **PR 3a** | `feat(backend): add GCS avatar storage, avatarStoragePath persistence & avatar use cases` | `backend/src/adapters/gcs-avatar-storage.ts`, `backend/src/ports/user-profile-repository.ts`, `backend/src/adapters/firestore-user-profile-repository.ts`, `backend/src/application/{user-profile-dto,get-or-bootstrap-user-profile,update-user-profile,avatar-storage-cleanup,avatar-use-cases}.ts`, `backend/src/http/{me-route,build-server}.ts` *(`avatarStorage` pass-through)*, `backend/tests/support/in-memory-avatar-storage.ts`, `backend/tests/gcs-avatar-storage.test.ts`, repository & existing profile test updates | ~605 |
+| **PR 3b** | `feat(backend): add PUT/DELETE /api/v1/me/avatar, public GET /api/v1/avatars/:avatarId & core T-17 tests` | `backend/src/http/{avatar-route,build-server}.ts`, `backend/src/index.ts`, `backend/tests/avatar-api.test.ts` *(core `T-17`)* | ~665 |
+| **PR 3c** | `test(backend): add avatar hardening tests & sync backend/infra documentation` | `backend/tests/avatar-api-hardening.test.ts` *(rollback, cleanup/storage errors, `503`-before-`415`, headers & Pino redaction)*, `backend/.env.example`, `backend/{README.md,docs/architecture.md}`, `infra/{README.md,docs/architecture.md}` | ~320 |
+| **PR 4** | `feat(web): extract shared UserAvatar component & add binary avatar API client` | `web/src/ui/UserAvatar.tsx`, `web/src/ui/ProfileAvatarPreview.tsx` *(thin `<UserAvatar size="lg">` wrapper)*, `web/src/ui/{GroupMemberList,MyAssignmentCard}.tsx`, `web/src/adapters/{http-client,api-client}.ts`, `web/tests/{UserAvatar,api-client}.test.*` + `MeApiClient` mock stubs | ~675 |
+| **PR 5** | `feat(web): add profile avatar upload, replace & remove controls` | `web/src/state/{AuthContext,use-avatar-upload}.tsx`, `web/src/ui/{ProfileAvatarControls,ProfilePage}.tsx`, `web/src/App.tsx`, `web/tests/*`, `web/{README.md,docs/architecture.md}`, `docs/changelog/*`, Feature `008` status -> `Implemented` | ~675 |
 
 ## 6. Risks & Open Questions
 

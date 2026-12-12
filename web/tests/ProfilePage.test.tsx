@@ -1,5 +1,6 @@
 import {
   I18N_RESOURCES,
+  MAX_AVATAR_UPLOAD_BYTES,
   MAX_DISPLAY_NAME_LENGTH,
   type UpdateProfileRequest,
   type UserProfile,
@@ -27,6 +28,13 @@ const BASE: UserProfile = {
   notificationPrefs: { wishlistUpdates: true, anonymousQa: true },
   createdAt: '2026-12-10T18:00:00.000Z',
   updatedAt: '2026-12-10T18:00:00.000Z',
+};
+const UPLOADED_AVATAR_1 = '/api/v1/avatars/123e4567-e89b-42d3-a456-426614174000';
+const UPLOADED_AVATAR_2 = '/api/v1/avatars/987fcdeb-51a2-43d7-9b10-426614174999';
+const makeFile = (name: string, type: string, size = 128): File => {
+  const file = new File([new Uint8Array(Math.min(size, 16))], name, { type });
+  if (size > 16) Object.defineProperty(file, 'size', { value: size });
+  return file;
 };
 const lbl = (name: string | RegExp) => screen.getByLabelText(name);
 const btn = (name: string) => screen.getByRole('button', { name });
@@ -68,8 +76,14 @@ function renderProfileRoute(overrides: Partial<UserProfile> = {}) {
       };
       return p;
     }),
-    uploadMyAvatar: vi.fn(async () => p),
-    deleteMyAvatar: vi.fn(async () => p),
+    uploadMyAvatar: vi.fn(async () => {
+      p = { ...p, avatarUrl: UPLOADED_AVATAR_1, updatedAt: '2026-12-11T12:00:00.000Z' };
+      return p;
+    }),
+    deleteMyAvatar: vi.fn(async () => {
+      p = { ...p, avatarUrl: null, updatedAt: '2026-12-11T12:05:00.000Z' };
+      return p;
+    }),
   };
   const view = render(
     <I18nextProvider i18n={createWebI18n(p.locale)}>
@@ -189,5 +203,85 @@ describe('ProfilePage save, locale sync, sign-out, and verification states', () 
     await user.click(lbl(new RegExp(en.profile.wishlistUpdatesLabel)));
     await user.click(btn(en.profile.saveButton));
     expect(await screen.findByRole('alert')).toHaveTextContent(en.errors.internalError);
+  });
+});
+
+describe('ProfilePage avatar upload, replace, removal & unsaved draft preservation', () => {
+  it('uploads, replaces, and removes an avatar while preserving unsaved form edits', async () => {
+    const user = userEvent.setup();
+    const { meApiClient } = renderProfileRoute({ avatarUrl: null, emailVerified: false });
+    const nameIn = await screen.findByLabelText(en.profile.displayNameLabel);
+    expect(btn(en.profile.avatarUploadButton)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.profile.avatarRemoveButton })).toBeNull();
+
+    await user.clear(nameIn);
+    await user.type(nameIn, 'Draft Nickname');
+    await user.selectOptions(lbl(en.profile.localeLabel), 'ru');
+    await user.click(lbl(new RegExp(en.profile.wishlistUpdatesLabel)));
+
+    const fileInput = screen.getByTestId('avatar-file-input') as HTMLInputElement;
+    const firstFile = makeFile('holiday.jpg', 'image/jpeg', 512);
+    fireEvent.change(fileInput, { target: { files: [firstFile] } });
+
+    expect(meApiClient.uploadMyAvatar).toHaveBeenCalledWith(firstFile);
+    const uploadedStatus = await screen.findByText(en.profile.avatarUploadedNotice);
+    expect(uploadedStatus).toHaveAttribute('role', 'status');
+    const img1 = screen.getByRole('img', { name: 'Draft Nickname' });
+    expect(img1.tagName).toBe('IMG');
+    expect(img1).toHaveAttribute('src', UPLOADED_AVATAR_1);
+    expect(btn(en.profile.avatarChangeButton)).toBeInTheDocument();
+    expect(btn(en.profile.avatarRemoveButton)).toBeInTheDocument();
+
+    expect(nameIn).toHaveValue('Draft Nickname');
+    expect(lbl(en.profile.localeLabel)).toHaveValue('ru');
+    expect(lbl(new RegExp(en.profile.wishlistUpdatesLabel))).not.toBeChecked();
+    expect(btn(en.profile.saveButton)).toBeEnabled();
+
+    vi.mocked(meApiClient.uploadMyAvatar).mockResolvedValueOnce({
+      ...BASE,
+      emailVerified: false,
+      avatarUrl: UPLOADED_AVATAR_2,
+    });
+    fireEvent.change(fileInput, { target: { files: [makeFile('next.webp', 'image/webp', 256)] } });
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Draft Nickname' })).toHaveAttribute(
+        'src',
+        UPLOADED_AVATAR_2,
+      ),
+    );
+
+    await user.click(btn(en.profile.avatarRemoveButton));
+    expect(meApiClient.deleteMyAvatar).toHaveBeenCalledTimes(1);
+    const removedStatus = await screen.findByText(en.profile.avatarRemovedNotice);
+    expect(removedStatus).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('img', { name: 'Draft Nickname' })).toHaveTextContent('DN');
+    expect(screen.queryByRole('button', { name: en.profile.avatarRemoveButton })).toBeNull();
+    expect(nameIn).toHaveValue('Draft Nickname');
+    expect(lbl(en.profile.localeLabel)).toHaveValue('ru');
+    expect(lbl(new RegExp(en.profile.wishlistUpdatesLabel))).not.toBeChecked();
+  });
+
+  it('rejects invalid files client-side and surfaces localized backend errors in Russian', async () => {
+    const { meApiClient } = renderProfileRoute({ locale: 'ru' });
+    await screen.findByRole('button', { name: ru.profile.avatarUploadButton });
+    const fileInput = screen.getByTestId('avatar-file-input') as HTMLInputElement;
+
+    fireEvent.change(fileInput, { target: { files: [makeFile('x.svg', 'image/svg+xml', 64)] } });
+    expect(screen.getByRole('alert')).toHaveTextContent(ru.errors.avatarUnsupportedType);
+    expect(meApiClient.uploadMyAvatar).not.toHaveBeenCalled();
+
+    fireEvent.change(fileInput, {
+      target: { files: [makeFile('big.png', 'image/png', MAX_AVATAR_UPLOAD_BYTES + 1)] },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(ru.errors.avatarTooLarge);
+    expect(meApiClient.uploadMyAvatar).not.toHaveBeenCalled();
+
+    vi.mocked(meApiClient.uploadMyAvatar).mockRejectedValueOnce(
+      new ApiClientError(503, 'INTERNAL_ERROR', 'errors.avatarStorageNotConfigured'),
+    );
+    fireEvent.change(fileInput, { target: { files: [makeFile('ok.png', 'image/png', 128)] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      ru.errors.avatarStorageNotConfigured,
+    );
   });
 });

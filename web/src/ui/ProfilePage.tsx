@@ -6,8 +6,10 @@ import {
   type UserProfile,
 } from '@ssanta/shared';
 import type { FormEvent, ReactElement } from 'react';
+import type { AvatarUploadState } from '../state/use-avatar-upload';
 import type { ProfileEditorState } from '../state/use-profile-editor';
 import { EmailVerificationBanner } from './EmailVerificationBanner';
+import { ProfileAvatarControls } from './ProfileAvatarControls';
 import { ProfileAvatarPreview } from './ProfileAvatarPreview';
 import { ProfileNotificationSection } from './ProfileNotificationSection';
 import type { TranslateFn } from './types';
@@ -22,6 +24,7 @@ const ERR_CLS = 'ui-msg border-rose-200 bg-rose-50 text-rose-900';
 export interface ProfilePageProps {
   readonly profile: UserProfile;
   readonly editor: ProfileEditorState;
+  readonly avatarUpload: AvatarUploadState;
   readonly onSignOut: () => void;
   readonly t: TranslateFn;
 }
@@ -92,7 +95,13 @@ function ProfileFields({
   );
 }
 
-export function ProfilePage({ profile, editor, onSignOut, t }: ProfilePageProps): ReactElement {
+export function ProfilePage({
+  profile,
+  editor,
+  avatarUpload,
+  onSignOut,
+  t,
+}: ProfilePageProps): ReactElement {
   const { draft, isDirty, saving, savedNotice, errorMessageKey, setField } = editor;
   const onSubmit = (e: FormEvent<HTMLFormElement>): void => (
     e.preventDefault(),
@@ -107,21 +116,30 @@ export function ProfilePage({ profile, editor, onSignOut, t }: ProfilePageProps)
       {!profile.emailVerified && <EmailVerificationBanner t={t} />}
       <section className="ui-card space-y-5">
         <h2 className="text-xl font-semibold">{t('profile.heading')}</h2>
-        <div className="flex flex-wrap items-center gap-4 border-b border-slate-200 pb-5">
-          <ProfileAvatarPreview
-            displayName={draft.displayName.trim() || profile.displayName}
-            avatarUrl={profile.avatarUrl ?? ''}
-            t={t}
-          />
-          <div className="min-w-0 space-y-1">
-            <p className="truncate text-base font-semibold text-slate-900">{profile.displayName}</p>
-            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
-              <span className="break-all">{profile.email}</span>
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge}`}>
-                {t(profile.emailVerified ? 'profile.verifiedBadge' : 'profile.unverifiedBadge')}
-              </span>
+        <div className="space-y-4 border-b border-slate-200 pb-5">
+          <div className="flex flex-wrap items-center gap-4">
+            <ProfileAvatarPreview
+              displayName={draft.displayName.trim() || profile.displayName}
+              avatarUrl={profile.avatarUrl}
+              t={t}
+            />
+            <div className="min-w-0 space-y-1">
+              <p className="truncate text-base font-semibold text-slate-900">
+                {profile.displayName}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                <span className="break-all">{profile.email}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge}`}>
+                  {t(profile.emailVerified ? 'profile.verifiedBadge' : 'profile.unverifiedBadge')}
+                </span>
+              </div>
             </div>
           </div>
+          <ProfileAvatarControls
+            hasAvatar={profile.avatarUrl !== null}
+            avatarUpload={avatarUpload}
+            t={t}
+          />
         </div>
         <form noValidate onSubmit={onSubmit} className="space-y-5">
           <ProfileFields editor={editor} t={t} />

@@ -30,6 +30,8 @@ export interface AuthContextValue extends AuthState {
   readonly refreshVerificationStatus: () => Promise<boolean>;
   readonly retryProfileBootstrap: () => Promise<void>;
   readonly updateProfile: (patch: UpdateProfileRequest) => Promise<UserProfile>;
+  readonly uploadAvatar: (file: File | Blob) => Promise<UserProfile>;
+  readonly deleteAvatar: () => Promise<UserProfile>;
   readonly changeLocale: (nextLocale: Locale) => Promise<void>;
   readonly signOut: () => Promise<void>;
 }
@@ -116,6 +118,16 @@ function createAuthActions(
       if (patch.locale !== undefined && refs.current.sessionUser?.uid === updated.uid) {
         refs.current.onLocaleSync?.(updated.locale);
       }
+      return updated;
+    },
+    uploadAvatar: async (file) => {
+      const updated = await meClient.uploadMyAvatar(file);
+      apply(updated);
+      return updated;
+    },
+    deleteAvatar: async () => {
+      const updated = await meClient.deleteMyAvatar();
+      apply(updated);
       return updated;
     },
     changeLocale: async (nextLocale) => {

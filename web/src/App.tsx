@@ -21,6 +21,7 @@ import {
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { resolveAuthErrorMessageKey } from './state/auth-error-keys';
 import { buildAuthRedirectUrl, sanitizeReturnToPath } from './state/return-to';
+import { useAvatarUpload } from './state/use-avatar-upload';
 import { useProfileEditor } from './state/use-profile-editor';
 import { AppShellLayout } from './ui/AppShellLayout';
 import { AuthPage } from './ui/AuthPage';
@@ -42,11 +43,22 @@ const wrap = (p: Promise<unknown>): Promise<I18nMessageKey | null> => p.then(() 
 function ProfileRoute(p: {
   readonly profile: UserProfile;
   readonly onSave: (patch: UpdateProfileRequest) => Promise<UserProfile>;
+  readonly onUploadAvatar: (file: File) => Promise<UserProfile>;
+  readonly onDeleteAvatar: () => Promise<UserProfile>;
   readonly onSignOut: () => void;
   readonly t: TranslateFn;
 }): ReactElement {
   const editor = useProfileEditor(p.profile, p.onSave);
-  return <ProfilePage profile={p.profile} editor={editor} onSignOut={p.onSignOut} t={p.t} />;
+  const avatarUpload = useAvatarUpload(p.profile.uid, p.onUploadAvatar, p.onDeleteAvatar);
+  return (
+    <ProfilePage
+      profile={p.profile}
+      editor={editor}
+      avatarUpload={avatarUpload}
+      onSignOut={p.onSignOut}
+      t={p.t}
+    />
+  );
 }
 
 function buildAuthActions(auth: ReturnType<typeof useAuth>) {
@@ -94,7 +106,14 @@ function ShellRoutes({
     />
   );
   const profEl = u ? (
-    <ProfileRoute profile={u} onSave={auth.updateProfile} onSignOut={signOut} t={t} />
+    <ProfileRoute
+      profile={u}
+      onSave={auth.updateProfile}
+      onUploadAvatar={auth.uploadAvatar}
+      onDeleteAvatar={auth.deleteAvatar}
+      onSignOut={signOut}
+      t={t}
+    />
   ) : (
     nav(authTo)
   );
