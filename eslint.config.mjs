@@ -14,6 +14,8 @@ const SHARED_RESTRICTED_PATHS = [
   'firebase-admin',
   'google-auth-library',
   'resend',
+  'sharp',
+  'firebase-admin/storage',
   'i18next',
   'react-i18next',
   '@ssanta/web',
@@ -40,6 +42,8 @@ const WEB_RESTRICTED_PATHS = [
   'google-auth-library',
   'fastify',
   'resend',
+  'sharp',
+  'firebase-admin/storage',
   '@ssanta/backend',
   '@ssanta/firebase-rules',
 ];
@@ -62,6 +66,8 @@ const BACKEND_CORE_FORBIDDEN_PATHS = [
   'firebase-admin',
   'google-auth-library',
   'resend',
+  'sharp',
+  'firebase-admin/storage',
 ];
 
 const BACKEND_CORE_FORBIDDEN_PATTERNS = [
@@ -139,6 +145,19 @@ export default tseslint.config(
         'error',
         {
           paths: BACKEND_FORBIDDEN_PATHS,
+          patterns: BACKEND_FORBIDDEN_PATTERNS,
+        },
+      ],
+    },
+  },
+  {
+    files: ['backend/src/**/*.{ts,tsx}', 'backend/scripts/**/*.{ts,tsx}'],
+    ignores: ['backend/src/adapters/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [...BACKEND_FORBIDDEN_PATHS, 'sharp', 'firebase-admin/storage'],
           patterns: BACKEND_FORBIDDEN_PATTERNS,
         },
       ],

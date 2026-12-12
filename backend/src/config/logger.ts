@@ -4,8 +4,10 @@ import type { LogLevel } from './env.js';
 export const REDACTED_LOG_CENSOR = '[REDACTED]';
 
 const API_INVITE_URL_PATTERN = /\/api\/v1\/invites\/(?!code(?:\/|$))[^/?#]+/gi;
+const API_AVATAR_URL_PATTERN = /\/api\/v1\/avatars\/[^/?#]+/gi;
 const WEB_INVITE_URL_PATTERN = /\/invite\/[^/?#]+/gi;
 const REDACTED_API_INVITE_URL = `/api/v1/invites/${REDACTED_LOG_CENSOR}`;
+const REDACTED_API_AVATAR_URL = `/api/v1/avatars/${REDACTED_LOG_CENSOR}`;
 const REDACTED_WEB_INVITE_URL = `/invite/${REDACTED_LOG_CENSOR}`;
 
 const SENSITIVE_HEADER_PATHS = [
@@ -30,6 +32,7 @@ export const SENSITIVE_LOG_FIELDS = [
   'displayNameSnapshot',
   'avatarUrl',
   'avatarUrlSnapshot',
+  'avatarStoragePath',
   'idToken',
   'inviteToken',
   'inviteUrl',
@@ -103,12 +106,16 @@ export function redactInviteUrl(url: string): string {
     .replace(WEB_INVITE_URL_PATTERN, REDACTED_WEB_INVITE_URL);
 }
 
+export function redactRequestUrl(url: string): string {
+  return redactInviteUrl(url).replace(API_AVATAR_URL_PATTERN, REDACTED_API_AVATAR_URL);
+}
+
 function serializeRequest(req: unknown) {
   if (typeof req !== 'object' || req === null) return undefined;
   const request = req as LoggableRequest;
   return {
     method: request.method,
-    url: redactInviteUrl(request.url ?? ''),
+    url: redactRequestUrl(request.url ?? ''),
     hostname: request.hostname,
     remoteAddress: request.ip ?? request.socket?.remoteAddress,
     remotePort: request.socket?.remotePort,

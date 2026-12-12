@@ -277,3 +277,63 @@ describe('internal job OIDC principal pinning', () => {
     }
   });
 });
+
+describe('Firebase Storage env validation', () => {
+  it('parses valid FIREBASE_STORAGE_BUCKET and FIREBASE_STORAGE_EMULATOR_HOST', () => {
+    const config = loadServerConfig({
+      FIREBASE_STORAGE_BUCKET: 'ssanta-7d0b4-avatars',
+      FIREBASE_STORAGE_EMULATOR_HOST: '127.0.0.1:9199',
+    });
+    expect(config).toMatchObject({
+      firebaseProjectId: DEFAULT_FIREBASE_PROJECT_ID,
+      firebaseStorageBucket: 'ssanta-7d0b4-avatars',
+      firebaseStorageEmulatorHost: '127.0.0.1:9199',
+    });
+
+    expect(
+      loadServerConfig({
+        FIREBASE_STORAGE_BUCKET: '   ',
+        FIREBASE_STORAGE_EMULATOR_HOST: '',
+      }),
+    ).not.toHaveProperty('firebaseStorageBucket');
+    expect(
+      loadServerConfig({ FIREBASE_STORAGE_EMULATOR_HOST: '[::1]:9199' })
+        .firebaseStorageEmulatorHost,
+    ).toBe('[::1]:9199');
+  });
+
+  it('rejects malformed FIREBASE_STORAGE_BUCKET and FIREBASE_STORAGE_EMULATOR_HOST values', () => {
+    for (const badBucket of [
+      'ab',
+      'UpperCase-Bucket',
+      'bucket with space',
+      ' leading-space',
+      'bucket/with/slash',
+      'bucket..double.dot',
+      '-starts-with-dash',
+      'ends-with-dash-',
+      'bucket\nline2',
+      '\x00',
+    ]) {
+      expect(() => loadServerConfig({ FIREBASE_STORAGE_BUCKET: badBucket })).toThrow(
+        /FIREBASE_STORAGE_BUCKET/,
+      );
+    }
+
+    for (const badHost of [
+      'http://127.0.0.1:9199',
+      '127.0.0.1',
+      '127.0.0.1:0',
+      '127.0.0.1:65536',
+      '127.0.0.1:09199',
+      '127.0.0.1:9199/path',
+      '127.0.0.1:9199\n',
+      ' 127.0.0.1:9199',
+      '..:9199',
+    ]) {
+      expect(() => loadServerConfig({ FIREBASE_STORAGE_EMULATOR_HOST: badHost })).toThrow(
+        /FIREBASE_STORAGE_EMULATOR_HOST/,
+      );
+    }
+  });
+});
