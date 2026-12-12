@@ -3,6 +3,24 @@ import type { NotificationSender, OutboundEmailMessage } from '../ports/notifica
 
 const RESEND_TRANSPORT = 'resend';
 const SANITIZED_DELIVERY_ERROR = 'Resend email delivery failed';
+const SUPPRESSED_TEST_REASON = 'test_email_domain';
+const TRAILING_DOTS = /\.+$/;
+export const SUPPRESSED_TEST_EMAIL_DOMAINS = ['ssanta.test', 'santa.test'] as const;
+
+export function isSuppressedTestEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  const atIndex = normalized.lastIndexOf('@');
+  if (atIndex <= 0 || atIndex === normalized.length - 1) {
+    return false;
+  }
+  const domain = normalized.slice(atIndex + 1).replace(TRAILING_DOTS, '');
+  if (domain.length === 0 || domain.startsWith('.')) {
+    return false;
+  }
+  return SUPPRESSED_TEST_EMAIL_DOMAINS.some(
+    (blocked) => domain === blocked || domain.endsWith(`.${blocked}`),
+  );
+}
 
 export interface ResendSendPayload {
   readonly from: string;
@@ -66,6 +84,13 @@ export class ResendNotificationSender implements NotificationSender {
       locale: message.locale,
       idempotencyKey: message.idempotencyKey,
     };
+    if (isSuppressedTestEmail(message.to)) {
+      this.logger.info(
+        { ...safeMeta, suppressed: true, suppressedReason: SUPPRESSED_TEST_REASON },
+        'Suppressed outbound Resend email for reserved test domain',
+      );
+      return;
+    }
     let result: ResendSendResult;
     try {
       result = await this.client.emails.send(
