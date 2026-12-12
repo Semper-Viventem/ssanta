@@ -10,6 +10,7 @@ import { createLoggerOptions } from '../config/logger.js';
 import { SystemClock, type Clock } from '../ports/clock.js';
 import type { DrawRepository } from '../ports/draw-repository.js';
 import type { GroupRepository } from '../ports/group-repository.js';
+import type { InviteEmailRepository } from '../ports/invite-email-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { NotificationSender } from '../ports/notification-sender.js';
 import type { QaRepository } from '../ports/qa-repository.js';
@@ -91,6 +92,11 @@ const UNCONFIGURED_QA_REPOSITORY: QaRepository = {
   sendQaMessage: rejectUnconfigured,
 };
 
+const UNCONFIGURED_INVITE_EMAIL_REPOSITORY: InviteEmailRepository = {
+  reserveInviteEmailBatch: rejectUnconfigured,
+  refundInviteEmailBatch: rejectUnconfigured,
+};
+
 const defaultRandomInt: RandomIntFn = (maxExclusive) => cryptoRandomInt(0, maxExclusive);
 
 declare module 'fastify' {
@@ -102,6 +108,7 @@ declare module 'fastify' {
     drawRepository: DrawRepository;
     wishlistRepository: WishlistRepository;
     qaRepository: QaRepository;
+    inviteEmailRepository: InviteEmailRepository;
     inviteTokenCipher: InviteTokenCipher;
     rateLimiter: RateLimiter;
   }
@@ -117,6 +124,7 @@ export interface ServerDependencies {
   readonly drawRepository?: DrawRepository;
   readonly wishlistRepository?: WishlistRepository;
   readonly qaRepository?: QaRepository;
+  readonly inviteEmailRepository?: InviteEmailRepository;
   readonly randomInt?: RandomIntFn;
   readonly inviteTokenCipher?: InviteTokenCipher;
   readonly rateLimiter?: RateLimiter;
@@ -133,6 +141,7 @@ interface ResolvedServerDependencies {
   readonly drawRepository: DrawRepository;
   readonly wishlistRepository: WishlistRepository;
   readonly qaRepository: QaRepository;
+  readonly inviteEmailRepository: InviteEmailRepository;
   readonly randomInt: RandomIntFn;
   readonly inviteTokenCipher: InviteTokenCipher;
   readonly rateLimiter: RateLimiter;
@@ -156,6 +165,8 @@ function resolveDependencies(
     drawRepository: dependencies.drawRepository ?? UNCONFIGURED_DRAW_REPOSITORY,
     wishlistRepository: dependencies.wishlistRepository ?? UNCONFIGURED_WISHLIST_REPOSITORY,
     qaRepository: dependencies.qaRepository ?? UNCONFIGURED_QA_REPOSITORY,
+    inviteEmailRepository:
+      dependencies.inviteEmailRepository ?? UNCONFIGURED_INVITE_EMAIL_REPOSITORY,
     randomInt: dependencies.randomInt ?? defaultRandomInt,
     inviteTokenCipher:
       dependencies.inviteTokenCipher ??
@@ -180,6 +191,7 @@ function decorateServer(server: FastifyInstance, resolved: ResolvedServerDepende
   server.decorate('drawRepository', resolved.drawRepository);
   server.decorate('wishlistRepository', resolved.wishlistRepository);
   server.decorate('qaRepository', resolved.qaRepository);
+  server.decorate('inviteEmailRepository', resolved.inviteEmailRepository);
   server.decorate('inviteTokenCipher', resolved.inviteTokenCipher);
   server.decorate('rateLimiter', resolved.rateLimiter);
 }
@@ -207,7 +219,9 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     tokenVerifier: d.tokenVerifier,
     userProfileRepository: d.userProfileRepository,
     groupRepository: d.groupRepository,
+    inviteEmailRepository: d.inviteEmailRepository,
     inviteTokenCipher: d.inviteTokenCipher,
+    notificationSender: d.notificationSender,
     rateLimiter: d.rateLimiter,
   });
   registerMemberRoutes(server, {
