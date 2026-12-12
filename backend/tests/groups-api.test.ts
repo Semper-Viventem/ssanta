@@ -193,6 +193,7 @@ describe('GET & PATCH /api/v1/groups/:groupId', () => {
     groupRepo.seedMember(group.id, {
       uid: MEMBER.uid,
       displayName: 'Bob',
+      adminLabel: null,
       avatarUrl: null,
       role: 'MEMBER',
       isParticipating: true,

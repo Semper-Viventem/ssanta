@@ -74,7 +74,11 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
     ];
     const { groupId: id, name, description, budgetAmount, budgetCurrency, exchangeDate } = i;
     const f = { id, name, description, budgetAmount, budgetCurrency, exchangeDate };
-    const s = { displayNameSnapshot: i.admin.displayName, avatarUrlSnapshot: i.admin.avatarUrl };
+    const s = {
+      displayNameSnapshot: i.admin.displayName,
+      adminLabel: null,
+      avatarUrlSnapshot: i.admin.avatarUrl,
+    };
     const m = {
       role: 'ADMIN' as const,
       isParticipating: i.isParticipating,

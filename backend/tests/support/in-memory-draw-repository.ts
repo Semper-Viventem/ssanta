@@ -156,7 +156,12 @@ export class InMemoryDrawRepository implements DrawRepository {
     const a = assignments.get(callerUid);
     const gf = a ? g.members.get(a.receiverUid) : undefined;
     if (!a || !gf) throw E.notFoundError();
-    const giftee = { uid: gf.uid, displayName: gf.displayName, avatarUrl: gf.avatarUrl };
+    const giftee = {
+      uid: gf.uid,
+      displayName: gf.displayName,
+      adminLabel: gf.adminLabel,
+      avatarUrl: gf.avatarUrl,
+    };
     const w = this.wishlists.get(`${gid}:${gf.uid}`) ?? null;
     return ok({ drawId, roundNumber, giftee, gifteeWishlistSummary: w, qaThreadId: a.qaThreadId });
   }
@@ -164,7 +169,10 @@ export class InMemoryDrawRepository implements DrawRepository {
     const g = this.admin(gid, uid);
     if (!confirmed) throw E.spoilerConfirmationRequiredError();
     const { drawId, roundNumber, assignments } = this.activeDraw(g);
-    const m = (id: string) => ({ uid: id, displayName: g.members.get(id)!.displayName });
+    const m = (id: string) => {
+      const member = g.members.get(id)!;
+      return { uid: id, displayName: member.displayName, adminLabel: member.adminLabel };
+    };
     const pairs = [...assignments.values()]
       .map((a) => ({ giver: m(a.giverUid), receiver: m(a.receiverUid) }))
       .sort((a, b) => a.giver.displayName.localeCompare(b.giver.displayName));

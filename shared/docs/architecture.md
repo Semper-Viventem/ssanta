@@ -11,9 +11,10 @@ shared/
 ├── src/
 │   ├── domain/
 │   │   ├── enums.ts            # GroupStatus, DrawStatus, FeasibilityDiagnosticKind, AuditEventType, MemberRole, Locale, etc.
-│   │   ├── constants.ts        # Domain limits, matcher bounds, validation regexes, rate-limit bounds, API paths, collections
+│   │   ├── constants.ts        # Domain limits (incl. MAX_MEMBER_ADMIN_LABEL_LENGTH), matcher bounds, validation regexes, rate-limit bounds, API paths, collections
+│   │   ├── member-name.ts      # Pure resolveMemberNameParts & formatMemberDisplayName helpers
 │   │   ├── draw-matcher.ts     # Pure Hopcroft-Karp feasibility, Hall conflict diagnostics & randomized derangement solver
-│   │   └── email-templates.ts  # Pure HTML-escaped, control-char-stripped en/ru transactional email renderers
+│   │   └── email-templates.ts  # Pure HTML-escaped, control-char-stripped en/ru transactional email renderers (Santa-only gifteeAdminLabel)
 │   ├── contracts/
 │   │   ├── common.ts           # 16 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
 │   │   ├── health.ts           # Strict HealthResponseSchema for GET /api/v1/health
@@ -22,7 +23,7 @@ shared/
 │   │   ├── group.ts            # GroupIdParams, GroupSummary, GroupDetail, Create/Update/Archive/Delete schemas
 │   │   ├── invite.ts           # InviteTokenParams, InvitePreview, InviteCredentials, Rotate/Revoke/Toggle schemas
 │   │   ├── invite-code.ts      # normalizeInviteCode, formatInviteCode, InviteCodeSchema & InviteCodeRequestSchema
-│   │   ├── member.ts           # GroupMemberParams, GroupMember, RemoveMember & AdminParticipation schemas
+│   │   ├── member.ts           # GroupMemberParams, MemberAdminLabel, GroupMember, UpdateMemberLabel, RemoveMember & AdminParticipation schemas
 │   │   ├── draw.ts             # Exclusions, FeasibilitySummary, Draw/Redraw, MyAssignment & MatchGraph schemas
 │   │   ├── wishlist.ts         # isValidHttpOrHttpsUrl, PutMyWishlistRequest, Own/Other wishlist & response schemas
 │   │   ├── qa.ts               # GroupQaThreadParams, ListQaMessagesQuery, dual-thread summaries & message schemas
@@ -37,6 +38,7 @@ shared/
     ├── group-contracts.test.ts # Group/invite/member DTOs, path params, calendar date & budget validation
     ├── i18n.test.ts            # en/ru key parity, non-empty values, and locale resolution
     ├── invite-code.test.ts     # Short invite code constants, normalization, formatting & request schemas
+    ├── member-label.test.ts    # Member name formatting, MemberAdminLabel schemas, DTO round-trips & Santa-only email label tests
     ├── notifications.test.ts   # Invite email/digest contracts, en/ru email templates, XSS/CRLF/secrecy guards
     ├── profile.test.ts         # Profile/avatar schemas, AvatarUrl/AvatarIdParam/HTTPS validators & Accept-Language resolver
     └── wishlist-qa-contracts.test.ts # Wishlist URL/price/item schemas, strict Q&A query/message schemas & secrecy guards

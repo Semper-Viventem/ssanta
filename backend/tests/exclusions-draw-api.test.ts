@@ -80,6 +80,7 @@ function ctx(logStream?: DestinationStream) {
       const b = {
         uid: m.uid,
         displayName: m.displayName!,
+        adminLabel: null,
         avatarUrl: null,
         role: 'MEMBER' as const,
       };

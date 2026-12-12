@@ -137,7 +137,7 @@ describe('Wishlist strict response DTOs', () => {
       currency: 'USD',
     };
     const other = {
-      owner: { uid: 'usr_carol', displayName: 'Carol', avatarUrl: null },
+      owner: { uid: 'usr_carol', displayName: 'Carol', adminLabel: null, avatarUrl: null },
       visibility: 'EVERYONE',
       isAssignedGiftee: true,
       items: [],
@@ -222,7 +222,7 @@ describe('Q&A secrecy response DTOs', () => {
       asSanta: {
         threadId: 'thr_s',
         role: 'SANTA',
-        giftee: { uid: 'usr_carol', displayName: 'Carol', avatarUrl: null },
+        giftee: { uid: 'usr_carol', displayName: 'Carol', adminLabel: null, avatarUrl: null },
         status: 'ACTIVE',
         lastMessageAt: ISO_TS,
       },
@@ -232,7 +232,7 @@ describe('Q&A secrecy response DTOs', () => {
     expect(
       shared.ListQaThreadsResponseSchema.safeParse({ asSanta: null, asGiftee: null }).success,
     ).toBe(true);
-    for (const k of ['santaUid', 'uid', 'displayName', 'email', 'avatarUrl']) {
+    for (const k of ['santaUid', 'uid', 'displayName', 'adminLabel', 'email', 'avatarUrl']) {
       expect(shared.GifteeQaThreadSummarySchema.safeParse({ ...asGiftee, [k]: 'x' }).success).toBe(
         false,
       );

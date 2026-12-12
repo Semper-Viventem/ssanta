@@ -23,6 +23,7 @@ const META = {
 const ADM: S.GroupMember = {
   uid: 'u-a',
   displayName: 'Alice Admin',
+  adminLabel: null,
   avatarUrl: 'https://cdn.example/a.png',
   role: 'ADMIN',
   isParticipating: false,

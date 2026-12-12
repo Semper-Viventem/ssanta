@@ -37,7 +37,7 @@ const PREVIEW: S.InvitePreview = {
   alreadyMember: false,
   canJoin: true,
 };
-const MB = { avatarUrl: null, isParticipating: true, joinedAt: TS } as const;
+const MB = { adminLabel: null, avatarUrl: null, isParticipating: true, joinedAt: TS } as const;
 const DETAIL: S.GroupDetail = {
   ...BASE,
   id: 'grp-1',

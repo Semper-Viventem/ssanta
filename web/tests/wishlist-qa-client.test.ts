@@ -25,7 +25,7 @@ const WISHLISTS: S.GetGroupWishlistsResponse = {
   ownWishlist: OWN,
   otherWishlists: [
     {
-      owner: { uid: 'u_b', displayName: 'Bob', avatarUrl: null },
+      owner: { uid: 'u_b', displayName: 'Bob', adminLabel: null, avatarUrl: null },
       visibility: 'SANTA_ONLY',
       isAssignedGiftee: true,
       items: [ITEM],
@@ -37,7 +37,7 @@ const THREADS: S.ListQaThreadsResponse = {
   asSanta: {
     threadId: 'thr_s',
     role: 'SANTA',
-    giftee: { uid: 'u_b', displayName: 'Bob', avatarUrl: null },
+    giftee: { uid: 'u_b', displayName: 'Bob', adminLabel: null, avatarUrl: null },
     status: 'ACTIVE',
     lastMessageAt: TS,
   },

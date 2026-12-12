@@ -28,7 +28,7 @@ const draw = (n: number): S.DrawRoundSummary => ({
 const asg = (n: number, uid: string, displayName: string): S.MyAssignmentResponse => ({
   drawId: `d${n}`,
   roundNumber: n,
-  giftee: { uid, displayName, avatarUrl: null },
+  giftee: { uid, displayName, adminLabel: null, avatarUrl: null },
   gifteeWishlistSummary: null,
   qaThreadId: `t${n}`,
 });
@@ -43,7 +43,10 @@ const G1 = {
   drawId: 'd1',
   roundNumber: 1,
   pairs: [
-    { giver: { uid: 'u1', displayName: 'Alice' }, receiver: { uid: 'u2', displayName: 'Bob' } },
+    {
+      giver: { uid: 'u1', displayName: 'Alice', adminLabel: null },
+      receiver: { uid: 'u2', displayName: 'Bob', adminLabel: null },
+    },
   ],
 };
 const ok = <T,>(v: T) => vi.fn(async () => v);

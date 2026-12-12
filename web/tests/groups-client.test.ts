@@ -18,6 +18,7 @@ const SCHED = { budgetAmount: 50, budgetCurrency: 'USD', exchangeDate: '2026-12-
 const MEMBER: S.GroupMember = {
   uid: 'u_admin',
   displayName: 'Alice',
+  adminLabel: null,
   avatarUrl: null,
   role: 'ADMIN',
   isParticipating: true,
@@ -155,7 +156,12 @@ const M3 = {
   asg: {
     drawId: 'drw_1',
     roundNumber: 1,
-    giftee: { uid: 'u_b', displayName: 'Bob', avatarUrl: 'https://cdn.example/bob.png' },
+    giftee: {
+      uid: 'u_b',
+      displayName: 'Bob',
+      adminLabel: null,
+      avatarUrl: 'https://cdn.example/bob.png',
+    },
     gifteeWishlistSummary: null,
     qaThreadId: 'thr_1',
   },
@@ -163,7 +169,10 @@ const M3 = {
     drawId: 'drw_1',
     roundNumber: 1,
     pairs: [
-      { giver: { uid: 'u_a', displayName: 'Alice' }, receiver: { uid: 'u_b', displayName: 'Bob' } },
+      {
+        giver: { uid: 'u_a', displayName: 'Alice', adminLabel: null },
+        receiver: { uid: 'u_b', displayName: 'Bob', adminLabel: null },
+      },
     ],
   },
 };

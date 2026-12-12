@@ -307,6 +307,7 @@ describe('Invite preview, join, and rate limiting', () => {
     await req('PATCH', `${G}/${group.id}/invite`, 'admin', { inviteEnabled: true });
     const m = {
       displayName: 'F',
+      adminLabel: null,
       avatarUrl: null,
       role: 'MEMBER' as const,
       isParticipating: true,
@@ -409,6 +410,7 @@ describe('Invite code preview, join, validation, and conflicts', () => {
     await req('PATCH', `${G}/${group.id}/invite`, 'admin', { inviteEnabled: true });
     const f = {
       displayName: 'F',
+      adminLabel: null,
       avatarUrl: null,
       role: 'MEMBER' as const,
       isParticipating: true,

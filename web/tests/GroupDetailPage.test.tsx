@@ -17,7 +17,7 @@ const tr: TranslateFn = (k, p) => (p ? i18n.t(k, p) : i18n.t(k));
 const [TS, U] = ['2026-12-10T18:30:00.000Z', 'https://ssanta.example/invite/'] as const;
 const INV = { inviteEnabled: true, hasActiveToken: true, inviteEmailCount: 0, inviteEmailCap: 100 };
 const ARCH = { id: 'g1', status: 'ARCHIVED', preArchiveStatus: 'OPEN', updatedAt: TS } as const;
-const MB = { avatarUrl: null, joinedAt: TS } as const;
+const MB = { adminLabel: null, avatarUrl: null, joinedAt: TS } as const;
 const grp = (o?: Partial<S.GroupDetail>): S.GroupDetail => ({
   id: 'g1',
   name: 'Office Santa',
@@ -78,7 +78,7 @@ const M3_STUBS = () => {
     getMyAssignment: ok({
       drawId: 'd1',
       roundNumber: 1,
-      giftee: { uid: 'u-a', displayName: 'Alice', avatarUrl: null },
+      giftee: { uid: 'u-a', displayName: 'Alice', adminLabel: null, avatarUrl: null },
       gifteeWishlistSummary: null,
       qaThreadId: 't1',
     }),
@@ -407,7 +407,7 @@ describe('GroupDetailPage adaptive layout, merged invite & recovery', () => {
       asSanta: {
         threadId: 't-s',
         role: 'SANTA' as const,
-        giftee: { uid: 'u-b', displayName: 'Bob', avatarUrl: null },
+        giftee: { uid: 'u-b', displayName: 'Bob', adminLabel: null, avatarUrl: null },
         status: 'ACTIVE' as const,
         lastMessageAt: TS,
       },

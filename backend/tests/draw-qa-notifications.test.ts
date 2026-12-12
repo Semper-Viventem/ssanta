@@ -57,7 +57,15 @@ function seedDrawGroup(groupRepo: InMemoryGroupRepository, adminParticipating: b
     displayName: string,
     role: S.MemberRole,
     isParticipating: boolean,
-  ): S.GroupMember => ({ uid, displayName, avatarUrl: null, role, isParticipating, joinedAt: iso });
+  ): S.GroupMember => ({
+    uid,
+    displayName,
+    adminLabel: null,
+    avatarUrl: null,
+    role,
+    isParticipating,
+    joinedAt: iso,
+  });
   const members = new Map<string, S.GroupMember>([
     ['uid-admin', makeMember('uid-admin', 'Admin Observer', 'ADMIN', adminParticipating)],
     ['uid-alice', makeMember('uid-alice', 'Alice Wonderland', 'MEMBER', true)],

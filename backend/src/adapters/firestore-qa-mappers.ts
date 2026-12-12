@@ -80,6 +80,7 @@ export function toSantaQaThreadSummary(
     giftee: {
       uid: gifteeMember.uid,
       displayName: gifteeMember.displayNameSnapshot,
+      adminLabel: gifteeMember.adminLabel,
       avatarUrl: gifteeMember.avatarUrlSnapshot,
     },
     status,

@@ -3,6 +3,7 @@ import { isValidHttpOrHttpsUrl } from '../contracts/wishlist.js';
 import { I18N_RESOURCES, type TranslationBundle } from '../i18n/keys.js';
 import { ASCII_CONTROL_CHAR_PATTERN } from './constants.js';
 import type { Locale } from './enums.js';
+import { formatMemberDisplayName } from './member-name.js';
 
 const CONTROL_CHARS_GLOBAL = new RegExp(ASCII_CONTROL_CHAR_PATTERN.source, 'g');
 const WHITESPACE_RUN_PATTERN = /\s+/g;
@@ -45,6 +46,7 @@ export interface WishlistUpdatedEmailInput {
   readonly locale: Locale;
   readonly groupName: string;
   readonly gifteeDisplayName: string;
+  readonly gifteeAdminLabel?: string | null;
   readonly changeCount: number;
   readonly groupUrl: string;
 }
@@ -60,6 +62,7 @@ export type AnonymousQaEmailInput =
       readonly locale: Locale;
       readonly groupName: string;
       readonly gifteeDisplayName: string;
+      readonly gifteeAdminLabel?: string | null;
       readonly groupUrl: string;
     };
 
@@ -216,6 +219,12 @@ export function renderRedrawReadyEmail(input: RedrawReadyEmailInput): RenderedEm
   return renderRoundEmail(input, I18N_RESOURCES[input.locale].translation.emails.redrawReady);
 }
 
+function formatEmailGifteeName(displayName: string, adminLabel: string | null | undefined): string {
+  const cleanDisplayName = stripControlChars(displayName);
+  const cleanAdminLabel = typeof adminLabel === 'string' ? stripControlChars(adminLabel) : null;
+  return formatMemberDisplayName(cleanDisplayName, cleanAdminLabel);
+}
+
 export function renderWishlistUpdatedEmail(input: WishlistUpdatedEmailInput): RenderedEmail {
   const copy = I18N_RESOURCES[input.locale].translation.emails.wishlistUpdated;
   const count =
@@ -229,7 +238,7 @@ export function renderWishlistUpdatedEmail(input: WishlistUpdatedEmailInput): Re
     ctaUrl: input.groupUrl,
     params: {
       groupName: stripControlChars(input.groupName),
-      gifteeName: stripControlChars(input.gifteeDisplayName),
+      gifteeName: formatEmailGifteeName(input.gifteeDisplayName, input.gifteeAdminLabel),
       count,
     },
   });
@@ -248,6 +257,9 @@ export function renderAnonymousQaMessageEmail(input: AnonymousQaEmailInput): Ren
     ctaUrl: input.groupUrl,
     params: forGiftee
       ? { groupName }
-      : { groupName, gifteeName: stripControlChars(input.gifteeDisplayName) },
+      : {
+          groupName,
+          gifteeName: formatEmailGifteeName(input.gifteeDisplayName, input.gifteeAdminLabel),
+        },
   });
 }

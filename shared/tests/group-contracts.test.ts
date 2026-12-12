@@ -10,7 +10,13 @@ const INV_ON = { inviteEnabled: true, hasActiveToken: true };
 const INV_OFF = { inviteEnabled: false, hasActiveToken: false };
 const INV_META = { ...INV_ON, inviteEmailCount: 0, inviteEmailCap: 100 };
 const CUR = { uid: 'u1', role: 'ADMIN' as const, isParticipating: true };
-const MEMBER = { ...CUR, displayName: 'Alice', avatarUrl: null, joinedAt: TS };
+const MEMBER = {
+  ...CUR,
+  displayName: 'Alice',
+  adminLabel: null,
+  avatarUrl: null,
+  joinedAt: TS,
+};
 const BASE = { id: 'g1', name: 'Winter', status: 'OPEN' as const, ...BUDGET };
 const DETAIL = {
   ...BASE,
@@ -33,7 +39,7 @@ const strictOk = (s: ZodTypeAny, v: Record<string, unknown>) => {
 };
 
 describe('Feature 003 constants, enums, and validators', () => {
-  it('exports limits, paths, pre-archive statuses, and all 14 audit event types', () => {
+  it('exports limits, paths, pre-archive statuses, and all 15 audit event types', () => {
     expect(S.MAX_GROUP_NAME_LENGTH).toBe(100);
     expect(S.MAX_GROUP_DESCRIPTION_LENGTH).toBe(2000);
     expect(S.ISO_CURRENCY_CODE_LENGTH).toBe(3);
@@ -42,7 +48,7 @@ describe('Feature 003 constants, enums, and validators', () => {
     expect(S.GROUPS_ENDPOINT_PATH).toBe('/api/v1/groups');
     expect(S.INVITES_ENDPOINT_PATH).toBe('/api/v1/invites');
     expect(S.PRE_ARCHIVE_GROUP_STATUSES).toEqual(['OPEN', 'DRAWN', 'REDRAW_REQUIRED']);
-    expect(S.AUDIT_EVENT_TYPES).toHaveLength(14);
+    expect(S.AUDIT_EVENT_TYPES).toHaveLength(15);
     S.AUDIT_EVENT_TYPES.forEach((t) => ok(S.AuditEventTypeSchema, t));
     fail(S.AuditEventTypeSchema, 'UNKNOWN_EVENT');
   });

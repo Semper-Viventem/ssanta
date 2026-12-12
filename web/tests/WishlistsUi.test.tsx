@@ -383,7 +383,7 @@ describe('GroupWishlistsCard', () => {
     const reload = vi.fn();
     const otherWishlists: readonly S.OtherWishlist[] = [
       {
-        owner: { uid: 'u2', displayName: 'Carol', avatarUrl: null },
+        owner: { uid: 'u2', displayName: 'Carol', adminLabel: null, avatarUrl: null },
         visibility: 'SANTA_ONLY',
         isAssignedGiftee: true,
         items: [
@@ -399,7 +399,7 @@ describe('GroupWishlistsCard', () => {
         updatedAt: TS,
       },
       {
-        owner: { uid: 'u3', displayName: 'Dave', avatarUrl: null },
+        owner: { uid: 'u3', displayName: 'Dave', adminLabel: null, avatarUrl: null },
         visibility: 'EVERYONE',
         isAssignedGiftee: false,
         items: [],

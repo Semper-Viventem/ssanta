@@ -84,8 +84,8 @@ export function sortMatchGraphPairs(
       const [g, r] = [byUid.get(a.giverUid), byUid.get(a.receiverUid)];
       if (!g || !r) throw new Error('Assignment references missing member');
       return {
-        giver: { uid: g.uid, displayName: g.displayNameSnapshot },
-        receiver: { uid: r.uid, displayName: r.displayNameSnapshot },
+        giver: { uid: g.uid, displayName: g.displayNameSnapshot, adminLabel: g.adminLabel },
+        receiver: { uid: r.uid, displayName: r.displayNameSnapshot, adminLabel: r.adminLabel },
       };
     })
     .sort(

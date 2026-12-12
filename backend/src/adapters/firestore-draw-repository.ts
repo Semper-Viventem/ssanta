@@ -281,6 +281,7 @@ export class FirestoreDrawRepository<
     const giftee = {
       uid: gf.uid,
       displayName: gf.displayNameSnapshot,
+      adminLabel: gf.adminLabel,
       avatarUrl: gf.avatarUrlSnapshot,
     };
     return {

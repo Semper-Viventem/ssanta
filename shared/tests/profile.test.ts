@@ -89,6 +89,7 @@ describe('NotificationPrefsSchema and UserProfileSchema', () => {
         GroupMemberSchema.parse({
           uid: 'user-123',
           displayName: 'Alice',
+          adminLabel: null,
           avatarUrl,
           role: 'MEMBER',
           isParticipating: true,
@@ -99,6 +100,7 @@ describe('NotificationPrefsSchema and UserProfileSchema', () => {
         GifteeSummarySchema.parse({
           uid: 'user-123',
           displayName: 'Alice',
+          adminLabel: null,
           avatarUrl,
         }).avatarUrl,
       ).toBe(avatarUrl);
@@ -106,6 +108,7 @@ describe('NotificationPrefsSchema and UserProfileSchema', () => {
         WishlistOwnerSummarySchema.parse({
           uid: 'user-123',
           displayName: 'Alice',
+          adminLabel: null,
           avatarUrl,
         }).avatarUrl,
       ).toBe(avatarUrl);

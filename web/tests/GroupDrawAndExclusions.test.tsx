@@ -21,6 +21,7 @@ const mem = (
   ({
     uid,
     displayName,
+    adminLabel: null,
     avatarUrl: null,
     role,
     isParticipating,
@@ -80,7 +81,7 @@ const mkAsg = (
 ): S.MyAssignmentResponse => ({
   drawId: `d${n}`,
   roundNumber: n,
-  giftee: { uid, displayName, avatarUrl },
+  giftee: { uid, displayName, adminLabel: null, avatarUrl },
   gifteeWishlistSummary: null,
   qaThreadId: `t${n}`,
 });
@@ -91,8 +92,14 @@ const G1: S.DiscloseMatchGraphResponse = {
   drawId: 'd1',
   roundNumber: 1,
   pairs: [
-    { giver: { uid: 'u-a', displayName: 'Alice' }, receiver: { uid: 'u-c', displayName: 'Carol' } },
-    { giver: { uid: 'u-b', displayName: 'Bob' }, receiver: { uid: 'u-d', displayName: 'Dave' } },
+    {
+      giver: { uid: 'u-a', displayName: 'Alice', adminLabel: null },
+      receiver: { uid: 'u-c', displayName: 'Carol', adminLabel: null },
+    },
+    {
+      giver: { uid: 'u-b', displayName: 'Bob', adminLabel: null },
+      receiver: { uid: 'u-d', displayName: 'Dave', adminLabel: null },
+    },
   ],
 };
 const ok = <T,>(v: T) => vi.fn(async () => v);

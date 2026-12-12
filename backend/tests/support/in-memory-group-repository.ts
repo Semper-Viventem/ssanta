@@ -123,6 +123,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     const now = i.now.toISOString();
     const admin: Shared.GroupMember = {
       ...i.admin,
+      adminLabel: null,
       role: 'ADMIN',
       isParticipating: i.isParticipating,
       joinedAt: now,
@@ -271,7 +272,13 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     if (g.members.size >= Shared.MAX_GROUP_MEMBERS) throw Errors.conflictError('errors.groupFull');
     const joinedAt = now.toISOString();
     g.meta = { ...g.meta, updatedAt: joinedAt };
-    g.members.set(m.uid, { ...m, role: 'MEMBER', isParticipating: true, joinedAt });
+    g.members.set(m.uid, {
+      ...m,
+      adminLabel: null,
+      role: 'MEMBER',
+      isParticipating: true,
+      joinedAt,
+    });
     return ok({ groupId, joined: true, alreadyMember: false });
   }
 

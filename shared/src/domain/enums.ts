@@ -23,6 +23,7 @@ export const AUDIT_EVENT_TYPES = [
   'MATCH_GRAPH_DISCLOSED',
   'GROUP_ARCHIVED',
   'GROUP_UNARCHIVED',
+  'MEMBER_LABEL_UPDATED',
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 export const AuditEventTypeSchema = z.enum(AUDIT_EVENT_TYPES);
