@@ -2,14 +2,14 @@ import {
   DEFAULT_NOTIFICATION_PREFS,
   HttpsUrlSchema,
   MAX_DISPLAY_NAME_LENGTH,
-  UserProfileSchema,
   resolveAcceptLanguageLocale,
   type UserProfile,
 } from '@ssanta/shared';
 import type { Clock } from '../ports/clock.js';
 import type { VerifiedAuthUser } from '../ports/token-verifier.js';
-import type { UserProfileRepository } from '../ports/user-profile-repository.js';
+import type { StoredUserProfile, UserProfileRepository } from '../ports/user-profile-repository.js';
 import { notFoundError } from './app-error.js';
+import { toUserProfileDto } from './user-profile-dto.js';
 
 const FALLBACK_DISPLAY_NAME = 'Secret Santa';
 
@@ -35,9 +35,9 @@ export function sanitizeInitialAvatarUrl(url: string | null): string | null {
   return parsed.success ? parsed.data : null;
 }
 
-export async function getOrBootstrapUserProfile(
+export async function getOrBootstrapStoredUserProfile(
   params: GetOrBootstrapUserProfileParams,
-): Promise<UserProfile> {
+): Promise<StoredUserProfile> {
   const { authUser, acceptLanguageHeader, userProfileRepository, clock } = params;
   const nowIso = clock.now().toISOString();
 
@@ -48,6 +48,7 @@ export async function getOrBootstrapUserProfile(
       email: authUser.email,
       displayName: deriveInitialDisplayName(authUser),
       avatarUrl: sanitizeInitialAvatarUrl(authUser.avatarUrl),
+      avatarStoragePath: null,
       locale: resolveAcceptLanguageLocale(acceptLanguageHeader),
       notificationPrefs: { ...DEFAULT_NOTIFICATION_PREFS },
       createdAt: nowIso,
@@ -65,10 +66,12 @@ export async function getOrBootstrapUserProfile(
     stored = synced;
   }
 
-  const parsed = UserProfileSchema.safeParse({
-    ...stored,
-    emailVerified: authUser.emailVerified,
-  });
-  if (!parsed.success) throw new Error('Invalid user profile response payload');
-  return parsed.data;
+  return stored;
+}
+
+export async function getOrBootstrapUserProfile(
+  params: GetOrBootstrapUserProfileParams,
+): Promise<UserProfile> {
+  const stored = await getOrBootstrapStoredUserProfile(params);
+  return toUserProfileDto(stored, params.authUser.emailVerified);
 }

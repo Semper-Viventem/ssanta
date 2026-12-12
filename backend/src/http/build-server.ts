@@ -8,6 +8,7 @@ import { InMemoryRateLimiter } from '../adapters/in-memory-rate-limiter.js';
 import { AppError } from '../application/app-error.js';
 import type { ServerConfig } from '../config/env.js';
 import { createLoggerOptions } from '../config/logger.js';
+import type { AvatarStorage } from '../ports/avatar-storage.js';
 import { SystemClock, type Clock } from '../ports/clock.js';
 import type { DrawRepository } from '../ports/draw-repository.js';
 import type { GroupRepository } from '../ports/group-repository.js';
@@ -142,6 +143,7 @@ export interface ServerDependencies {
   readonly randomInt?: RandomIntFn;
   readonly inviteTokenCipher?: InviteTokenCipher;
   readonly rateLimiter?: RateLimiter;
+  readonly avatarStorage?: AvatarStorage;
   readonly logger?: FastifyBaseLogger;
 }
 
@@ -162,6 +164,7 @@ interface ResolvedServerDependencies {
   readonly randomInt: RandomIntFn;
   readonly inviteTokenCipher: InviteTokenCipher;
   readonly rateLimiter: RateLimiter;
+  readonly avatarStorage?: AvatarStorage;
 }
 
 function resolveDependencies(
@@ -201,6 +204,9 @@ function resolveDependencies(
       dependencies.inviteTokenCipher ??
       new AesGcmInviteTokenCipher(dependencies.config.inviteTokenEncryptionKey),
     rateLimiter: dependencies.rateLimiter ?? new InMemoryRateLimiter(clock),
+    ...(dependencies.avatarStorage !== undefined
+      ? { avatarStorage: dependencies.avatarStorage }
+      : {}),
   };
 }
 
@@ -237,6 +243,7 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     clock: d.clock,
     tokenVerifier: d.tokenVerifier,
     userProfileRepository: d.userProfileRepository,
+    ...(d.avatarStorage !== undefined ? { avatarStorage: d.avatarStorage } : {}),
   });
   registerGroupRoutes(server, {
     appBaseUrl,
