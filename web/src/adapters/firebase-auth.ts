@@ -1,5 +1,13 @@
 import { getApp, getApps, initializeApp, type FirebaseOptions } from 'firebase/app';
 import * as fbAuth from 'firebase/auth';
+import {
+  POPUP_FALLBACK_REDIRECT_CODES,
+  clearGoogleRedirectPending,
+  consumeGoogleRedirectPending,
+  extractFirebaseErrorCode,
+  isEmbeddedWebView,
+  markGoogleRedirectPending,
+} from './google-oauth-environment';
 
 const DEFAULT_EMULATOR_URL = 'http://127.0.0.1:9099';
 const EMULATOR_OPTIONS: FirebaseOptions = {
@@ -9,6 +17,7 @@ const EMULATOR_OPTIONS: FirebaseOptions = {
   appId: '1:000000000000:web:ssantalocaldev',
 };
 const CONNECTED_EMULATORS = new WeakSet<fbAuth.Auth>();
+const IN_FLIGHT_REDIRECT_RESULTS = new WeakMap<fbAuth.Auth, Promise<AuthSessionUser | null>>();
 const FIREBASE_ERROR_MAP: Readonly<Record<string, AuthErrorCode>> = {
   'auth/invalid-credential': 'invalid-credentials',
   'auth/wrong-password': 'invalid-credentials',
@@ -19,6 +28,11 @@ const FIREBASE_ERROR_MAP: Readonly<Record<string, AuthErrorCode>> = {
   'auth/too-many-requests': 'too-many-requests',
   'auth/popup-closed-by-user': 'popup-closed',
   'auth/cancelled-popup-request': 'popup-closed',
+  'auth/popup-blocked': 'popup-blocked',
+  'auth/operation-not-supported-in-this-environment': 'popup-blocked',
+  'auth/account-exists-with-different-credential': 'account-exists-with-different-credential',
+  'auth/web-storage-unsupported': 'redirect-failed',
+  'auth/unauthorized-domain': 'unauthorized-domain',
   'auth/network-request-failed': 'network-error',
 };
 
@@ -28,6 +42,11 @@ export type AuthErrorCode =
   | 'weak-password'
   | 'too-many-requests'
   | 'popup-closed'
+  | 'popup-blocked'
+  | 'in-app-browser'
+  | 'account-exists-with-different-credential'
+  | 'redirect-failed'
+  | 'unauthorized-domain'
   | 'network-error'
   | 'unknown';
 export type FirebaseAuthEnv = Readonly<Record<string, string | undefined>>;
@@ -50,7 +69,8 @@ export interface AuthSessionUser {
 }
 export interface AuthClient {
   onAuthStateChanged(listener: (user: AuthSessionUser | null) => void): () => void;
-  signInWithGoogle(): Promise<AuthSessionUser>;
+  signInWithGoogle(): Promise<AuthSessionUser | null>;
+  consumeRedirectResult?(): Promise<AuthSessionUser | null>;
   signInWithEmail(email: string, password: string): Promise<AuthSessionUser>;
   registerWithEmail(email: string, password: string, displayName: string): Promise<AuthSessionUser>;
   sendVerificationEmail(): Promise<void>;
@@ -62,11 +82,8 @@ export interface AuthClient {
 
 export function mapFirebaseAuthErrorCode(error: unknown): AuthErrorCode {
   if (error instanceof AuthClientError) return error.code;
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? (error as { readonly code?: unknown }).code
-      : undefined;
-  return typeof code === 'string' ? (FIREBASE_ERROR_MAP[code] ?? 'unknown') : 'unknown';
+  const code = extractFirebaseErrorCode(error);
+  return code ? (FIREBASE_ERROR_MAP[code] ?? 'unknown') : 'unknown';
 }
 
 const toUser = (u: fbAuth.User, name?: string | null): AuthSessionUser => ({
@@ -82,6 +99,66 @@ const runAuthOp = async <T>(op: () => Promise<T>): Promise<T> => {
     throw new AuthClientError(mapFirebaseAuthErrorCode(error));
   }
 };
+
+function createGoogleProvider(): fbAuth.GoogleAuthProvider {
+  const provider = new fbAuth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
+async function signInWithGoogleFlow(auth: fbAuth.Auth): Promise<AuthSessionUser | null> {
+  if (isEmbeddedWebView()) {
+    throw new AuthClientError('in-app-browser');
+  }
+  const provider = createGoogleProvider();
+  try {
+    return toUser((await fbAuth.signInWithPopup(auth, provider)).user);
+  } catch (error: unknown) {
+    const code = extractFirebaseErrorCode(error);
+    if (code && POPUP_FALLBACK_REDIRECT_CODES.has(code)) {
+      markGoogleRedirectPending();
+      try {
+        await fbAuth.signInWithRedirect(auth, provider);
+        return null;
+      } catch (redirectError: unknown) {
+        clearGoogleRedirectPending();
+        throw new AuthClientError(mapFirebaseAuthErrorCode(redirectError));
+      }
+    }
+    throw new AuthClientError(mapFirebaseAuthErrorCode(error));
+  }
+}
+
+async function executeGoogleRedirectResult(auth: fbAuth.Auth): Promise<AuthSessionUser | null> {
+  const hadPendingRedirect = consumeGoogleRedirectPending();
+  let result: fbAuth.UserCredential | null;
+  try {
+    result = await fbAuth.getRedirectResult(auth);
+  } catch (error: unknown) {
+    throw new AuthClientError(mapFirebaseAuthErrorCode(error));
+  }
+  if (result?.user) {
+    return toUser(result.user);
+  }
+  if (hadPendingRedirect && !auth.currentUser) {
+    throw new AuthClientError('redirect-failed');
+  }
+  return null;
+}
+
+function consumeGoogleRedirectResult(auth: fbAuth.Auth): Promise<AuthSessionUser | null> {
+  const inFlight = IN_FLIGHT_REDIRECT_RESULTS.get(auth);
+  if (inFlight) {
+    return inFlight;
+  }
+  const pending = executeGoogleRedirectResult(auth).finally(() => {
+    if (IN_FLIGHT_REDIRECT_RESULTS.get(auth) === pending) {
+      IN_FLIGHT_REDIRECT_RESULTS.delete(auth);
+    }
+  });
+  IN_FLIGHT_REDIRECT_RESULTS.set(auth, pending);
+  return pending;
+}
 
 export function createFirebaseAuthClient(env: FirebaseAuthEnv = import.meta.env ?? {}): AuthClient {
   const useEmu = env['VITE_USE_FIREBASE_EMULATORS'] === 'true';
@@ -103,10 +180,8 @@ export function createFirebaseAuthClient(env: FirebaseAuthEnv = import.meta.env 
   }
   return {
     onAuthStateChanged: (cb) => fbAuth.onAuthStateChanged(auth, (u) => cb(u ? toUser(u) : null)),
-    signInWithGoogle: () =>
-      runAuthOp(async () =>
-        toUser((await fbAuth.signInWithPopup(auth, new fbAuth.GoogleAuthProvider())).user),
-      ),
+    signInWithGoogle: () => signInWithGoogleFlow(auth),
+    consumeRedirectResult: () => consumeGoogleRedirectResult(auth),
     signInWithEmail: (email, password) =>
       runAuthOp(async () =>
         toUser((await fbAuth.signInWithEmailAndPassword(auth, email, password)).user),
