@@ -1,13 +1,15 @@
-import { randomInt as cryptoRandomInt } from 'node:crypto';
+import { randomInt as cryptoRandomInt, randomUUID } from 'node:crypto';
 import type { RandomIntFn } from '@ssanta/shared';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { AesGcmInviteTokenCipher } from '../adapters/aes-gcm-invite-token-cipher.js';
 import { ConsoleNotificationSender } from '../adapters/console-notification-sender.js';
 import { GoogleOidcTokenVerifier } from '../adapters/google-oidc-token-verifier.js';
 import { InMemoryRateLimiter } from '../adapters/in-memory-rate-limiter.js';
+import { SharpAvatarProcessor } from '../adapters/sharp-avatar-processor.js';
 import { AppError } from '../application/app-error.js';
 import type { ServerConfig } from '../config/env.js';
 import { createLoggerOptions } from '../config/logger.js';
+import type { AvatarImageProcessor } from '../ports/avatar-image-processor.js';
 import type { AvatarStorage } from '../ports/avatar-storage.js';
 import { SystemClock, type Clock } from '../ports/clock.js';
 import type { DrawRepository } from '../ports/draw-repository.js';
@@ -23,6 +25,7 @@ import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
 import type { WishlistDigestSweeperRepository } from '../ports/wishlist-digest-sweeper-repository.js';
 import type { WishlistRepository } from '../ports/wishlist-repository.js';
+import { registerAvatarRoutes } from './avatar-route.js';
 import { registerDrawRoutes } from './draw-route.js';
 import { registerErrorHandling } from './error-mapper.js';
 import { registerExclusionRoutes } from './exclusions-route.js';
@@ -144,6 +147,8 @@ export interface ServerDependencies {
   readonly inviteTokenCipher?: InviteTokenCipher;
   readonly rateLimiter?: RateLimiter;
   readonly avatarStorage?: AvatarStorage;
+  readonly avatarImageProcessor?: AvatarImageProcessor;
+  readonly generateAvatarId?: () => string;
   readonly logger?: FastifyBaseLogger;
 }
 
@@ -165,6 +170,8 @@ interface ResolvedServerDependencies {
   readonly inviteTokenCipher: InviteTokenCipher;
   readonly rateLimiter: RateLimiter;
   readonly avatarStorage?: AvatarStorage;
+  readonly avatarImageProcessor: AvatarImageProcessor;
+  readonly generateAvatarId: () => string;
 }
 
 function resolveDependencies(
@@ -207,6 +214,8 @@ function resolveDependencies(
     ...(dependencies.avatarStorage !== undefined
       ? { avatarStorage: dependencies.avatarStorage }
       : {}),
+    avatarImageProcessor: dependencies.avatarImageProcessor ?? new SharpAvatarProcessor(),
+    generateAvatarId: dependencies.generateAvatarId ?? (() => randomUUID()),
   };
 }
 
@@ -232,6 +241,25 @@ function decorateServer(server: FastifyInstance, resolved: ResolvedServerDepende
   server.decorate('rateLimiter', resolved.rateLimiter);
 }
 
+function registerProfileRoutes(server: FastifyInstance, d: ResolvedServerDependencies): void {
+  const storageOption = d.avatarStorage !== undefined ? { avatarStorage: d.avatarStorage } : {};
+  registerMeRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    userProfileRepository: d.userProfileRepository,
+    ...storageOption,
+  });
+  registerAvatarRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    userProfileRepository: d.userProfileRepository,
+    avatarImageProcessor: d.avatarImageProcessor,
+    rateLimiter: d.rateLimiter,
+    generateAvatarId: d.generateAvatarId,
+    ...storageOption,
+  });
+}
+
 function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencies): void {
   const { appBaseUrl } = d.config;
   const targetRepo = d.notificationTargetRepository;
@@ -239,12 +267,7 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     targetRepo !== undefined ? { notificationTargetRepository: targetRepo } : {};
 
   registerHealthRoute(server, d.clock);
-  registerMeRoutes(server, {
-    clock: d.clock,
-    tokenVerifier: d.tokenVerifier,
-    userProfileRepository: d.userProfileRepository,
-    ...(d.avatarStorage !== undefined ? { avatarStorage: d.avatarStorage } : {}),
-  });
+  registerProfileRoutes(server, d);
   registerGroupRoutes(server, {
     appBaseUrl,
     clock: d.clock,
