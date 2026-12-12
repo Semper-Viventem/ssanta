@@ -57,11 +57,36 @@ function GoogleSignInButton(p: {
   );
 }
 
-export function AuthPage(p: {
-  readonly actions: AuthPageActions;
+function AuthTabList(p: {
+  readonly activeView: View;
+  readonly onSelect: (next: View) => void;
   readonly t: TranslateFn;
 }): ReactElement {
-  const { actions: a, t } = p;
+  return (
+    <div role="tablist" className="flex gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
+      {TABS.map(([id, k]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={p.activeView === id}
+          onClick={() => p.onSelect(id)}
+          className={tabCls(p.activeView === id)}
+        >
+          {p.t(k)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function AuthPage(p: {
+  readonly actions: AuthPageActions;
+  readonly externalError?: I18nMessageKey | null;
+  readonly onClearExternalError?: () => void;
+  readonly t: TranslateFn;
+}): ReactElement {
+  const { actions: a, externalError = null, onClearExternalError, t } = p;
   const [view, setView] = useState<View>('sign-in');
   const [err, setErr] = useState<I18nMessageKey | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,6 +95,7 @@ export function AuthPage(p: {
   const go = (next: View): void => {
     setView(next);
     setErr(null);
+    onClearExternalError?.();
     setSent(false);
   };
   const run = async (op: () => AuthRes, onOk?: () => void): Promise<void> => {
@@ -77,6 +103,7 @@ export function AuthPage(p: {
     busyRef.current = true;
     setBusy(true);
     setErr(null);
+    onClearExternalError?.();
     try {
       const key = await op();
       if (key) setErr(key);
@@ -97,11 +124,12 @@ export function AuthPage(p: {
     );
   const onGoogle = () => void run(a.google);
   const heading = t(view === 'register' ? 'auth.registerHeading' : 'auth.signInHeading');
+  const activeErr = err ?? externalError;
   return (
     <section className="ui-card mx-auto w-full max-w-2xl space-y-5">
-      {err && (
+      {activeErr && (
         <div role="alert" className="ui-msg border-rose-200 bg-rose-50 text-rose-900">
-          {t(err)}
+          {t(activeErr)}
         </div>
       )}
       {view === 'reset' ? (
@@ -114,23 +142,7 @@ export function AuthPage(p: {
         />
       ) : (
         <>
-          <div
-            role="tablist"
-            className="flex gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1"
-          >
-            {TABS.map(([id, k]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={view === id}
-                onClick={() => go(id)}
-                className={tabCls(view === id)}
-              >
-                {t(k)}
-              </button>
-            ))}
-          </div>
+          <AuthTabList activeView={view} onSelect={go} t={t} />
           <h2 className="text-xl font-semibold">{heading}</h2>
           <GoogleSignInButton disabled={busy} onClick={onGoogle} label={t('auth.googleSignIn')} />
           <div className="flex items-center gap-3 text-xs font-medium uppercase text-slate-500">

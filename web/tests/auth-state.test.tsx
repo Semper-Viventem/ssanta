@@ -1,6 +1,6 @@
 import { ME_ENDPOINT_PATH, type UserProfile } from '@ssanta/shared';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClientError, createMeApiClient, type MeApiClient } from '../src/adapters/api-client';
 import {
@@ -206,20 +206,39 @@ describe('AuthProvider verification, locale, error mapping & MeApiClient', () =>
     expect(meClient.updateMyProfile).toHaveBeenCalledWith({ locale: 'ru' });
   });
 
-  it('maps all 7 Firebase Auth error codes and enforces MeApiClient contract', async () => {
-    const cases: ReadonlyArray<[string, AuthErrorCode, string]> = [
+  it('maps all 12 Firebase Auth error codes and enforces MeApiClient contract', async () => {
+    const firebaseCases: ReadonlyArray<[string, AuthErrorCode, string]> = [
       ['auth/invalid-credential', 'invalid-credentials', 'auth.errors.invalidCredentials'],
       ['auth/email-already-in-use', 'email-already-in-use', 'auth.errors.emailAlreadyInUse'],
       ['auth/weak-password', 'weak-password', 'auth.errors.weakPassword'],
       ['auth/too-many-requests', 'too-many-requests', 'auth.errors.tooManyRequests'],
       ['auth/popup-closed-by-user', 'popup-closed', 'auth.errors.popupClosed'],
+      ['auth/popup-blocked', 'popup-blocked', 'auth.errors.popupBlocked'],
+      [
+        'auth/operation-not-supported-in-this-environment',
+        'popup-blocked',
+        'auth.errors.popupBlocked',
+      ],
+      [
+        'auth/account-exists-with-different-credential',
+        'account-exists-with-different-credential',
+        'auth.errors.accountExistsWithDifferentCredential',
+      ],
+      ['auth/unauthorized-domain', 'unauthorized-domain', 'auth.errors.unauthorizedDomain'],
+      ['auth/web-storage-unsupported', 'redirect-failed', 'auth.errors.redirectFailed'],
       ['auth/network-request-failed', 'network-error', 'auth.errors.networkError'],
       ['auth/unrecognized-code', 'unknown', 'auth.errors.unknown'],
     ];
-    for (const [raw, code, key] of cases) {
+    for (const [raw, code, key] of firebaseCases) {
       expect(mapFirebaseAuthErrorCode({ code: raw, message: 'raw' })).toBe(code);
       expect(resolveAuthErrorMessageKey(new AuthClientError(code))).toBe(key);
     }
+    expect(resolveAuthErrorMessageKey(new AuthClientError('in-app-browser'))).toBe(
+      'auth.errors.inAppBrowser',
+    );
+    expect(resolveAuthErrorMessageKey(new AuthClientError('redirect-failed'))).toBe(
+      'auth.errors.redirectFailed',
+    );
     expect(resolveAuthErrorMessageKey(new Error('raw'))).toBe('common.unexpectedError');
 
     const token = async () => 'jwt-1';
@@ -295,5 +314,117 @@ describe('AuthProvider avatar mutations', () => {
     });
     expect(result.current.profile?.uid).toBe('u2');
     expect(result.current.profile?.avatarUrl).toBeNull();
+  });
+});
+
+describe('AuthProvider redirect result error surfacing', () => {
+  it('surfaces consumeRedirectResult errors safely across onAuthStateChanged(null) and clears via clearAuthError', async () => {
+    const { authClient, emit } = createFakeAuth();
+    let rejectRedirect: ((error: unknown) => void) | undefined;
+    const clientWithRedirect: AuthClient = {
+      ...authClient,
+      consumeRedirectResult: vi.fn(
+        () => new Promise<AuthSessionUser | null>((_resolve, reject) => (rejectRedirect = reject)),
+      ),
+    };
+    const meClient: MeApiClient = {
+      getMyProfile: vi.fn(async () => profileOf()),
+      updateMyProfile: vi.fn(async () => profileOf()),
+      ...AVATAR_STUBS(),
+    };
+    const { result } = mountAuth(clientWithRedirect, meClient);
+    await act(async () => {
+      rejectRedirect?.(new AuthClientError('redirect-failed'));
+    });
+    await waitFor(() => expect(result.current.authErrorKey).toBe('auth.errors.redirectFailed'));
+
+    emit(null);
+    expect(result.current.status).toBe('unauthenticated');
+    expect(result.current.authErrorKey).toBe('auth.errors.redirectFailed');
+
+    act(() => result.current.clearAuthError());
+    expect(result.current.authErrorKey).toBeNull();
+  });
+
+  it('clears authErrorKey when a signed-in user arrives and ignores late redirect errors after sign-in', async () => {
+    const { authClient, emit } = createFakeAuth();
+    const clientWithImmediateError: AuthClient = {
+      ...authClient,
+      consumeRedirectResult: vi.fn(async () => {
+        throw new AuthClientError('account-exists-with-different-credential');
+      }),
+    };
+    const meClient: MeApiClient = {
+      getMyProfile: vi.fn(async () => profileOf()),
+      updateMyProfile: vi.fn(async () => profileOf()),
+      ...AVATAR_STUBS(),
+    };
+    const first = mountAuth(clientWithImmediateError, meClient);
+    await waitFor(() =>
+      expect(first.result.current.authErrorKey).toBe(
+        'auth.errors.accountExistsWithDifferentCredential',
+      ),
+    );
+    emit(USER);
+    await waitFor(() => expect(first.result.current.status).toBe('authenticated'));
+    expect(first.result.current.authErrorKey).toBeNull();
+    first.unmount();
+
+    const secondAuth = createFakeAuth();
+    let rejectLate: ((error: unknown) => void) | undefined;
+    const clientWithLateError: AuthClient = {
+      ...secondAuth.authClient,
+      consumeRedirectResult: vi.fn(
+        () => new Promise<AuthSessionUser | null>((_resolve, reject) => (rejectLate = reject)),
+      ),
+    };
+    const second = mountAuth(clientWithLateError, meClient);
+    secondAuth.emit(USER);
+    await waitFor(() => expect(second.result.current.status).toBe('authenticated'));
+    await act(async () => {
+      rejectLate?.(new AuthClientError('redirect-failed'));
+    });
+    expect(second.result.current.authErrorKey).toBeNull();
+  });
+});
+
+describe('AuthProvider StrictMode redirect deduplication', () => {
+  it('deduplicates single-shot consumeRedirectResult across React StrictMode double-mount and preserves authErrorKey', async () => {
+    const { authClient, emit } = createFakeAuth();
+    let pendingMarker = true;
+    const consumeRedirectResult = vi.fn(async () => {
+      const hadMarker = pendingMarker;
+      pendingMarker = false;
+      if (hadMarker) {
+        throw new AuthClientError('redirect-failed');
+      }
+      return null;
+    });
+    const clientWithSingleShotRedirect: AuthClient = {
+      ...authClient,
+      consumeRedirectResult,
+    };
+    const meClient: MeApiClient = {
+      getMyProfile: vi.fn(async () => profileOf()),
+      updateMyProfile: vi.fn(async () => profileOf()),
+      ...AVATAR_STUBS(),
+    };
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <StrictMode>
+        <AuthProvider authClient={clientWithSingleShotRedirect} meClient={meClient}>
+          {children}
+        </AuthProvider>
+      </StrictMode>
+    );
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.authErrorKey).toBe('auth.errors.redirectFailed'));
+    expect(consumeRedirectResult).toHaveBeenCalledTimes(1);
+
+    emit(null);
+    expect(result.current.status).toBe('unauthenticated');
+    expect(result.current.authErrorKey).toBe('auth.errors.redirectFailed');
+
+    act(() => result.current.clearAuthError());
+    expect(result.current.authErrorKey).toBeNull();
   });
 });

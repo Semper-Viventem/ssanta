@@ -22,6 +22,8 @@ interface AuthState {
   readonly profileErrorKey: I18nMessageKey | null;
 }
 export interface AuthContextValue extends AuthState {
+  readonly authErrorKey: I18nMessageKey | null;
+  readonly clearAuthError: () => void;
   readonly signInWithGoogle: () => Promise<void>;
   readonly signInWithEmail: (email: string, password: string) => Promise<void>;
   readonly registerWithEmail: (email: string, password: string, name: string) => Promise<void>;
@@ -47,7 +49,13 @@ interface AuthRefs {
   sessionUser: AuthSessionUser | null;
   onLocaleSync: ((locale: Locale) => void) | undefined;
 }
+interface RedirectConsumeState {
+  readonly client: AuthClient;
+  readonly promise: Promise<AuthSessionUser | null>;
+  handled: boolean;
+}
 type StateSetter = Dispatch<SetStateAction<AuthState>>;
+type ErrorKeySetter = Dispatch<SetStateAction<I18nMessageKey | null>>;
 type BootstrapFn = (u: AuthSessionUser, expectedName?: string) => Promise<UserProfile | null>;
 const makeState = (
   status: AuthStatus,
@@ -62,8 +70,9 @@ function createAuthActions(
   meClient: MeApiClient,
   refs: { current: AuthRefs },
   setState: StateSetter,
+  setAuthErrorKey: ErrorKeySetter,
   bootstrap: BootstrapFn,
-): Omit<AuthContextValue, keyof AuthState> {
+): Omit<AuthContextValue, keyof AuthState | 'authErrorKey'> {
   const apply = (profile: UserProfile): void => {
     if (refs.current.sessionUser?.uid === profile.uid) {
       setState((p) =>
@@ -76,6 +85,7 @@ function createAuthActions(
     setState(makeState('unauthenticated'));
   };
   return {
+    clearAuthError: () => setAuthErrorKey(null),
     signInWithGoogle: async () => void (await authClient.signInWithGoogle()),
     signInWithEmail: async (e, p) => void (await authClient.signInWithEmail(e, p)),
     registerWithEmail: async (email, password, displayName) => {
@@ -139,9 +149,51 @@ function createAuthActions(
       refs.current.registrationInFlight = false;
       refs.current.sessionUser = null;
       await authClient.signOut();
+      setAuthErrorKey(null);
       setState(makeState('unauthenticated'));
     },
   };
+}
+
+function useConsumeRedirectResult(
+  authClient: AuthClient,
+  refs: { readonly current: AuthRefs },
+  setAuthErrorKey: ErrorKeySetter,
+): void {
+  const redirectRef = useRef<RedirectConsumeState | null>(null);
+  useEffect(() => {
+    if (!authClient.consumeRedirectResult) {
+      redirectRef.current = null;
+      return;
+    }
+    let active = true;
+    if (redirectRef.current?.client !== authClient) {
+      redirectRef.current = {
+        client: authClient,
+        promise: authClient.consumeRedirectResult(),
+        handled: false,
+      };
+    }
+    const entry = redirectRef.current;
+    void entry.promise.then(
+      () => {
+        if (active) {
+          entry.handled = true;
+        }
+      },
+      (error: unknown) => {
+        if (active && !entry.handled) {
+          entry.handled = true;
+          if (!refs.current.sessionUser) {
+            setAuthErrorKey(resolveAuthErrorMessageKey(error, 'auth.errors.unknown'));
+          }
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [authClient, refs, setAuthErrorKey]);
 }
 
 export function AuthProvider({
@@ -151,6 +203,7 @@ export function AuthProvider({
   children,
 }: AuthProviderProps): ReactElement {
   const [state, setState] = useState<AuthState>(() => makeState('initializing'));
+  const [authErrorKey, setAuthErrorKey] = useState<I18nMessageKey | null>(null);
   const refs = useRef<AuthRefs>({
     registrationInFlight: false,
     requestId: 0,
@@ -189,20 +242,26 @@ export function AuthProvider({
       if (!nextUser) {
         refs.current.requestId += 1;
         setState(makeState('unauthenticated'));
-      } else if (refs.current.registrationInFlight)
-        setState(makeState('loading-profile', nextUser));
-      else void bootstrap(nextUser);
+      } else {
+        setAuthErrorKey(null);
+        if (refs.current.registrationInFlight) setState(makeState('loading-profile', nextUser));
+        else void bootstrap(nextUser);
+      }
     });
     return () => {
       active = false;
       unsubscribe();
     };
   }, [authClient, bootstrap]);
+  useConsumeRedirectResult(authClient, refs, setAuthErrorKey);
   const actions = useMemo(
-    () => createAuthActions(authClient, meClient, refs, setState, bootstrap),
+    () => createAuthActions(authClient, meClient, refs, setState, setAuthErrorKey, bootstrap),
     [authClient, bootstrap, meClient],
   );
-  const value = useMemo<AuthContextValue>(() => ({ ...state, ...actions }), [actions, state]);
+  const value = useMemo<AuthContextValue>(
+    () => ({ ...state, authErrorKey, ...actions }),
+    [actions, authErrorKey, state],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
