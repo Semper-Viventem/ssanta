@@ -27,6 +27,7 @@ const mem = (
   ({
     uid,
     displayName,
+    adminLabel: null,
     avatarUrl: null,
     role,
     isParticipating,
@@ -81,7 +82,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
     getMyAssignment: ok({
       drawId: 'd1',
       roundNumber: 1,
-      giftee: { uid: 'u-c', displayName: 'Carol', avatarUrl: null },
+      giftee: { uid: 'u-c', displayName: 'Carol', adminLabel: null, avatarUrl: null },
       gifteeWishlistSummary: { itemCount: 2, visibility: 'SANTA_ONLY', updatedAt: TS },
       qaThreadId: 't-s-1',
     }),
@@ -89,7 +90,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
       ownWishlist: null,
       otherWishlists: [
         {
-          owner: { uid: 'u-c', displayName: 'Carol', avatarUrl: null },
+          owner: { uid: 'u-c', displayName: 'Carol', adminLabel: null, avatarUrl: null },
           visibility: 'SANTA_ONLY',
           isAssignedGiftee: true,
           items: [
@@ -126,7 +127,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
       asSanta: {
         threadId: 't-s-1',
         role: 'SANTA',
-        giftee: { uid: 'u-c', displayName: 'Carol', avatarUrl: null },
+        giftee: { uid: 'u-c', displayName: 'Carol', adminLabel: null, avatarUrl: null },
         status: 'ACTIVE',
         lastMessageAt: TS,
       },
@@ -233,7 +234,7 @@ describe('GroupDetailRoute Wishlists & Q&A secrecy, empty states & i18n', () => 
         ownWishlist: null,
         otherWishlists: [
           {
-            owner: { uid: 'u-d', displayName: 'Dave', avatarUrl: null },
+            owner: { uid: 'u-d', displayName: 'Dave', adminLabel: null, avatarUrl: null },
             visibility: 'EVERYONE',
             isAssignedGiftee: false,
             items: [],
@@ -254,7 +255,7 @@ describe('GroupDetailRoute Wishlists & Q&A secrecy, empty states & i18n', () => 
       getMyAssignment: ok({
         drawId: 'd1',
         roundNumber: 1,
-        giftee: { uid: 'u-c', displayName: 'Carol', avatarUrl: null },
+        giftee: { uid: 'u-c', displayName: 'Carol', adminLabel: null, avatarUrl: null },
         gifteeWishlistSummary: null,
         qaThreadId: 't-s-1',
       }),
@@ -268,7 +269,7 @@ describe('GroupDetailRoute Wishlists & Q&A secrecy, empty states & i18n', () => 
       getMyAssignment: ok({
         drawId: 'd1',
         roundNumber: 1,
-        giftee: { uid: 'u-c', displayName: 'Carol', avatarUrl: null },
+        giftee: { uid: 'u-c', displayName: 'Carol', adminLabel: null, avatarUrl: null },
         gifteeWishlistSummary: { itemCount: 0, visibility: 'SANTA_ONLY', updatedAt: TS },
         qaThreadId: 't-s-1',
       }),

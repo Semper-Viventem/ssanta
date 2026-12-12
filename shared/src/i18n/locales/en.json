@@ -234,7 +234,18 @@
     "adminParticipationOptOutNote": "Switching off participation removes your exclusions while preserving your draft wishlist privately.",
     "adminParticipationRedrawConfirmBody": "Changing Admin participation on a drawn group invalidates current assignments and requires a re-draw.",
     "showAllButton": "Show all {{count}} members",
-    "showFewerButton": "Show fewer"
+    "showFewerButton": "Show fewer",
+    "editLabelButton": "Edit label",
+    "editLabelAriaLabel": "Edit group label for {{name}}",
+    "labelInputLabel": "Group label (optional)",
+    "labelInputPlaceholder": "e.g. Alex (Design)",
+    "labelInputHint": "Visible only in this group. Does not change their profile name or affect the draw.",
+    "labelCharCount": "{{count}} / {{max}}",
+    "labelSaveButton": "Save label",
+    "labelSavingButton": "Saving...",
+    "labelClearButton": "Clear label",
+    "labelSavedNotice": "Group label updated.",
+    "labelClearedNotice": "Group label cleared."
   },
   "exclusions": {
     "sectionTitle": "Gift exclusions",
@@ -422,7 +433,8 @@
     "avatarInvalidImage": "This image could not be processed. Please choose a valid JPEG, PNG, or WebP photo.",
     "avatarStorageNotConfigured": "Profile photo uploads are temporarily unavailable.",
     "payloadTooLarge": "The uploaded payload is too large.",
-    "unsupportedMediaType": "Unsupported media type."
+    "unsupportedMediaType": "Unsupported media type.",
+    "memberAdminLabelInvalid": "Group label must be 60 characters or fewer and cannot contain control characters."
   },
   "emails": {
     "brandName": "Secret Santa",

@@ -76,7 +76,12 @@ export class InMemoryWishlistRepository implements WishlistRepository {
       const isAssignedGiftee = assignedGifteeUid === member.uid;
       if (rec.visibility === 'EVERYONE' || isAssignedGiftee) {
         otherWishlists.push({
-          owner: { uid: member.uid, displayName: member.displayName, avatarUrl: member.avatarUrl },
+          owner: {
+            uid: member.uid,
+            displayName: member.displayName,
+            adminLabel: member.adminLabel,
+            avatarUrl: member.avatarUrl,
+          },
           visibility: rec.visibility,
           isAssignedGiftee,
           items: rec.items.map(stripItemTimestamps),

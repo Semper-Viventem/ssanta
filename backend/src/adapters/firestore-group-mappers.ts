@@ -81,6 +81,7 @@ const StoredMemberSchema = z.object({
   uid: Str,
   groupId: Str,
   displayNameSnapshot: z.string().trim().min(1),
+  adminLabel: Shared.MemberAdminLabelSchema.nullable().optional().default(null),
   avatarUrlSnapshot: NullStr,
   role: Shared.MemberRoleSchema,
   isParticipating: z.boolean(),
@@ -151,6 +152,7 @@ export function sortGroupMembers(members: readonly StoredMemberDocument[]): Shar
   return [...members].sort(cmp).map((m) => ({
     uid: m.uid,
     displayName: m.displayNameSnapshot,
+    adminLabel: m.adminLabel,
     avatarUrl: m.avatarUrlSnapshot,
     role: m.role,
     isParticipating: m.isParticipating,

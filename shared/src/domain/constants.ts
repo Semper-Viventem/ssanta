@@ -46,6 +46,7 @@ export const MAX_FIRESTORE_DOC_ID_LENGTH = 128;
 export const MAX_INVITE_TOKEN_PARAM_LENGTH = 256;
 
 export const MAX_DISPLAY_NAME_LENGTH = 80;
+export const MAX_MEMBER_ADMIN_LABEL_LENGTH = 60;
 export const MAX_AVATAR_URL_LENGTH = 2048;
 export const AVATAR_ALLOWED_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type AvatarAllowedContentType = (typeof AVATAR_ALLOWED_CONTENT_TYPES)[number];

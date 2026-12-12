@@ -178,7 +178,13 @@ describe('seedTestMembers & cleanupSeededMembers', () => {
       notificationPrefs: prefs,
     };
     profiles.set(realUid, { ...profile, createdAt: iso, updatedAt: iso });
-    const member = { ...base, role: 'MEMBER' as const, isParticipating: true, joinedAt: iso };
+    const member = {
+      ...base,
+      adminLabel: null,
+      role: 'MEMBER' as const,
+      isParticipating: true,
+      joinedAt: iso,
+    };
     groupRepository.seedMember(GROUP_ID, member);
 
     const res = await Lib.cleanupSeededMembers(deps, { runId: 'c1', groupId: GROUP_ID });

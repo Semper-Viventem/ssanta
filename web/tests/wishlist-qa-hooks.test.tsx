@@ -28,7 +28,7 @@ const OWN2: S.OwnWishlist = {
   updatedAt: TS2,
 };
 const OTHER: S.OtherWishlist = {
-  owner: { uid: 'u2', displayName: 'Bob', avatarUrl: null },
+  owner: { uid: 'u2', displayName: 'Bob', adminLabel: null, avatarUrl: null },
   visibility: 'SANTA_ONLY',
   isAssignedGiftee: true,
   items: [{ id: 'i3', title: 'Scarf', url: null, notes: null, approxPrice: null, currency: null }],
@@ -49,7 +49,7 @@ const THREADS_R1: S.ListQaThreadsResponse = {
   asSanta: {
     threadId: 't-s-1',
     role: 'SANTA',
-    giftee: { uid: 'u2', displayName: 'Bob', avatarUrl: null },
+    giftee: { uid: 'u2', displayName: 'Bob', adminLabel: null, avatarUrl: null },
     status: 'ACTIVE',
     lastMessageAt: TS1,
   },
@@ -65,7 +65,7 @@ const THREADS_R2: S.ListQaThreadsResponse = {
   asSanta: {
     threadId: 't-s-2',
     role: 'SANTA',
-    giftee: { uid: 'u3', displayName: 'Carol', avatarUrl: null },
+    giftee: { uid: 'u3', displayName: 'Carol', adminLabel: null, avatarUrl: null },
     status: 'ACTIVE',
     lastMessageAt: null,
   },

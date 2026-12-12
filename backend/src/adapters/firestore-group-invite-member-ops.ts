@@ -194,7 +194,11 @@ export function joinGroupByHash<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
     if (g.memberCount >= Shared.MAX_GROUP_MEMBERS) throw Errors.conflictError('errors.groupFull');
 
     const [ts, memberCount] = [Timestamp.fromDate(now), g.memberCount + 1];
-    const snap = { displayNameSnapshot: member.displayName, avatarUrlSnapshot: member.avatarUrl };
+    const snap = {
+      displayNameSnapshot: member.displayName,
+      adminLabel: null,
+      avatarUrlSnapshot: member.avatarUrl,
+    };
     const doc = { uid: member.uid, groupId: g.id, ...snap, role: 'MEMBER', isParticipating: true };
     tx.set(mRef, { ...doc, joinedAt: ts, updatedAt: ts });
     tx.update(ref, { memberCount, updatedAt: ts });

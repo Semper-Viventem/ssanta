@@ -234,7 +234,18 @@
     "adminParticipationOptOutNote": "Отключение участия удалит ваши исключения, но сохранит черновик вашего вишлиста приватно.",
     "adminParticipationRedrawConfirmBody": "Изменение участия администратора после жеребьёвки аннулирует текущие назначения и потребует пережеребьёвки.",
     "showAllButton": "Показать всех участников ({{count}})",
-    "showFewerButton": "Свернуть список"
+    "showFewerButton": "Свернуть список",
+    "editLabelButton": "Изменить пометку",
+    "editLabelAriaLabel": "Изменить групповую пометку для {{name}}",
+    "labelInputLabel": "Групповая пометка (необязательно)",
+    "labelInputPlaceholder": "напр. Алексей (Дизайн)",
+    "labelInputHint": "Видна только в этой группе. Не меняет имя профиля и не влияет на жеребьёвку.",
+    "labelCharCount": "{{count}} / {{max}}",
+    "labelSaveButton": "Сохранить",
+    "labelSavingButton": "Сохранение...",
+    "labelClearButton": "Очистить",
+    "labelSavedNotice": "Групповая пометка обновлена.",
+    "labelClearedNotice": "Групповая пометка удалена."
   },
   "exclusions": {
     "sectionTitle": "Исключения для пар",
@@ -422,7 +433,8 @@
     "avatarInvalidImage": "Не удалось обработать изображение. Выберите корректное фото в формате JPEG, PNG или WebP.",
     "avatarStorageNotConfigured": "Загрузка фото профиля временно недоступна.",
     "payloadTooLarge": "Размер отправляемых данных слишком велик.",
-    "unsupportedMediaType": "Неподдерживаемый формат данных."
+    "unsupportedMediaType": "Неподдерживаемый формат данных.",
+    "memberAdminLabelInvalid": "Групповая пометка должна содержать не более 60 символов и не может содержать управляющие символы."
   },
   "emails": {
     "brandName": "Тайный Санта",

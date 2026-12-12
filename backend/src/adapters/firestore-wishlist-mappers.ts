@@ -177,6 +177,7 @@ export function toOtherWishlist(
     owner: {
       uid: owner.uid,
       displayName: owner.displayNameSnapshot,
+      adminLabel: owner.adminLabel,
       avatarUrl: owner.avatarUrlSnapshot,
     },
     visibility: doc.visibility,

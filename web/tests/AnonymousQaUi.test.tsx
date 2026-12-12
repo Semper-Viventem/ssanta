@@ -62,7 +62,7 @@ const mkQa = (o?: Partial<GroupQaState>): GroupQaState => ({
   asSanta: {
     threadId: 't-santa',
     role: 'SANTA',
-    giftee: { uid: 'u2', displayName: 'Carol', avatarUrl: null },
+    giftee: { uid: 'u2', displayName: 'Carol', adminLabel: null, avatarUrl: null },
     status: 'ACTIVE',
     lastMessageAt: TS,
   },

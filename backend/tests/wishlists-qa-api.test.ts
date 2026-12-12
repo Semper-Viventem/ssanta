@@ -92,6 +92,7 @@ function setupServer(logStream?: DestinationStream) {
       groupRepo.seedMember(gid, {
         uid: m.uid,
         displayName: m.displayName!,
+        adminLabel: null,
         avatarUrl: null,
         role: 'MEMBER',
         isParticipating: true,

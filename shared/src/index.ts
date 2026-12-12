@@ -1,5 +1,6 @@
 export * from './domain/enums.js';
 export * from './domain/constants.js';
+export * from './domain/member-name.js';
 export * from './domain/draw-matcher.js';
 export * from './domain/email-templates.js';
 export * from './i18n/keys.js';

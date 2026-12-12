@@ -113,7 +113,12 @@ export class InMemoryQaRepository implements QaRepository {
           ? {
               threadId: santaTh.id,
               role: 'SANTA',
-              giftee: { uid: gf.uid, displayName: gf.displayName, avatarUrl: gf.avatarUrl },
+              giftee: {
+                uid: gf.uid,
+                displayName: gf.displayName,
+                adminLabel: gf.adminLabel,
+                avatarUrl: gf.avatarUrl,
+              },
               status,
               lastMessageAt: santaTh.lastMessageAt,
             }

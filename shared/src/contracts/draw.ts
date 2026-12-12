@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { MAX_DISPLAY_NAME_LENGTH } from '../domain/constants.js';
 import * as E from '../domain/enums.js';
 import * as V from './group-validation.js';
+import { MemberAdminLabelSchema } from './member.js';
 import { AvatarUrlSchema } from './profile.js';
 
 const Id = V.NonEmptyId;
@@ -63,6 +64,7 @@ export const DrawRoundSummarySchema = strict({
 export const GifteeSummarySchema = strict({
   uid: Id,
   displayName: Name,
+  adminLabel: MemberAdminLabelSchema.nullable(),
   avatarUrl: AvatarUrlSchema.nullable(),
 });
 export const GifteeWishlistSummarySchema = strict({
@@ -79,7 +81,11 @@ export const MyAssignmentResponseSchema = strict({
 export const DiscloseMatchGraphRequestSchema = strict({
   confirmSpoilSurprise: confirmTrue('errors.spoilerConfirmationRequired'),
 });
-export const MatchGraphMemberSchema = strict({ uid: Id, displayName: Name });
+export const MatchGraphMemberSchema = strict({
+  uid: Id,
+  displayName: Name,
+  adminLabel: MemberAdminLabelSchema.nullable(),
+});
 export const MatchGraphPairSchema = strict({
   giver: MatchGraphMemberSchema,
   receiver: MatchGraphMemberSchema,

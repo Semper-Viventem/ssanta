@@ -116,6 +116,7 @@ describe('GroupMemberList and MyAssignmentCard uploaded avatar delegation', () =
     const member: S.GroupMember = {
       uid: 'u1',
       displayName: 'Alice Admin',
+      adminLabel: null,
       avatarUrl: VALID_UPLOADED_URL,
       role: 'ADMIN',
       isParticipating: true,
@@ -154,7 +155,12 @@ describe('GroupMemberList and MyAssignmentCard uploaded avatar delegation', () =
           assignment: {
             drawId: 'd1',
             roundNumber: 1,
-            giftee: { uid: 'u2', displayName: 'Carol Claus', avatarUrl: SECOND_UPLOADED_URL },
+            giftee: {
+              uid: 'u2',
+              displayName: 'Carol Claus',
+              adminLabel: null,
+              avatarUrl: SECOND_UPLOADED_URL,
+            },
             gifteeWishlistSummary: { itemCount: 2, visibility: 'EVERYONE', updatedAt: TS },
             qaThreadId: 'qa-1',
           },

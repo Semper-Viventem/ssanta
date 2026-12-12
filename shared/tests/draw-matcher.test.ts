@@ -136,7 +136,7 @@ describe('Feature 005 strict draw & exclusion contracts', () => {
       reasonCode: null,
       diagnostic: null,
     };
-    const giftee = { uid: 'u2', displayName: 'Bob', avatarUrl: null };
+    const giftee = { uid: 'u2', displayName: 'Bob', adminLabel: null, avatarUrl: null };
     const assign = { drawId: 'd1', roundNumber: 1, giftee, qaThreadId: 'thr_1' };
     const wl = { itemCount: 3, visibility: 'SANTA_ONLY', updatedAt: TS };
     const sum = {
@@ -148,8 +148,8 @@ describe('Feature 005 strict draw & exclusion contracts', () => {
       drawnAt: TS,
     };
     const pair = {
-      giver: { uid: 'u1', displayName: 'Alice' },
-      receiver: { uid: 'u2', displayName: 'Bob' },
+      giver: { uid: 'u1', displayName: 'Alice', adminLabel: null },
+      receiver: { uid: 'u2', displayName: 'Bob', adminLabel: null },
     };
     expect(S.MAX_REJECTION_SAMPLING_ATTEMPTS).toBe(256);
     S.DRAW_STATUSES.forEach((v) => expect(S.DrawStatusSchema.safeParse(v).success).toBe(true));
