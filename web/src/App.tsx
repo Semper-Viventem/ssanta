@@ -120,7 +120,12 @@ function ShellRoutes({
   const authEl = u ? (
     nav(u.emailVerified ? ret : authVerify)
   ) : (
-    <AuthPage actions={buildAuthActions(auth)} t={t} />
+    <AuthPage
+      actions={buildAuthActions(auth)}
+      externalError={auth.authErrorKey}
+      onClearExternalError={auth.clearAuthError}
+      t={t}
+    />
   );
   const body = busy ? (
     <AuthStatusFeedback kind="loading" t={t} />

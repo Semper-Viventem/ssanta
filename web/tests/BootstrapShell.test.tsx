@@ -55,7 +55,12 @@ const makeProfile = (locale = 'en'): UserProfile => ({
   updatedAt: '2026-12-10T18:00:00.000Z',
 });
 
-function renderApp(opts: { path?: string; locale?: string; signedIn?: boolean }) {
+function renderApp(opts: {
+  path?: string;
+  locale?: string;
+  signedIn?: boolean;
+  consumeRedirectResult?: AuthClient['consumeRedirectResult'];
+}) {
   let cbRef: ((u: AuthSessionUser | null) => void) | null = null;
   let cur: AuthSessionUser | null = opts.signedIn ? ALICE : null;
   let profile = makeProfile(opts.locale);
@@ -66,6 +71,7 @@ function renderApp(opts: { path?: string; locale?: string; signedIn?: boolean })
   const authClient: AuthClient = {
     onAuthStateChanged: vi.fn((cb) => ((cbRef = cb), cb(cur), () => (cbRef = null))),
     signInWithGoogle: vi.fn(async () => (emit(ALICE), ALICE)),
+    ...(opts.consumeRedirectResult ? { consumeRedirectResult: opts.consumeRedirectResult } : {}),
     signInWithEmail: vi.fn(async () => (emit(ALICE), ALICE)),
     registerWithEmail: vi.fn(async (email, _pw, displayName) => {
       const u = { uid: 'u2', email, emailVerified: false, displayName };
@@ -428,5 +434,34 @@ describe('Auth, verification, and routing flows', () => {
     await user.click(btn(en.common.retry));
     await screen.findByText(en.dashboard.emptyTitle);
     expect(screen.getByText('Welcome, Alice')).toBeInTheDocument();
+  });
+});
+
+describe('Google redirect error alert on AuthPage', () => {
+  it('displays redirect-failed alert on AuthPage and clears it on tab switch or retry', async () => {
+    const user = userEvent.setup();
+    const first = renderApp({
+      path: '/auth',
+      consumeRedirectResult: vi.fn(async () => {
+        throw new AuthClientError('redirect-failed');
+      }),
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(en.auth.errors.redirectFailed);
+
+    await user.click(screen.getByRole('tab', { name: en.auth.registerTab }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    first.unmount();
+
+    const second = renderApp({
+      path: '/auth',
+      consumeRedirectResult: vi.fn(async () => {
+        throw new AuthClientError('redirect-failed');
+      }),
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.auth.errors.redirectFailed);
+    vi.mocked(second.authClient.signInWithGoogle).mockResolvedValueOnce(null);
+    await user.click(screen.getByRole('button', { name: en.auth.googleSignIn }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
