@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  isSuppressedTestEmail,
   ResendNotificationSender,
   type ResendEmailClient,
   type ResendSendOptions,
@@ -57,6 +58,77 @@ describe('ResendNotificationSender', () => {
       category: 'GROUP_INVITE',
       locale: 'en',
       idempotencyKey: SAMPLE_MESSAGE.idempotencyKey,
+    });
+  });
+});
+
+describe('ResendNotificationSender reserved test-domain suppression', () => {
+  it('suppresses ssanta.test and santa.test test accounts without calling Resend or logging PII', async () => {
+    const suppressedAddresses = [
+      'test-santa-2b4372-01@ssanta.test',
+      'bob@santa.test',
+      '  Carol@SANTA.TEST.  ',
+      'bot@sub.ssanta.test',
+      'qa@staging.santa.test',
+    ];
+    for (const to of suppressedAddresses) {
+      expect(isSuppressedTestEmail(to)).toBe(true);
+    }
+    for (const allowed of [
+      'alice@secret.test',
+      'alice@mysanta.test',
+      'alice@notssanta.test',
+      'alice@santa.kulikov.software',
+      'alice@example.com',
+      'missing-at-sign',
+      'trailing-at@',
+      '@santa.test',
+      'alice@.santa.test',
+    ]) {
+      expect(isSuppressedTestEmail(allowed)).toBe(false);
+    }
+
+    const capture = createMemoryLogCapture();
+    const send = vi.fn();
+    const sender = new ResendNotificationSender({
+      fromAddress: FROM_ADDRESS,
+      client: { emails: { send } },
+      logger: createLogger('info', capture.stream),
+    });
+
+    await sender.sendEmail({
+      ...SAMPLE_MESSAGE,
+      category: 'REDRAW_READY',
+      to: 'test-santa-2b4372-01@ssanta.test',
+    });
+    await sender.sendEmail({
+      ...SAMPLE_MESSAGE,
+      category: 'DRAW_READY',
+      to: 'qa.user@santa.test',
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    const rawLogs = capture.readRaw();
+    expect(rawLogs).not.toContain('test-santa-2b4372-01@ssanta.test');
+    expect(rawLogs).not.toContain('qa.user@santa.test');
+    expect(rawLogs).not.toContain('Secret Club');
+    expect(rawLogs).not.toContain('rawTokenSecret');
+    expect(capture.readEntries()).toHaveLength(2);
+    expect(capture.readEntries()[0]).toMatchObject({
+      transport: 'resend',
+      category: 'REDRAW_READY',
+      locale: 'en',
+      idempotencyKey: SAMPLE_MESSAGE.idempotencyKey,
+      suppressed: true,
+      suppressedReason: 'test_email_domain',
+    });
+    expect(capture.readEntries()[1]).toMatchObject({
+      transport: 'resend',
+      category: 'DRAW_READY',
+      locale: 'en',
+      idempotencyKey: SAMPLE_MESSAGE.idempotencyKey,
+      suppressed: true,
+      suppressedReason: 'test_email_domain',
     });
   });
 });
