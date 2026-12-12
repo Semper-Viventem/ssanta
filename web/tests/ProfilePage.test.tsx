@@ -68,6 +68,8 @@ function renderProfileRoute(overrides: Partial<UserProfile> = {}) {
       };
       return p;
     }),
+    uploadMyAvatar: vi.fn(async () => p),
+    deleteMyAvatar: vi.fn(async () => p),
   };
   const view = render(
     <I18nextProvider i18n={createWebI18n(p.locale)}>

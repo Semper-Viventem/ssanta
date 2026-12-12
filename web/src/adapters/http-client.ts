@@ -6,6 +6,7 @@ import {
 } from '@ssanta/shared';
 
 export const API_REQUEST_TIMEOUT_MS = 10_000;
+export const AVATAR_UPLOAD_TIMEOUT_MS = 20_000;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NO_CONTENT = 204;
 const RETRY_AFTER_HEADER = 'Retry-After';
@@ -36,6 +37,25 @@ export interface VoidRequestOptions {
 
 export interface JsonRequestOptions<T> extends VoidRequestOptions {
   readonly schema: ResponseSchema<T>;
+}
+
+export interface BinaryRequestOptions<T> {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly body: Blob;
+  readonly contentType?: string | undefined;
+  readonly schema: ResponseSchema<T>;
+  readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+interface RawAuthenticatedRequestOptions {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly contentType?: string | undefined;
+  readonly rawBody?: BodyInit | undefined;
+  readonly timeoutMs: number;
+  readonly signal?: AbortSignal | undefined;
 }
 
 export class ApiClientError extends Error {
@@ -79,9 +99,22 @@ async function parseErrorResponse(response: Response): Promise<ApiClientError> {
   return unexpectedPayloadError(response.status, retryAfter);
 }
 
+async function parseJsonResponse<T>(response: Response, schema: ResponseSchema<T>): Promise<T> {
+  if (response.status === HTTP_NO_CONTENT) throw unexpectedPayloadError(response.status);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw unexpectedPayloadError(response.status);
+  }
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) throw unexpectedPayloadError(response.status);
+  return parsed.data;
+}
+
 async function executeAuthenticatedRequest(
   config: AuthenticatedHttpConfig,
-  options: VoidRequestOptions,
+  options: RawAuthenticatedRequestOptions,
 ): Promise<Response> {
   const token = (await config.getIdToken())?.trim();
   if (!token) {
@@ -92,16 +125,16 @@ async function executeAuthenticatedRequest(
   const forwardAbort = (): void => controller.abort();
   if (options.signal?.aborted) forwardAbort();
   else options.signal?.addEventListener('abort', forwardAbort, { once: true });
-  const timer = setTimeout(forwardAbort, API_REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(forwardAbort, options.timeoutMs);
   try {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       Authorization: `Bearer ${token}`,
       ...(config.getLocale ? { 'Accept-Language': config.getLocale() } : {}),
-      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.contentType ? { 'Content-Type': options.contentType } : {}),
     };
     const init: RequestInit = { method: options.method, headers, signal: controller.signal };
-    if (options.body !== undefined) init.body = JSON.stringify(options.body);
+    if (options.rawBody !== undefined) init.body = options.rawBody;
     const response = await exec(options.path, init);
     if (!response.ok) throw await parseErrorResponse(response);
     return response;
@@ -115,22 +148,43 @@ export async function authenticatedJsonRequest<T>(
   config: AuthenticatedHttpConfig,
   options: JsonRequestOptions<T>,
 ): Promise<T> {
-  const response = await executeAuthenticatedRequest(config, options);
-  if (response.status === HTTP_NO_CONTENT) throw unexpectedPayloadError(response.status);
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw unexpectedPayloadError(response.status);
-  }
-  const parsed = options.schema.safeParse(payload);
-  if (!parsed.success) throw unexpectedPayloadError(response.status);
-  return parsed.data;
+  const response = await executeAuthenticatedRequest(config, {
+    method: options.method,
+    path: options.path,
+    contentType: options.body !== undefined ? 'application/json' : undefined,
+    rawBody: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    timeoutMs: API_REQUEST_TIMEOUT_MS,
+    signal: options.signal,
+  });
+  return parseJsonResponse(response, options.schema);
+}
+
+export async function authenticatedBinaryRequest<T>(
+  config: AuthenticatedHttpConfig,
+  options: BinaryRequestOptions<T>,
+): Promise<T> {
+  const contentType = options.contentType?.trim() || options.body.type.trim();
+  const response = await executeAuthenticatedRequest(config, {
+    method: options.method,
+    path: options.path,
+    contentType: contentType.length > 0 ? contentType : undefined,
+    rawBody: options.body,
+    timeoutMs: options.timeoutMs ?? AVATAR_UPLOAD_TIMEOUT_MS,
+    signal: options.signal,
+  });
+  return parseJsonResponse(response, options.schema);
 }
 
 export async function authenticatedNoContentRequest(
   config: AuthenticatedHttpConfig,
   options: VoidRequestOptions,
 ): Promise<void> {
-  await executeAuthenticatedRequest(config, options);
+  await executeAuthenticatedRequest(config, {
+    method: options.method,
+    path: options.path,
+    contentType: options.body !== undefined ? 'application/json' : undefined,
+    rawBody: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    timeoutMs: API_REQUEST_TIMEOUT_MS,
+    signal: options.signal,
+  });
 }
