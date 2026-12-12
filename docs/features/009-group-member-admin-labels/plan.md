@@ -1,6 +1,6 @@
 # Technical Plan: 009 — Group-Scoped Admin Member Labels
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web` *(Cloud Firestore default-deny `firebase/firestore.rules`, `firebase/firestore.indexes.json`, and `infra/` require zero changes — `adminLabel` is an additive field on existing `groups/{groupId}/members/{uid}` documents with no new collection or index needed)*
 
@@ -77,16 +77,16 @@ flowchart TB
 
 Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflow.md](../../workflow/development-workflow.md):
 
-- [x] `docs/features/009-group-member-admin-labels/spec.md` & `plan.md` *(authored with `Status: In Review`; must pass independent fresh-context `inherit` spec review loop with zero open High/Medium findings before coding begins)*.
-- [ ] **Root architecture & roadmap docs** *(deferred cleanly until Feature `008`'s review completes, then synchronized prior to Feature `009` PR 1)*:
+- [x] `docs/features/009-group-member-admin-labels/spec.md` & `plan.md` *(passed independent fresh-context `inherit` spec review loop with zero open High/Medium findings before coding began)*.
+- [x] **Root architecture & roadmap docs**:
   - `docs/architecture/api-contract.md` (§1.6 `Cache-Control: no-store` list, §1.7 `MAX_MEMBER_ADMIN_LABEL_LENGTH = 60`, §3.3 `GroupMember` DTO, §3.5 new `PATCH /api/v1/groups/:groupId/members/:memberUid/label` endpoint, §3.7 `GifteeSummary` & `MatchGraphMember` DTOs, §3.8 `WishlistOwnerSummary` DTO, §3.9 `SantaQaThreadSummary` DTO, §3.10 wishlist digest email note, and `T-18` in §4).
   - `docs/architecture/data-model.md` (§3 `MAX_MEMBER_ADMIN_LABEL_LENGTH = 60`, §4.4 `groups/{groupId}/members/{uid}` `adminLabel` field & profile-fanout preservation invariant, §4.12 `MEMBER_LABEL_UPDATED` audit event, and §7 State Transition Matrix row for Update Member Label).
-  - `docs/features/README.md` and `docs/product/roadmap.md` *(add Feature `009` under Milestone `M6`)*.
-- [ ] **Package-level docs** updated inside their owning PRs:
+  - `docs/features/README.md` and `docs/product/roadmap.md` *(Feature `009` marked `Implemented`, Milestone `M6` marked `Complete`)*.
+- [x] **Package-level docs** updated inside their owning PRs:
   - `shared/README.md` & `shared/docs/architecture.md` (PR 1)
   - `backend/README.md` & `backend/docs/architecture.md` (PR 2)
-  - `web/README.md` & `web/docs/architecture.md` (PR 3b)
-- [ ] **Completion changelog** in `docs/changelog/YYYY-MM-DD_HHMM-implement-feature-009-group-member-admin-labels.md` and Feature `009` status → `Implemented` (PR 3b).
+  - `web/README.md` & `web/docs/architecture.md` (PR 3c)
+- [x] **Completion changelog** in `docs/changelog/2026-12-12_0909-implement-feature-009-admin-member-labels.md` and Feature `009` status → `Implemented` (PR 3c).
 
 ## 3. Detailed Design by Module
 
@@ -348,15 +348,16 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
 
 ## 5. Planned Commit & Stacked PR Plan
 
-Every PR in the stack stays strictly under **750 hand-written non-`.md` changed lines**, compiles cleanly across all workspaces (`shared`, `backend`, `web`), and passes 100% of automated tests independently (`master <- PR 1 <- PR 2 <- PR 3a <- PR 3b`):
+Every PR in the stack stays strictly under **750 hand-written non-`.md` changed lines**, compiles cleanly across all workspaces (`shared`, `backend`, `web`), and passes 100% of automated tests independently (`master <- PR 1 <- PR 2 <- PR 3a <- PR 3b <- PR 3c`):
 
-| Stack PR | Conventional Commit / Scope | Primary Files | Est. Hand-Written Non-`.md` Lines |
+| Stack PR | Conventional Commit / Scope | Primary Files | Verified Hand-Written Non-`.md` Lines |
 | --- | --- | --- | --- |
-| **Docs (direct to `master`)** | `docs(features): author Feature 009 admin member labels spec, plan & sync architecture docs` | `docs/features/009-group-member-admin-labels/{spec,plan}.md`, plus (once Feature `008` review completes) `docs/architecture/{api-contract,data-model}.md`, `docs/features/README.md`, `docs/product/roadmap.md` | Docs only |
-| **PR 1** | `feat(shared): add member adminLabel contracts, formatter, email support & en/ru i18n keys` | `shared/src/domain/{constants,enums,member-name,email-templates}.ts`, `shared/src/contracts/{member,draw,wishlist}.ts`, `shared/src/i18n/locales/{en,ru}.json`, `shared/src/index.ts`, `shared/tests/*`, compile-blocking `adminLabel` mapper/fixture defaults across `backend/src/adapters/{firestore-group-repository,firestore-group-mappers,firestore-group-invite-member-ops,firestore-draw-repository,firestore-draw-mappers,firestore-wishlist-mappers,firestore-qa-mappers}.ts`, 4 in-memory test repos (`backend/tests/support/in-memory-{group,draw,wishlist,qa}-repository.ts`), 6 backend test files (`backend/tests/{groups-api,invites-members-api,exclusions-draw-api,wishlists-qa-api,seed-group-members,draw-qa-notifications}.test.ts`), and 12 web test files (`web/tests/{draw-hooks,AnonymousQaUi,InvitePage,WishlistsUi,wishlist-qa-client,wishlist-qa-hooks,GroupDetailComponents,GroupDetailPage,GroupDetailWishlistsQa,GroupDrawAndExclusions,groups-client,use-group-detail}.test.{ts,tsx}`), `shared/{README.md,docs/architecture.md}` | ~460–550 |
-| **PR 2** | `feat(backend): implement PATCH member label endpoint, Firestore persistence, Pino redaction & Santa email wiring` | `backend/src/config/logger.ts`, `backend/src/ports/{group-repository,notification-target-repository,wishlist-digest-sweeper-repository}.ts`, `backend/src/adapters/firestore-{group-mappers,group-invite-member-ops,group-repository,draw-mappers,wishlist-mappers,qa-mappers,notification-target-repository,wishlist-digest-repository}.ts`, `backend/src/application/{member-use-cases,wishlist-ordering,notification-dispatch,wishlist-digest-use-cases}.ts`, `backend/src/http/{members-route,build-server}.ts` (`UNCONFIGURED_GROUP_REPOSITORY.updateMemberLabel`), `backend/tests/support/in-memory-{group,draw,notification-target}-repository.ts`, `backend/tests/{wishlist-digest-job-api,firestore-notification-target-repository,firestore-wishlist-digest-repository}.test.ts` + new Feature `009` backend test suites, `backend/{README.md,docs/architecture.md}` | ~490 |
-| **PR 3a** | `feat(web): add member label API client, state action & pure cross-card label reconciliation` | `web/src/adapters/groups-client.ts`, `web/src/state/{use-group-detail,reconcile-member-labels}.ts`, `web/src/routes/group-routes.tsx`, `web/tests/{groups-client,use-group-detail,reconcile-member-labels}.test.ts` | ~360 |
-| **PR 3b** | `feat(web): add inline Admin member label editor & render labels across all group surfaces` | `web/src/ui/{MemberLabelInlineEditor,GroupMemberList,MyAssignmentCard,GroupWishlistsCard,GroupExclusionsCard,GroupDrawCard,AnonymousQaCard,GroupDetailPage}.tsx`, `web/tests/*`, `web/{README.md,docs/architecture.md}`, `docs/changelog/*`, Feature `009` status → `Implemented` | ~520 |
+| **Docs (direct to `master`)** | `docs(features): author Feature 009 admin member labels spec, plan & sync architecture docs` | `docs/features/009-group-member-admin-labels/{spec,plan}.md`, `docs/architecture/{api-contract,data-model}.md`, `docs/features/README.md`, `docs/product/roadmap.md` | Docs only |
+| **PR 1** | `feat(shared): add member adminLabel contracts, formatter, email support & en/ru i18n keys` | `shared/src/domain/{constants,enums,member-name,email-templates}.ts`, `shared/src/contracts/{member,draw,wishlist}.ts`, `shared/src/i18n/locales/{en,ru}.json`, `shared/src/index.ts`, `shared/tests/*`, compile-blocking `adminLabel` mapper/fixture defaults across `backend/` and `web/tests/`, `shared/{README.md,docs/architecture.md}` | ~536 |
+| **PR 2** | `feat(backend): implement PATCH member label endpoint, Firestore persistence, Pino redaction & Santa email wiring` | `backend/src/config/logger.ts`, `backend/src/ports/{group-repository,notification-target-repository,wishlist-digest-sweeper-repository}.ts`, `backend/src/adapters/firestore-{group-mappers,group-invite-member-ops,group-repository,draw-mappers,wishlist-mappers,qa-mappers,notification-target-repository,wishlist-digest-repository}.ts`, `backend/src/application/{member-use-cases,wishlist-ordering,notification-dispatch,wishlist-digest-use-cases}.ts`, `backend/src/http/{members-route,build-server}.ts`, `backend/tests/support/in-memory-{group,draw,notification-target}-repository.ts`, `backend/tests/{member-labels-api,logger-redaction,firestore-user-profile-repository,firestore-notification-target-repository,firestore-wishlist-digest-repository,wishlist-digest-job-api}.test.ts`, `backend/{README.md,docs/architecture.md}` | ~715 |
+| **PR 3a** | `feat(web): add member label API client, state action & pure cross-card label reconciliation` | `web/src/adapters/groups-client.ts`, `web/src/state/{use-group-detail,reconcile-member-labels}.ts`, `web/src/routes/group-routes.tsx`, `web/tests/{groups-client,use-group-detail,reconcile-member-labels}.test.{ts,tsx}` | ~660 |
+| **PR 3b** | `feat(web): add MemberLabelInlineEditor & inline Admin editing in GroupMemberList` | `web/src/ui/{MemberLabelInlineEditor,GroupMemberList}.tsx`, `web/tests/{MemberLabelInlineEditor,GroupDetailComponents}.test.tsx` | ~708 |
+| **PR 3c** | `feat(web): render admin member labels across remaining group UI surfaces & finalize docs` | `web/src/ui/{MyAssignmentCard,GroupWishlistsCard,GroupExclusionsCard,GroupDrawCard,AnonymousQaCard,GroupDetailPage}.tsx`, `web/tests/{AnonymousQaUi,GroupDetailPage,GroupDetailWishlistsQa,GroupDrawAndExclusions,GroupInviteEmailsForm}.test.tsx`, `web/{README.md,docs/architecture.md}`, `docs/features/009-group-member-admin-labels/{spec,plan}.md`, `docs/features/README.md`, `docs/product/roadmap.md`, `docs/changelog/2026-12-12_0909-implement-feature-009-admin-member-labels.md` | ~487 |
 
 ## 6. Risks & Open Questions
 

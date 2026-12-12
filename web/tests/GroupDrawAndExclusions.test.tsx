@@ -368,3 +368,71 @@ describe('Participant secrecy, non-participating Admin & REDRAW_REQUIRED', () =>
     expect(within(dc).queryAllByRole('button')).toHaveLength(0);
   });
 });
+
+describe('Feature 009 adminLabel rendering across draw, assignment & exclusions', () => {
+  it('renders formatted adminLabel across MyAssignmentCard, GroupExclusionsCard, and MatchGraphPanel', async () => {
+    const u = userEvent.setup();
+    const labeledMembers: S.GroupMember[] = [
+      { ...mem('u-a', 'Alice', 'ADMIN'), adminLabel: 'Alice (Org)' },
+      { ...mem('u-b', 'xX_Bob_Xx'), adminLabel: 'Bob Smith' },
+      { ...mem('u-c', 'CarolAlias'), adminLabel: 'Carol Jones' },
+      mem('u-d', 'Dave'),
+    ];
+    const cl = mk({
+      getGroupDetail: ok(grp({ status: 'DRAWN', activeDrawRound: RND1, members: labeledMembers })),
+      listExclusions: ok({
+        exclusions: [mkExc('e1', 'u-b', 'u-c', 'BIDIRECTIONAL')],
+        feasibility: F_BAD,
+      }),
+      getMyAssignment: ok({
+        drawId: 'd1',
+        roundNumber: 1,
+        giftee: {
+          uid: 'u-c',
+          displayName: 'CarolAlias',
+          adminLabel: 'Carol Jones',
+          avatarUrl: null,
+        },
+        gifteeWishlistSummary: null,
+        qaThreadId: 't1',
+      }),
+      discloseMatchGraph: ok({
+        drawId: 'd1',
+        roundNumber: 1,
+        pairs: [
+          {
+            giver: { uid: 'u-a', displayName: 'Alice', adminLabel: 'Alice (Org)' },
+            receiver: { uid: 'u-c', displayName: 'CarolAlias', adminLabel: 'Carol Jones' },
+          },
+        ],
+      }),
+    });
+    open(cl);
+
+    const asgCard = await screen.findByTestId('my-assignment-card');
+    expect(await within(asgCard).findByTestId('assigned-giftee-name')).toHaveTextContent(
+      'Carol Jones (CarolAlias)',
+    );
+    expect(
+      within(asgCard).getByRole('img', { name: 'Carol Jones (CarolAlias)' }),
+    ).toHaveTextContent('CJ');
+
+    const excCard = await screen.findByTestId('group-exclusions-card');
+    expect(
+      await within(excCard).findByText('Bob Smith (xX_Bob_Xx) ↔ Carol Jones (CarolAlias)'),
+    ).toBeInTheDocument();
+    expect(within(excCard).getByTestId('feasibility-warning')).toHaveTextContent(
+      'Bob Smith (xX_Bob_Xx), Carol Jones (CarolAlias)',
+    );
+    expect(
+      within(within(excCard).getByLabelText(ex.sourceLabel)).getByRole('option', {
+        name: 'Bob Smith (xX_Bob_Xx)',
+      }),
+    ).toBeInTheDocument();
+
+    await tap(u, dr.viewAllAssignmentsButton, dr.discloseConfirmAction);
+    const graphPanel = await screen.findByTestId('disclosed-match-graph');
+    expect(within(graphPanel).getByText('Alice (Org) (Alice)')).toBeInTheDocument();
+    expect(within(graphPanel).getByText('Carol Jones (CarolAlias)')).toBeInTheDocument();
+  });
+});

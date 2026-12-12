@@ -1,4 +1,10 @@
-import type { GroupDetail, GroupMember, I18nMessageKey, Locale } from '@ssanta/shared';
+import {
+  formatMemberDisplayName,
+  type GroupDetail,
+  type GroupMember,
+  type I18nMessageKey,
+  type Locale,
+} from '@ssanta/shared';
 import { useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { GroupDetailState } from '../state/use-group-detail';
@@ -118,8 +124,9 @@ function buildPendingSpec(
       ? 'members.removeRedrawConfirmBody'
       : 'members.removeConfirmBody';
     const [rb, v] = [t('members.removeButton'), p.redraw ? 'warning' : 'danger'] as const;
+    const formattedName = formatMemberDisplayName(p.member.displayName, p.member.adminLabel);
     const run = () => s.removeMember(p.member.uid, p.redraw ? RD : undefined);
-    return [p.redraw ? t(RW) : rb, `${p.member.displayName} — ${t(dk)}`, rb, v, run];
+    return [p.redraw ? t(RW) : rb, `${formattedName} — ${t(dk)}`, rb, v, run];
   }
   const [tk, dk, v, m] = SIMPLE[p.kind];
   return [t(tk), t(dk), t(tk), v, s[m] as () => Promise<unknown>];
@@ -249,6 +256,46 @@ function GroupAdminControlsSection({
   );
 }
 
+function buildMemberListProps(
+  group: GroupDetail,
+  state: GroupDetailState,
+  onRequestRemoveMember: (member: GroupMember) => void,
+  onRequestLeaveGroup: () => void,
+  t: TranslateFn,
+): GroupMemberListProps {
+  return {
+    group,
+    isBusy: state.isBusy,
+    updatingMemberLabelUid: state.updatingMemberLabelUid,
+    onUpdateMemberLabel: state.updateMemberLabel,
+    onRequestRemoveMember,
+    onRequestLeaveGroup,
+    t,
+  };
+}
+
+function buildDrawCardProps(
+  group: GroupDetail,
+  locale: Locale,
+  exclusionsState: GroupExclusionsState,
+  drawState: GroupDrawState,
+  isBusy: boolean,
+  ask: (kind: DrawConfirmKind) => void,
+  t: TranslateFn,
+): GroupDrawCardProps {
+  return {
+    group,
+    locale,
+    feasibility: exclusionsState.feasibility,
+    drawState,
+    isGroupBusy: isBusy || exclusionsState.isBusy,
+    onRequestRunDraw: () => ask('run-draw'),
+    onRequestRunRedraw: () => ask('run-redraw'),
+    onRequestDiscloseMatchGraph: () => ask('disclose-match-graph'),
+    t,
+  };
+}
+
 export function GroupDetailPage({
   state: s,
   exclusionsState,
@@ -282,10 +329,16 @@ export function GroupDetailPage({
   const [title, description, confirmLabel, variant] = sp ?? ['', '', '', 'primary' as const];
   const onConfirm = () => void (sp ? sp[4]().then(close) : close());
   const dialogBusy = isBusy || drawState.isDrawing || drawState.isDisclosing;
-  const sh = { isBusy, t };
-  const memP = { ...sh, group: g, onRequestRemoveMember: onRm, onRequestLeaveGroup: onLeave };
+  const memP = buildMemberListProps(g, s, onRm, onLeave, t);
   const invP = { state: s, isArchived: g.status === 'ARCHIVED', onToggle: onInv, onAction: ask, t };
-  const setP = { ...sh, group: g, locale, onSave: s.updateGroup, onToggleParticipation: onPart };
+  const setP = {
+    isBusy,
+    group: g,
+    locale,
+    onSave: s.updateGroup,
+    onToggleParticipation: onPart,
+    t,
+  };
   const dlgP = {
     isBusy: dialogBusy,
     t,
@@ -295,17 +348,7 @@ export function GroupDetailPage({
     confirmLabel,
     variant,
   };
-  const drawP = {
-    group: g,
-    locale,
-    feasibility: exclusionsState.feasibility,
-    drawState,
-    isGroupBusy: isBusy || exclusionsState.isBusy,
-    onRequestRunDraw: () => ask('run-draw'),
-    onRequestRunRedraw: () => ask('run-redraw'),
-    onRequestDiscloseMatchGraph: () => ask('disclose-match-graph'),
-    t,
-  };
+  const drawP = buildDrawCardProps(g, locale, exclusionsState, drawState, isBusy, ask, t);
   return (
     <div className="space-y-6">
       <Link to="/" className={BACK}>

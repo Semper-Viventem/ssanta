@@ -1,4 +1,5 @@
 import {
+  formatMemberDisplayName,
   MAX_EXCLUSIONS_PER_GROUP,
   type ExclusionDirection,
   type FeasibilitySummary,
@@ -104,7 +105,7 @@ function AddExclusionForm(p: AddExclusionFormProps): ReactElement {
         <option value="">{t('exclusions.selectPlaceholder')}</option>
         {members.map((m) => (
           <option key={m.uid} value={m.uid}>
-            {m.displayName}
+            {formatMemberDisplayName(m.displayName, m.adminLabel)}
           </option>
         ))}
       </select>
@@ -154,7 +155,11 @@ export function GroupExclusionsCard({
   exclusionsState: ex,
   t,
 }: GroupExclusionsCardProps): ReactElement {
-  const byUid = useMemo(() => new Map(g.members.map((m) => [m.uid, m.displayName])), [g.members]);
+  const byUid = useMemo(
+    () =>
+      new Map(g.members.map((m) => [m.uid, formatMemberDisplayName(m.displayName, m.adminLabel)])),
+    [g.members],
+  );
   const members = useMemo(() => g.members.filter((m) => m.isParticipating), [g.members]);
   const formDisabled = g.status === 'ARCHIVED' || ex.status !== 'ready';
   const f = ex.feasibility;

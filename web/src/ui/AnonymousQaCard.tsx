@@ -1,4 +1,9 @@
-import type { GroupDetail, Locale, QaParticipantRole } from '@ssanta/shared';
+import {
+  formatMemberDisplayName,
+  type GroupDetail,
+  type Locale,
+  type QaParticipantRole,
+} from '@ssanta/shared';
 import { useId, type ReactElement } from 'react';
 import type { GroupQaState } from '../state/use-group-qa';
 import { isGroupEffectivelyDrawn } from '../state/use-my-assignment';
@@ -64,6 +69,12 @@ function QaThreadTabs(p: {
   );
 }
 
+function resolveEffectiveQaTab(qa: GroupQaState): QaParticipantRole {
+  if (qa.activeTab === 'GIFTEE' && qa.asGiftee) return 'GIFTEE';
+  if (qa.asSanta) return 'SANTA';
+  return qa.asGiftee ? 'GIFTEE' : 'SANTA';
+}
+
 export function AnonymousQaCard({
   group,
   qaState: qa,
@@ -87,16 +98,12 @@ export function AnonymousQaCard({
   }
   if (qa.status === 'ready' && !qa.asSanta && !qa.asGiftee) return null;
 
-  const effectiveTab: QaParticipantRole =
-    qa.activeTab === 'GIFTEE' && qa.asGiftee
-      ? 'GIFTEE'
-      : qa.asSanta
-        ? 'SANTA'
-        : qa.asGiftee
-          ? 'GIFTEE'
-          : 'SANTA';
+  const effectiveTab = resolveEffectiveQaTab(qa);
   const activeTabId = `${idPrefix}-tab-${effectiveTab === 'SANTA' ? 'santa' : 'giftee'}`;
   const activePanelId = `${idPrefix}-panel-${effectiveTab === 'SANTA' ? 'santa' : 'giftee'}`;
+  const santaGifteeName = qa.asSanta
+    ? formatMemberDisplayName(qa.asSanta.giftee.displayName, qa.asSanta.giftee.adminLabel)
+    : null;
 
   return (
     <section
@@ -126,18 +133,18 @@ export function AnonymousQaCard({
             idPrefix={idPrefix}
             activeTab={effectiveTab}
             santaLabel={
-              qa.asSanta ? t('qa.tabAskGiftee', { name: qa.asSanta.giftee.displayName }) : null
+              santaGifteeName !== null ? t('qa.tabAskGiftee', { name: santaGifteeName }) : null
             }
             gifteeLabel={qa.asGiftee ? t('qa.tabFromSanta') : null}
             onSelect={qa.setActiveTab}
             t={t}
           />
           <div role="tabpanel" id={activePanelId} aria-labelledby={activeTabId}>
-            {effectiveTab === 'SANTA' && qa.asSanta && (
+            {effectiveTab === 'SANTA' && qa.asSanta && santaGifteeName !== null && (
               <QaThreadPanel
                 key={qa.asSanta.threadId}
                 role="SANTA"
-                counterpartLabel={qa.asSanta.giftee.displayName}
+                counterpartLabel={santaGifteeName}
                 threadStatus={qa.asSanta.status}
                 groupStatus={group.status}
                 messagesState={qa.santaMessages}

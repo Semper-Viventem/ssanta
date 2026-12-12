@@ -447,3 +447,154 @@ describe('GroupDetailPage adaptive layout, merged invite & recovery', () => {
     expect(screen.queryByTestId('admin-controls-section')).toBeNull();
   });
 });
+
+function makeLiveSyncGroup(): S.GroupDetail {
+  const mkM = (uid: string, displayName: string, role: S.MemberRole = 'MEMBER'): S.GroupMember => ({
+    ...MB,
+    uid,
+    displayName,
+    role,
+    isParticipating: true,
+  });
+  return grp({
+    status: 'DRAWN',
+    activeDrawRound: { drawId: 'd1', roundNumber: 1, drawnAt: TS },
+    currentUser: { uid: 'u-a', role: 'ADMIN', isParticipating: true },
+    members: [mkM('u-a', 'Alice', 'ADMIN'), mkM('u-b', 'Fukidid'), mkM('u-c', 'Carol')],
+    participatingCount: 3,
+    invite: { ...INV, inviteEnabled: false },
+  });
+}
+
+function makeLiveSyncClient() {
+  const drawnAdmin = makeLiveSyncGroup();
+  const fukidid = { uid: 'u-b', displayName: 'Fukidid', adminLabel: null, avatarUrl: null };
+  return mk({
+    getGroupDetail: ok(drawnAdmin),
+    getGroupInvite: ok(cr('t1', false)),
+    listExclusions: ok({
+      exclusions: [
+        {
+          id: 'e1',
+          sourceUid: 'u-b',
+          targetUid: 'u-c',
+          direction: 'BIDIRECTIONAL',
+          createdAt: TS,
+        },
+      ],
+      feasibility: {
+        feasible: true,
+        participatingCount: 3,
+        minRequired: 3,
+        reasonCode: null,
+        diagnostic: null,
+      },
+    }),
+    getMyAssignment: ok({
+      drawId: 'd1',
+      roundNumber: 1,
+      giftee: fukidid,
+      gifteeWishlistSummary: null,
+      qaThreadId: 't-s',
+    }),
+    getGroupWishlists: ok({
+      ownWishlist: null,
+      otherWishlists: [
+        {
+          owner: fukidid,
+          visibility: 'SANTA_ONLY',
+          isAssignedGiftee: true,
+          items: [],
+          updatedAt: TS,
+        },
+      ],
+    }),
+    listQaThreads: ok({
+      asSanta: {
+        threadId: 't-s',
+        role: 'SANTA',
+        giftee: fukidid,
+        status: 'ACTIVE',
+        lastMessageAt: TS,
+      },
+      asGiftee: {
+        threadId: 't-g',
+        role: 'GIFTEE',
+        counterpartAliasKey: 'qa.yourSecretSanta',
+        status: 'ACTIVE',
+        lastMessageAt: TS,
+      },
+    }),
+    discloseMatchGraph: ok({
+      drawId: 'd1',
+      roundNumber: 1,
+      pairs: [
+        {
+          giver: { uid: 'u-a', displayName: 'Alice', adminLabel: null },
+          receiver: { uid: 'u-b', displayName: 'Fukidid', adminLabel: null },
+        },
+        {
+          giver: { uid: 'u-b', displayName: 'Fukidid', adminLabel: null },
+          receiver: { uid: 'u-c', displayName: 'Carol', adminLabel: null },
+        },
+      ],
+    }),
+    updateMemberLabel: vi.fn(
+      async (_gid, memberUid: string, input: S.UpdateMemberLabelRequestInput) => ({
+        member: {
+          ...(drawnAdmin.members.find((x) => x.uid === memberUid) ?? drawnAdmin.members[1]!),
+          adminLabel: input.adminLabel,
+        },
+      }),
+    ),
+  });
+}
+
+describe('GroupDetailPage Feature 009 cross-card live label sync', () => {
+  it('propagates Admin label save and clear live across all cards and open MatchGraphPanel with zero refetches', async () => {
+    const u = userEvent.setup();
+    const cl = makeLiveSyncClient();
+    open(cl);
+
+    expect(await screen.findByTestId('assigned-giftee-name')).toHaveTextContent('Fukidid');
+    await tap(u, en.draw.viewAllAssignmentsButton, en.draw.discloseConfirmAction);
+    const graphPanel = await screen.findByTestId('disclosed-match-graph');
+    expect(within(graphPanel).getAllByText('Fukidid')).toHaveLength(2);
+
+    const membersCard = screen.getByTestId('group-members-card');
+    await u.click(btn('Edit group label for Fukidid', membersCard));
+    const editor = screen.getByTestId('member-label-editor-u-b');
+    await u.type(within(editor).getByLabelText(m.labelInputLabel), 'Alexey Petrov');
+    await u.click(btn(m.labelSaveButton, editor));
+
+    const dual = 'Alexey Petrov (Fukidid)';
+    await waitFor(() => expect(screen.getByTestId('assigned-giftee-name')).toHaveTextContent(dual));
+    expect(screen.getByTestId('giftee-wishlist-card')).toHaveTextContent(dual);
+    expect(screen.getByTestId('group-exclusions-card')).toHaveTextContent(`${dual} ↔ Carol`);
+    expect(screen.getByRole('tab', { name: `Ask ${dual}` })).toBeInTheDocument();
+    expect(screen.getByTestId('disclosed-match-graph')).toBeInTheDocument();
+    expect(within(screen.getByTestId('disclosed-match-graph')).getAllByText(dual)).toHaveLength(2);
+
+    const bobRow = within(membersCard).getByText('Alexey Petrov').closest('li')!;
+    await u.click(btn(m.removeButton, bobRow));
+    expect(screen.getByRole('dialog')).toHaveTextContent(dual);
+    await u.click(btn(c.cancel, screen.getByRole('dialog')));
+
+    expect(cl.getGroupDetail).toHaveBeenCalledTimes(1);
+    expect(cl.getMyAssignment).toHaveBeenCalledTimes(1);
+    expect(cl.getGroupWishlists).toHaveBeenCalledTimes(1);
+    expect(cl.listExclusions).toHaveBeenCalledTimes(1);
+    expect(cl.listQaThreads).toHaveBeenCalledTimes(1);
+    expect(cl.discloseMatchGraph).toHaveBeenCalledTimes(1);
+
+    await u.click(btn(`Edit group label for ${dual}`, membersCard));
+    await u.click(btn(m.labelClearButton, screen.getByTestId('member-label-editor-u-b')));
+    await waitFor(() =>
+      expect(screen.getByTestId('assigned-giftee-name')).toHaveTextContent(/^Fukidid$/),
+    );
+    expect(screen.getByRole('tab', { name: 'Ask Fukidid' })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('disclosed-match-graph')).getAllByText('Fukidid'),
+    ).toHaveLength(2);
+  });
+});

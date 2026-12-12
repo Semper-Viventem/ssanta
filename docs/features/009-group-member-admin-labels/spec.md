@@ -1,6 +1,6 @@
 # Feature Specification: 009 — Group-Scoped Admin Member Labels
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Related Product Requirements:** `PR-2`, `PR-3`, `PR-4`, `PR-5`, `PR-6`, `PR-7`, `PR-8`, `A-6`, `A-12`, `A-16` (from [docs/product/requirements.md](../../product/requirements.md))
 - **Target Milestone:** `M6` *(Post-v1 Enhancement)*
 - **Technical Plan:** [plan.md](plan.md)
@@ -27,7 +27,7 @@ Feature `009` introduces **group-scoped Admin member labels (`adminLabel`)**:
 
 ## 3. Functional Requirements & Acceptance Criteria
 
-- [ ] **AC-1 (Shared Constants, Formatting & Validation Contracts — `@ssanta/shared`):**
+- [x] **AC-1 (Shared Constants, Formatting & Validation Contracts — `@ssanta/shared`):**
   - `@ssanta/shared` defines `MAX_MEMBER_ADMIN_LABEL_LENGTH = 60` in `shared/src/domain/constants.ts`.
   - `@ssanta/shared` adds `'MEMBER_LABEL_UPDATED'` to `AUDIT_EVENT_TYPES` in `shared/src/domain/enums.ts`.
   - `@ssanta/shared` defines `MemberAdminLabelSchema` (non-empty trimmed string `1..60` chars with zero ASCII control characters `\u0000–\u001F`, `\u007F`) and `NullableMemberAdminLabelInputSchema`:
@@ -46,14 +46,14 @@ Feature `009` introduces **group-scoped Admin member labels (`adminLabel`)**:
     - If `displayName.trim() === ''` or `adminLabel.trim().toLowerCase() === displayName.trim().toLowerCase()` → returns `adminLabel.trim()` (`{ primary: adminLabel.trim(), secondary: null }`) so empty parentheticals (`"Alex ()"`) and redundant strings (`"Alex (Alex)"`) never appear (works for ASCII and Cyrillic Unicode).
     - Otherwise → returns `${adminLabel.trim()} (${displayName.trim()})` (`{ primary: adminLabel.trim(), secondary: displayName.trim() }`).
 
-- [ ] **AC-2 (Group-Scoped Persistence & Profile Snapshot Isolation):**
+- [x] **AC-2 (Group-Scoped Persistence & Profile Snapshot Isolation):**
   - Firestore `groups/{groupId}/members/{uid}` stores `adminLabel: string | null`:
     - Initialized to `null` when creating a group (`createGroup`) or joining a group via invite link or invite code (`joinGroupByHash`).
     - Parsed with backward-compatible `.optional().default(null)` in `StoredMemberSchema` so existing pre-Feature-009 member documents read cleanly with `adminLabel: null` and zero database migration.
     - **Untouched by global profile updates:** When a user edits their global `displayName` or `avatarUrl` (via `PATCH /api/v1/me`, `PUT /api/v1/me/avatar`, or `DELETE /api/v1/me/avatar`), `FirestoreUserProfileRepository.updateWithMemberSnapshotFanout` updates only `{ displayNameSnapshot, avatarUrlSnapshot, updatedAt }` and preserves each group's `adminLabel`.
     - Deleted naturally with `members/{uid}` when a member leaves or is removed; re-joining starts fresh with `adminLabel: null`.
 
-- [ ] **AC-3 (Admin Member Label Endpoint — `PATCH /api/v1/groups/:groupId/members/:memberUid/label`):**
+- [x] **AC-3 (Admin Member Label Endpoint — `PATCH /api/v1/groups/:groupId/members/:memberUid/label`):**
   - Requires **Authenticated + Email-Verified** caller (`401 UNAUTHENTICATED` if missing/invalid token; `403 EMAIL_NOT_VERIFIED` if unverified per `A-12`).
   - Resolves group and authorization transactionally:
     - Non-existent `groupId` → **`404 NOT_FOUND`**.
@@ -68,7 +68,7 @@ Feature `009` introduces **group-scoped Admin member labels (`adminLabel`)**:
   - **Never** modifies `group.status`, `activeDrawId`, `drawCount`, `exclusions`, `wishlists`, `qaThreads`, or `wishlistDigests`, and **never** triggers an email notification.
   - Emits **`Cache-Control: no-store`** (plus global `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`) and returns **`200 OK`** `{ member: GroupMember }`.
 
-- [ ] **AC-4 (Consistent Display Across All Group-Scoped Web Surfaces & Ordering):**
+- [x] **AC-4 (Consistent Display Across All Group-Scoped Web Surfaces & Ordering):**
   - All group-scoped member surfaces render `adminLabel` using `@ssanta/shared` (`resolveMemberNameParts` / `formatMemberDisplayName`):
     1. **`GroupMemberList`:** Displays prominent `primary` (`adminLabel` when set, else `displayName`) and muted secondary `(${secondary})` underneath/beside when distinct. Avatar initials use `deriveInitials(primary)` so initials match the primary visible name, and image `alt` / initials `aria-label` use `formatMemberDisplayName(m.displayName, m.adminLabel)`.
     2. **`MyAssignmentCard`:** Displays the assigned giftee's `primary` name prominently and muted `(${secondary})` when distinct; avatar initials use `deriveInitials(primary)` and `alt` / `aria-label` use `formatMemberDisplayName(giftee.displayName, giftee.adminLabel)`.
@@ -79,12 +79,12 @@ Feature `009` introduces **group-scoped Admin member labels (`adminLabel`)**:
     7. **`GroupDetailPage` Remove-Member Confirmation Dialog:** Formats the target member's name via `formatMemberDisplayName(member.displayName, member.adminLabel)`.
   - **Global & Pre-Join Surfaces Unchanged:** `ProfilePage`, `DashboardPage`, `InvitePreviewCard` (`organizerDisplayName`), and `GROUP_INVITE` emails continue using global `displayName` / `displayNameSnapshot` only.
 
-- [ ] **AC-5 (Strict Santa Anonymity & Santa-Only Email Formatting):**
+- [x] **AC-5 (Strict Santa Anonymity & Santa-Only Email Formatting):**
   - `renderWishlistUpdatedEmail` (`WishlistUpdatedEmailInput`) accepts optional `gifteeAdminLabel?: string | null`, sanitizes both `gifteeDisplayName` and `gifteeAdminLabel` via `stripControlChars` before calling `formatMemberDisplayName`, and renders the HTML-escaped result as `{{gifteeName}}`.
   - `renderAnonymousQaMessageEmail` (`recipientRole: 'SANTA'` branch **ONLY**) accepts optional `gifteeAdminLabel?: string | null`, sanitizes both `gifteeDisplayName` and `gifteeAdminLabel` via `stripControlChars` before calling `formatMemberDisplayName`, and renders the HTML-escaped result as `{{gifteeName}}`.
   - **Non-Negotiable Santa Anonymity Invariant:** `GifteeQaThreadSummarySchema` (`asGiftee`), `QaThreadPanel` (`role="GIFTEE"`), `renderAnonymousQaMessageEmail` (`recipientRole: 'GIFTEE'`), `renderDrawReadyEmail`, and `renderRedrawReadyEmail` **NEVER** fetch, accept, include, or render Santa's `displayName` or `adminLabel`.
 
-- [ ] **AC-6 (Inline Admin Editor UX & Instant Cross-Card Live Sync):**
+- [x] **AC-6 (Inline Admin Editor UX & Instant Cross-Card Live Sync):**
   - For group Admins when `group.status !== 'ARCHIVED'`, each member row in `GroupMemberList` (including the Admin's own row) renders a subtle inline **Edit label** icon button (`Pencil` SVG, `h-12 w-12 medium:h-9 medium:w-9` touch target matching `RemoveMemberIcon`) with an accessible `aria-label` (`members.editLabelAriaLabel` interpolated with `{ name: formatMemberDisplayName(m.displayName, m.adminLabel) }`).
   - Non-Admin members never see the edit button; Admins never see it when `group.status === 'ARCHIVED'`.
   - Clicking the edit icon opens a compact inline editor inside that member row (only one row editor open at a time) containing:

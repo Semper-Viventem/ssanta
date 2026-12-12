@@ -1,4 +1,9 @@
-import type { GroupDetail, Locale, OtherWishlist } from '@ssanta/shared';
+import {
+  resolveMemberNameParts,
+  type GroupDetail,
+  type Locale,
+  type OtherWishlist,
+} from '@ssanta/shared';
 import type { ReactElement } from 'react';
 import { formatIsoTimestamp } from '../state/formatters';
 import type { GroupWishlistsState } from '../state/use-group-wishlists';
@@ -31,6 +36,7 @@ function OtherWishlistEntry(p: {
 }): ReactElement {
   const { wishlist: w, groupBudgetCurrency, locale, t } = p;
   const isGiftee = w.isAssignedGiftee;
+  const ownerName = resolveMemberNameParts(w.owner.displayName, w.owner.adminLabel);
   const visKey =
     w.visibility === 'SANTA_ONLY' ? 'wishlists.badgeSantaOnly' : 'wishlists.badgeEveryone';
   const visCls = w.visibility === 'SANTA_ONLY' ? VIS_SANTA : VIS_EVERYONE;
@@ -43,7 +49,13 @@ function OtherWishlistEntry(p: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
           <h4 className="break-words text-base font-semibold text-stone-900">
-            {w.owner.displayName}
+            {ownerName.primary}
+            {ownerName.secondary !== null && (
+              <>
+                {' '}
+                <span className="text-xs font-normal text-stone-500">({ownerName.secondary})</span>
+              </>
+            )}
           </h4>
           <p className="text-xs text-stone-600">
             {t('wishlists.updatedAtLabel', { date: formatIsoTimestamp(w.updatedAt, locale) })}

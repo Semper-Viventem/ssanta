@@ -300,3 +300,83 @@ describe('GroupDetailRoute Wishlists & Q&A secrecy, empty states & i18n', () => 
     expect(within(myCard).queryByRole('button', { name: ru.wishlists.saveButton })).toBeNull();
   });
 });
+
+describe('GroupDetailRoute Feature 009 wishlist & Q&A adminLabel rendering', () => {
+  it('renders adminLabel in GroupWishlistsCard and Santa Q&A while masking Santa adminLabel in Giftee Q&A', async () => {
+    const u = userEvent.setup();
+    const labeledMembers: S.GroupMember[] = [
+      { ...mem('u-a', 'Alice', 'ADMIN', true), adminLabel: 'Secret Santa Admin' },
+      mem('u-b', 'Bob'),
+      { ...mem('u-c', 'CarolAlias'), adminLabel: 'Carol Real' },
+      mem('u-d', 'Dave'),
+    ];
+    const cl = mk({
+      getGroupDetail: ok(grp({ members: labeledMembers })),
+      getMyAssignment: ok({
+        drawId: 'd1',
+        roundNumber: 1,
+        giftee: {
+          uid: 'u-c',
+          displayName: 'CarolAlias',
+          adminLabel: 'Carol Real',
+          avatarUrl: null,
+        },
+        gifteeWishlistSummary: null,
+        qaThreadId: 't-s-1',
+      }),
+      getGroupWishlists: ok({
+        ownWishlist: null,
+        otherWishlists: [
+          {
+            owner: {
+              uid: 'u-c',
+              displayName: 'CarolAlias',
+              adminLabel: 'Carol Real',
+              avatarUrl: null,
+            },
+            visibility: 'SANTA_ONLY',
+            isAssignedGiftee: true,
+            items: [],
+            updatedAt: TS,
+          },
+        ],
+      }),
+      listQaThreads: ok({
+        asSanta: {
+          threadId: 't-s-1',
+          role: 'SANTA',
+          giftee: {
+            uid: 'u-c',
+            displayName: 'CarolAlias',
+            adminLabel: 'Carol Real',
+            avatarUrl: null,
+          },
+          status: 'ACTIVE',
+          lastMessageAt: TS,
+        },
+        asGiftee: {
+          threadId: 't-g-1',
+          role: 'GIFTEE',
+          counterpartAliasKey: 'qa.yourSecretSanta',
+          status: 'ACTIVE',
+          lastMessageAt: TS,
+        },
+      }),
+    });
+    open(cl);
+
+    const gifteeWishlist = await screen.findByTestId('giftee-wishlist-card');
+    expect(within(gifteeWishlist).getByText('Carol Real')).toBeInTheDocument();
+    expect(within(gifteeWishlist).getByText('(CarolAlias)')).toBeInTheDocument();
+
+    const qaCard = await screen.findByTestId('anonymous-qa-card');
+    expect(
+      await within(qaCard).findByRole('tab', { name: 'Ask Carol Real (CarolAlias)' }),
+    ).toBeInTheDocument();
+    await u.click(within(qaCard).getByRole('tab', { name: en.qa.tabFromSanta }));
+    const gifteePanel = await within(qaCard).findByTestId('qa-panel-giftee');
+    expect(gifteePanel).toHaveTextContent(en.qa.yourSecretSanta);
+    expect(gifteePanel).not.toHaveTextContent('Secret Santa Admin');
+    expect(gifteePanel).not.toHaveTextContent('Alice');
+  });
+});
