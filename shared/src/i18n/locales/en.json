@@ -185,7 +185,6 @@
     "revokeConfirmBody": "Both the current invite link and short code will immediately stop working and joining will be disabled until you generate a new invite.",
     "redrawWarningTitle": "Re-draw will be required",
     "redrawWarningBody": "Re-opening joining on a drawn group invalidates current assignments and requires a re-draw.",
-    "inviteEmailsComingSoon": "Optional email invitations arrive in a future update.",
     "emailSectionTitle": "Invite by email",
     "emailQuotaBadge": "{{used}} / {{cap}} sent",
     "emailInputLabel": "Recipient email addresses",
@@ -202,7 +201,7 @@
     "emailClientEmpty": "Enter at least one email address.",
     "emailClientInvalid": "Check that every email address is valid.",
     "emailClientTooMany": "You can send at most 20 invitation emails at a time.",
-    "emailClientQuotaExceeded": "This group has {{remaining}} invitation emails remaining."
+    "emailClientQuotaExceeded": "Remaining invitation emails for this group: {{remaining}}."
   },
   "joinByCode": {
     "heading": "Join a group with a code",

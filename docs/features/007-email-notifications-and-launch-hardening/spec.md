@@ -1,6 +1,6 @@
 # Feature Specification: 007 — Transactional Email Notifications, Debounced Wishlist Digests & Launch Hardening
 
-- **Status:** Approved
+- **Status:** Implemented *(awaiting user confirmation for live Resend DNS & Cloud Scheduler production activation)*
 - **Related Product Requirements:** `PR-2`, `PR-5`, `PR-6`, `PR-7`, `PR-8`, `A-3`, `A-5`, `A-7`, `A-10`, `A-15`, `A-16`, `A-18` (from [docs/product/requirements.md](../../product/requirements.md))
 - **Target Milestone:** `M5`
 - **Technical Plan:** [plan.md](plan.md)
@@ -62,7 +62,7 @@ Feature `007` completes Milestone `M5` by delivering all four v1 privacy-first t
   - Emits **`Cache-Control: no-store`**, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
   - **Dual-Mode Fail-Closed Authentication:**
     - Supports `X-Internal-Job-Secret` verified via timing-safe SHA-256 comparison against `INTERNAL_JOB_SECRET` (VPS cron, local dev, or Cloud Scheduler header auth).
-    - Supports `Authorization: Bearer <OIDC-JWT>` verified via Google OIDC token verification against `INTERNAL_JOB_OIDC_AUDIENCE` (and optional `INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` pinning) for Cloud Scheduler / Cloud Run IAM auth.
+    - Supports `Authorization: Bearer <OIDC-JWT>` verified via Google OIDC token verification against `INTERNAL_JOB_OIDC_AUDIENCE` and `INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` (`INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` is fail-closed required whenever `INTERNAL_JOB_OIDC_AUDIENCE` is configured in `NODE_ENV=production`, and optional in `development`/`test` for local testing) for Cloud Scheduler / Cloud Run IAM auth.
     - **Fail-Closed:** If **neither** `INTERNAL_JOB_SECRET` nor `INTERNAL_JOB_OIDC_AUDIENCE` is configured, every request is rejected with **`503`** (`code: 'INTERNAL_ERROR'`, `messageKey: 'errors.internalJobAuthNotConfigured'`). If at least one mechanism is configured and the request fails verification, rejects with **`401 UNAUTHENTICATED`**.
   - **Bounded Sweep & Per-Digest Atomic Claim (`A-7`, `A-15`):**
     - Queries `collectionGroup('wishlistDigests').where('status', '==', 'PENDING').where('sendAfterAt', '<=', Timestamp.fromDate(now)).orderBy('sendAfterAt', 'asc').limit(MAX_WISHLIST_DIGEST_SWEEP_BATCH)` (`50`), backed by the existing `COLLECTION_GROUP` index `(status ASC, sendAfterAt ASC)` in `firebase/firestore.indexes.json`.

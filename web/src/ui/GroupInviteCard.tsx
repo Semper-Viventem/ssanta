@@ -1,6 +1,7 @@
 import type { I18nMessageKey, InviteCredentials } from '@ssanta/shared';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { GroupDetailState } from '../state/use-group-detail';
+import { GroupInviteEmailsForm } from './GroupInviteEmailsForm';
 import type { TranslateFn } from './types';
 
 export type InviteAction = 'rotate-invite' | 'revoke-invite';
@@ -272,33 +273,44 @@ export function GroupInviteCard(p: GroupInviteCardProps): ReactElement {
           {btn('common.retry', s.reloadInvite, 'ui-b2', false)}
         </div>
       )}
-      {s.inviteStatus === 'ready' &&
-        inv &&
-        (!inv.hasActiveToken || !url ? (
-          needsRegeneration ? (
-            <div className="space-y-3">
-              <p className={MUTED}>{t('invites.regenerateNotice')}</p>
-              {btn('invites.generateNewButton', () => onAction('rotate-invite'), 'ui-b1')}
-            </div>
+      {s.inviteStatus === 'ready' && inv && (
+        <>
+          {!inv.hasActiveToken || !url ? (
+            needsRegeneration ? (
+              <div className="space-y-3">
+                <p className={MUTED}>{t('invites.regenerateNotice')}</p>
+                {btn('invites.generateNewButton', () => onAction('rotate-invite'), 'ui-b1')}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className={MUTED}>{t('invites.revokedNotice')}</p>
+                {btn('invites.enableAndGenerateButton', () => onToggle(true), 'ui-b1')}
+              </div>
+            )
           ) : (
-            <div className="space-y-3">
-              <p className={MUTED}>{t('invites.revokedNotice')}</p>
-              {btn('invites.enableAndGenerateButton', () => onToggle(true), 'ui-b1')}
-            </div>
-          )
-        ) : (
-          <ActiveInviteCredentials
-            url={url}
-            title={title}
-            invite={inv}
-            embedded={embedded}
-            disabled={disabled}
-            onToggle={onToggle}
-            onAction={onAction}
+            <ActiveInviteCredentials
+              url={url}
+              title={title}
+              invite={inv}
+              embedded={embedded}
+              disabled={disabled}
+              onToggle={onToggle}
+              onAction={onAction}
+              t={t}
+            />
+          )}
+          <GroupInviteEmailsForm
+            groupId={s.group?.id ?? ''}
+            groupStatus={s.group?.status ?? 'OPEN'}
+            inviteCredentials={inv}
+            isArchived={isArchived}
+            isSending={s.isSendingInviteEmails}
+            isGroupBusy={s.isBusy}
+            onSendInviteEmails={s.sendInviteEmails}
             t={t}
           />
-        ))}
-      <p className="text-xs text-slate-600">{t('invites.inviteEmailsComingSoon')}</p>
+        </>
+      )}
     </>
   );
   return embedded ? (

@@ -30,7 +30,6 @@ describe('Notification constants, enums and i18n keys', () => {
     expect(S.NotificationKindSchema.safeParse('UNKNOWN').success).toBe(false);
 
     const keys = [
-      'invites.inviteEmailsComingSoon',
       'invites.emailSectionTitle',
       'invites.emailQuotaBadge',
       'invites.emailSentSuccess',
