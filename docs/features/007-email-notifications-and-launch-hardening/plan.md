@@ -1,6 +1,6 @@
 # Technical Plan: 007 — Transactional Email Notifications, Debounced Wishlist Digests & Launch Hardening
 
-- **Status:** Implemented *(awaiting user confirmation for live Resend DNS & Cloud Scheduler production activation)*
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web`, `infra` *(global default-deny `firebase/firestore.rules` and the `wishlistDigests` `COLLECTION_GROUP` index `(status ASC, sendAfterAt ASC)` in `firebase/firestore.indexes.json` already exist and require zero schema/index changes)*
 

@@ -29,8 +29,8 @@ The backend verifies the token on every request via `firebase-admin` (`verifyIdT
 
 | Auth Tier | Requirement | Failure Behavior | Applies To |
 | --- | --- | --- | --- |
-| **Public** | None | — | `GET /api/v1/health` only |
-| **Authenticated (Unverified Allowed)** | Valid Firebase ID token | `401 UNAUTHENTICATED` | `GET /api/v1/me`, `PATCH /api/v1/me` (lets unverified Email/Password users view verification state and update locale/profile per `PR-1`, `A-12`) |
+| **Public** | None | — | `GET /api/v1/health`, `GET /api/v1/avatars/:avatarId` *(public by unguessable lowercase UUIDv4 so native `<img src>` and Firebase Hosting CDN caching work without auth headers)* |
+| **Authenticated (Unverified Allowed)** | Valid Firebase ID token | `401 UNAUTHENTICATED` | `GET /api/v1/me`, `PATCH /api/v1/me`, `PUT /api/v1/me/avatar`, `DELETE /api/v1/me/avatar` (lets unverified Email/Password users view verification state and update locale/profile/avatar per `PR-1`, `A-12`) |
 | **Authenticated + Email-Verified** | Valid Firebase ID token **and** `email_verified === true` | `401 UNAUTHENTICATED` if missing/invalid/expired; `403 EMAIL_NOT_VERIFIED` if unverified | All group, invite, member, exclusion, draw, wishlist, and anonymous Q&A endpoints (`PR-1`, `A-12`, `A-17`) |
 
 Role checks (`ADMIN` vs `MEMBER`, `isParticipating`, and Q&A thread participation) are resolved server-side from persisted Firestore state using the verified `uid`:
@@ -38,7 +38,7 @@ Role checks (`ADMIN` vs `MEMBER`, `isParticipating`, and Q&A thread participatio
 - Callers requesting a non-existent resource (or an opaque Q&A `threadId` they do not belong to) receive `404 NOT_FOUND` so resource existence cannot be enumerated.
 
 ### 1.3 Content-Type, Encoding & Data Formats
-- **Content-Type:** `application/json; charset=utf-8` for all JSON request and response bodies (`204 No Content` responses carry no body). `DELETE` endpoints that accept a confirmation payload (`DELETE /groups/:groupId`, `DELETE /groups/:groupId/members/:memberUid`) require `Content-Type: application/json` when a body is sent.
+- **Content-Type:** `application/json; charset=utf-8` for all JSON request and response bodies (`204 No Content` responses carry no body). `DELETE` endpoints that accept a confirmation payload (`DELETE /groups/:groupId`, `DELETE /groups/:groupId/members/:memberUid`) require `Content-Type: application/json` when a body is sent. Binary avatar endpoints use raw image media types: `PUT /api/v1/me/avatar` accepts strictly `image/jpeg`, `image/png`, or `image/webp` request bodies (`<= 5 MiB`) and returns JSON; `GET /api/v1/avatars/:avatarId` returns raw `image/webp` bytes on `200 OK` (and JSON error envelopes on `404`/`5xx`).
 - **Encoding:** Full UTF-8 Unicode across all strings (`en`, `ru`, and future locales).
 - **Timestamps:** ISO 8601 UTC strings (`YYYY-MM-DDTHH:mm:ss.sssZ`, e.g., `2026-12-10T20:54:36.000Z`).
 - **Calendar Dates:** ISO 8601 date strings (`YYYY-MM-DD`, e.g., `2026-12-25`).
@@ -78,7 +78,7 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
 | `UNAUTHENTICATED` | `401` | Missing, malformed, expired, or invalid Firebase ID token (including unauthenticated `GET /invites/:token` and `POST /invites/code/*` per `A-17`). |
 | `EMAIL_NOT_VERIFIED` | `403` | Valid Firebase ID token, but `email_verified !== true` on an endpoint requiring email verification (`PR-1`, `A-12`). |
 | `FORBIDDEN` | `403` | Verified caller lacks required group membership, `ADMIN` role, participation eligibility, or thread/wishlist ownership. |
-| `NOT_FOUND` | `404` | Group, member, exclusion, invite token, invite code, active assignment (e.g., non-participating Admin), or authorized Q&A thread not found. |
+| `NOT_FOUND` | `404` | Group, member, exclusion, invite token, invite code, uploaded avatar (`GET /api/v1/avatars/:avatarId`), active assignment (e.g., non-participating Admin), or authorized Q&A thread not found. |
 | `VALIDATION_ERROR` | `400` | Request body, path, or query failed Zod schema validation (invalid URL scheme, missing `confirmDelete`/`confirmRedraw`, self-exclusion, non-participating member in exclusion, etc.). |
 | `CONFLICT` | `409` | Lifecycle state or uniqueness conflict (e.g., `/draw` on `DRAWN` group, `/redraw` on `OPEN` group, `/leave` post-draw or by Admin, duplicate exclusion, missing `confirmRedrawRequired: true` on post-draw adjustment, `GET /my-assignment` when not `DRAWN`/`ARCHIVED`-from-`DRAWN`, or `POST /qa/threads/:threadId/messages` when `group.status === "REDRAW_REQUIRED"`). |
 | `DRAW_INFEASIBLE` | `422` | Participating roster size meets minimum, but configured exclusion rules leave zero valid derangements (`PR-4`, `PR-5`). |
@@ -87,11 +87,14 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
 | `INVITE_DISABLED` | `409` | Invite link/code joining or invite email sending attempted while `inviteEnabled === false` or group is `DRAWN` (`A-3`). |
 | `INVITE_EMAIL_LIMIT_REACHED` | `409` | Requested Admin invite email batch would exceed `MAX_INVITE_EMAILS_PER_GROUP` (`A-18`). Includes `details: { cap, sentCount, requestedCount }`. |
 | `GROUP_ARCHIVED` | `409` | Mutation attempted on a group in read-only `ARCHIVED` state (`A-16`). |
-| `RATE_LIMITED` | `429` | Caller exceeded sliding-window rate limit (invite emails, invite token/code lookup or join, Q&A messaging, or API burst). Includes `Retry-After` header. |
-| `INTERNAL_ERROR` | `500 / 503` | Unexpected server failure (`500`, sanitized; zero internal details or PII), or `503` for fail-closed unconfigured internal job authentication (`POST /internal/jobs/flush-wishlist-digests`). |
+| `PAYLOAD_TOO_LARGE` | `413` | Request body exceeds the route's size limit (e.g., `PUT /api/v1/me/avatar` upload exceeding `MAX_AVATAR_UPLOAD_BYTES` = `5 MiB`, returning `errors.avatarTooLarge`). |
+| `UNSUPPORTED_MEDIA_TYPE` | `415` | Missing or unsupported `Content-Type` header (e.g., `PUT /api/v1/me/avatar` sent with anything other than `image/jpeg`, `image/png`, or `image/webp`, returning `errors.avatarUnsupportedType`). |
+| `RATE_LIMITED` | `429` | Caller exceeded sliding-window rate limit (avatar uploads, invite emails, invite token/code lookup or join, Q&A messaging, or API burst). Includes `Retry-After` header. |
+| `INTERNAL_ERROR` | `500 / 503` | Unexpected server failure (`500`, sanitized; zero internal details or PII), or `503` for fail-closed unconfigured internal job authentication (`POST /internal/jobs/flush-wishlist-digests`) or unconfigured avatar storage bucket (`PUT /api/v1/me/avatar` when `FIREBASE_STORAGE_BUCKET` is unset, `errors.avatarStorageNotConfigured`). |
 
 ### 1.6 Caching & Security Headers
-- **Default on all authenticated responses:** `Cache-Control: private, no-cache`.
+- **Default on all authenticated responses:** `Cache-Control: private, no-cache` (including `GET/PATCH /api/v1/me`, `PUT/DELETE /api/v1/me/avatar`).
+- **Immutable CDN caching on `200 OK` public avatars (`GET /api/v1/avatars/:avatarId`):** `Cache-Control: public, max-age=31536000, immutable` paired with `Content-Type: image/webp` and `Content-Security-Policy: default-src 'none'; sandbox`. All error responses (`404 NOT_FOUND`, `4xx`, `5xx`) MUST emit `Cache-Control: no-store` and NEVER be cached immutably.
 - **Mandatory `Cache-Control: no-store`** on all sensitive secrecy and invite-credential responses so browsers, service workers, and proxies never persist payloads to disk or shared caches:
   - `GET /api/v1/groups/:groupId/my-assignment`
   - `POST /api/v1/groups/:groupId/draw/disclose`
@@ -102,17 +105,18 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
   - `GET /api/v1/invites/:token`
   - `POST /api/v1/invites/code/preview`
   - `PATCH /api/v1/groups/:groupId/invite` *(emitted unconditionally for defense-in-depth, and mandatory when regenerating a previously revoked token and code)*
-  - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `PUT /api/v1/groups/:groupId/wishlists/me`, `POST /api/v1/groups`, `POST /api/v1/groups/:groupId/invite/rotate`, `POST /api/v1/groups/:groupId/invite/emails`, and `POST /internal/jobs/flush-wishlist-digests`.
+  - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `PUT /api/v1/groups/:groupId/wishlists/me`, `POST /api/v1/groups`, `POST /api/v1/groups/:groupId/invite/rotate`, `POST /api/v1/groups/:groupId/invite/emails`, `PATCH /api/v1/groups/:groupId/members/:memberUid/label`, and `POST /internal/jobs/flush-wishlist-digests`.
 - **Security Headers on all responses:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
 
 ### 1.7 Rate Limiting & Named Bounds
 All numeric bounds are defined as named constants in `@ssanta/shared` or backend config (never magic numbers):
-- `MIN_PARTICIPANTS_FOR_DRAW = 3` (`A-1`), `MAX_GROUP_MEMBERS = 100`, `MAX_EXCLUSIONS_PER_GROUP = 250`, `MAX_BUDGET_AMOUNT = 1_000_000_000`
+- `MIN_PARTICIPANTS_FOR_DRAW = 3` (`A-1`), `MAX_GROUP_MEMBERS = 100`, `MAX_MEMBER_ADMIN_LABEL_LENGTH = 60` (Feature `009`), `MAX_EXCLUSIONS_PER_GROUP = 250`, `MAX_BUDGET_AMOUNT = 1_000_000_000`
 - `MAX_WISHLIST_ITEMS = 50`, `MAX_WISHLIST_ITEM_TITLE_LENGTH = 160`, `MAX_WISHLIST_ITEM_URL_LENGTH = 2048`, `MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000`
 - `MAX_QA_MESSAGE_LENGTH = 2000`, `DEFAULT_QA_PAGE_SIZE = 50`, `MAX_QA_PAGE_SIZE = 100`, `MAX_QA_CURSOR_LENGTH = 256`
 - `INVITE_CODE_LENGTH = 8`, `INVITE_CODE_SEGMENT_LENGTH = 4`, `INVITE_CODE_SEPARATOR = '-'`, `INVITE_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ'`, `MAX_INVITE_CODE_INPUT_LENGTH = 32`, `MAX_INVITE_CODE_GENERATION_ATTEMPTS = 5`
 - `MAX_INVITE_EMAILS_PER_GROUP = 100` (per-group lifetime cap, `A-18`), `MAX_INVITE_EMAILS_PER_REQUEST = 20` (per-request batch cap, checked before deduplication), `MAX_EMAIL_LENGTH = 254`, `MAX_WISHLIST_DIGEST_SWEEP_BATCH = 50`, and `EMAIL_DISPATCH_CONCURRENCY = 5`
-- Sliding-window rate limits enforced on `POST /groups/:groupId/invite/emails` (`INVITE_EMAILS_RATE_LIMIT_MAX = 5` per `INVITE_EMAILS_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per Admin/group), `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages` (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), returning `429 RATE_LIMITED` with `Retry-After`.
+- `MAX_AVATAR_UPLOAD_BYTES = 5_242_880` (`5 * 1024 * 1024` bytes / 5 MiB), `AVATAR_OUTPUT_SIZE_PX = 256`, `AVATAR_OUTPUT_WEBP_QUALITY = 82`, `AVATAR_MAX_INPUT_PIXELS = 16_777_216` (`4096 * 4096`), `AVATAR_CACHE_MAX_AGE_SECONDS = 31_536_000` (1 year, immutable), `AVATAR_ALLOWED_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp']`
+- Sliding-window rate limits enforced on `PUT /api/v1/me/avatar` (`AVATAR_UPLOAD_RATE_LIMIT_MAX = 10` per `AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /groups/:groupId/invite/emails` (`INVITE_EMAILS_RATE_LIMIT_MAX = 5` per `INVITE_EMAILS_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per Admin/group), `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages` (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), returning `429 RATE_LIMITED` with `Retry-After`.
 
 ---
 
@@ -200,7 +204,7 @@ Fetch or idempotently bootstrap the authenticated user's profile on first login.
     "updatedAt": "2026-12-02T15:30:00.000Z"
   }
   ```
-  *(Nullable fields: `avatarUrl: string | null`. `createdAt` and `updatedAt` are ISO 8601 UTC timestamps matching `data-model.md` §4.1 `users/{uid}`.)*
+  *(Nullable fields: `avatarUrl: string | null`, validated by domain-portable `AvatarUrlSchema` accepting either a valid `https://` URL `<= 2048` chars for Google Sign-In photos OR a clean same-origin uploaded avatar path `/api/v1/avatars/{lowercase-uuid-v4}`. Internal `avatarStoragePath` on `users/{uid}` is NEVER returned in any API DTO. `createdAt` and `updatedAt` are ISO 8601 UTC timestamps matching `data-model.md` §4.1 `users/{uid}`.)*
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`.
 - **Secrecy Notes:** `uid`, `email`, and `emailVerified` are derived strictly from the verified Firebase ID token. Bootstrapped defaults: `locale` negotiated from `Accept-Language` (fallback `"en"`), `notificationPrefs: { wishlistUpdates: true, anonymousQa: true }` (`A-15`).
 
@@ -220,13 +224,14 @@ Update the authenticated user's editable profile settings.
   }
   ```
   - `displayName`: trimmed string (`1..80` chars).
-  - `avatarUrl`: valid `https:` URL (`<= 2048` chars) or `null` (initials fallback).
+  - `avatarUrl`: valid `https:` URL (`<= 2048` chars) or `null` (initials fallback). Uploaded same-origin `/api/v1/avatars/{uuid}` paths are assigned exclusively by `PUT /api/v1/me/avatar` and are not accepted directly via `PATCH /api/v1/me`.
   - `locale`: `"en" | "ru"`.
   - `notificationPrefs`: partial or full `{ wishlistUpdates?: boolean, anonymousQa?: boolean }` (Draw Ready and Re-Draw emails are mandatory per `A-15` and cannot be disabled).
 - **Behavior:**
   - If `users/{uid}` does not exist yet (e.g., direct `PATCH` before first `GET`), the server auto-bootstraps the profile first before applying the patch cleanly.
   - If the verified Firebase ID token carries a newer `email` than stored in `users/{uid}`, `PATCH /api/v1/me` syncs `email` in the same Firestore write alongside the user's requested fields.
   - Empty/whitespace-only `avatarUrl` normalizes to `null` (or clients pass `null` explicitly to clear).
+  - If `avatarUrl` is supplied in the patch (e.g., cleared to `null` or set to an `https://` URL) while `users/{uid}.avatarStoragePath !== null`, the backend clears `avatarStoragePath: null` in Firestore, fans out `avatarUrlSnapshot` across `members` when `avatarUrl` changed, and best-effort deletes the prior Cloud Storage object post-commit.
 - **Response (`200 OK`):** Updated profile DTO (same shape as `GET /api/v1/me`):
   ```json
   {
@@ -245,7 +250,71 @@ Update the authenticated user's editable profile settings.
   }
   ```
 - **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`.
-- **Secrecy Notes:** Rejects attempts to overwrite `uid`, `email`, or `emailVerified`.
+- **Secrecy Notes:** Rejects attempts to overwrite `uid`, `email`, or `emailVerified`, and never exposes internal `avatarStoragePath`.
+
+#### `PUT /api/v1/me/avatar`
+Upload or replace the authenticated user's profile avatar with a server-normalized `256×256` WebP stored in private Cloud Storage (Feature `008`, `PR-1`).
+- **Auth / Role:** Authenticated (`email_verified` NOT required; token verified in `onRequest` before request body buffering).
+- **Cache-Control:** `Cache-Control: private, no-cache`.
+- **Pre-Buffering Gate Order & Rate Limit:** Enforced strictly **before** buffering the `5 MiB` body so rejected unauthenticated/unconfigured/malformed/oversized requests never burn quota and rate-limited callers never allocate `5 MiB`:
+  1. `onRequest` Firebase Auth (`401 UNAUTHENTICATED`).
+  2. `preParsing` storage availability (`503` `INTERNAL_ERROR` / `errors.avatarStorageNotConfigured` if `FIREBASE_STORAGE_BUCKET` is unset).
+  3. `preParsing` explicit `Content-Type` base-media-type allowlist (stripping optional `; parameters`, case-insensitive match against `image/jpeg`, `image/png`, or `image/webp`; missing, empty, malformed, or any other type — including empty-body requests without `Content-Type`, `image/svg+xml`, `image/gif`, `application/json`, or `multipart/form-data` — returns `415 UNSUPPORTED_MEDIA_TYPE` with `errors.avatarUnsupportedType`).
+  4. `preParsing` explicit `Content-Length` check (`> MAX_AVATAR_UPLOAD_BYTES` = `5 * 1024 * 1024` = 5 MiB returns `413 PAYLOAD_TOO_LARGE` with `errors.avatarTooLarge`; chunked bodies without `Content-Length` remain bounded by the route-scoped parser's `5 MiB` limit).
+  5. `preParsing` per-UID sliding-window rate limit of **`10` uploads / `10` minutes** (`AVATAR_UPLOAD_RATE_LIMIT_MAX = 10` per `AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000` ms); exceeding the limit returns `429 RATE_LIMITED` with `Retry-After` and `details.retryAfterSeconds`.
+- **Request Headers & Body:**
+  - `Content-Type`: strictly `image/jpeg`, `image/png`, or `image/webp` (optional `; parameters` stripped before allowlist check, parsed via route-scoped Fastify binary buffer parser; handler enforces a defense-in-depth `Buffer.isBuffer(request.body)` guard).
+  - Raw binary image bytes `<= MAX_AVATAR_UPLOAD_BYTES` (`5 * 1024 * 1024` = 5 MiB).
+- **Behavior:**
+  - Decodes and validates real image bytes server-side via `sharp` (`sharp.cache(false)`, `sharp.concurrency(1)`): verifies real decoded format is `jpeg | png | webp` (rejecting empty/corrupt/spoofed/SVG/GIF/polyglot payloads with `400 VALIDATION_ERROR` / `errors.avatarInvalidImage`), enforces `AVATAR_MAX_INPUT_PIXELS` (`4096 * 4096 = 16_777_216`), auto-orients EXIF rotation, center-crops & resizes to `256×256` px (`fit: "cover", position: "centre"`), encodes as WebP (`quality: 82`), and strips all EXIF/GPS/camera metadata.
+  - Auto-bootstraps `users/{uid}` if absent, mints a fresh lowercase UUIDv4 `avatarId`, uploads `avatars/{avatarId}.webp` to private Cloud Storage **first**, then updates `users/{uid}` (`avatarUrl: "/api/v1/avatars/{avatarId}"`, `avatarStoragePath: "avatars/{avatarId}.webp"`) and fans out `avatarUrlSnapshot` across `collectionGroup("members")` in chunked `WriteBatch` commits.
+  - If the Firestore update fails, best-effort deletes the newly uploaded orphaned object before returning the error. If Firestore succeeds and a prior `avatarStoragePath` existed, best-effort deletes the prior object post-commit without failing `200 OK`.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "profile": {
+      "uid": "usr_abc123",
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "displayName": "Alice",
+      "avatarUrl": "/api/v1/avatars/550e8400-e29b-41d4-a716-446655440000",
+      "locale": "en",
+      "notificationPrefs": {
+        "wishlistUpdates": true,
+        "anonymousQa": true
+      },
+      "createdAt": "2026-12-01T12:00:00.000Z",
+      "updatedAt": "2026-12-12T08:00:00.000Z"
+    }
+  }
+  ```
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`, `429 RATE_LIMITED`, `503` (storage unconfigured).
+- **Secrecy Notes:** Zero user UID in object path or public URL; strips all EXIF/GPS metadata; internal `avatarStoragePath` is never returned or logged; raw image bytes are never logged.
+
+#### `DELETE /api/v1/me/avatar`
+Remove the authenticated user's profile avatar and revert cleanly to the deterministic Festive Initials fallback (`avatarUrl: null`).
+- **Auth / Role:** Authenticated (`email_verified` NOT required).
+- **Cache-Control:** `Cache-Control: private, no-cache`.
+- **Request Body:** None.
+- **Behavior:**
+  - Idempotently sets `avatarUrl: null` and `avatarStoragePath: null` on `users/{uid}`, fans out `avatarUrlSnapshot: null` across `collectionGroup("members")` when `avatarUrl` changed, and best-effort deletes any prior `avatarStoragePath` object from Cloud Storage (succeeding cleanly even when `FIREBASE_STORAGE_BUCKET` is unset for users who only had a Google `https://` photo or `null`).
+- **Response (`200 OK`):** `{ "profile": UserProfile }` (same envelope as `PUT /api/v1/me/avatar`, with `avatarUrl: null`).
+- **Status Codes:** `200`, `401 UNAUTHENTICATED`.
+- **Secrecy Notes:** Never returns internal `avatarStoragePath`.
+
+#### `GET /api/v1/avatars/:avatarId`
+Serve a normalized `256×256` WebP user profile avatar by its unguessable lowercase UUIDv4 identifier (Feature `008`).
+- **Auth / Role:** Public (no `Authorization` header required so native `<img src="/api/v1/avatars/{avatarId}">` works seamlessly and Firebase Hosting CDN caches responses at the edge).
+- **Path Params:**
+  - `avatarId`: strictly untrimmed canonical lowercase UUIDv4 (`/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/`); any invalid format (path traversal, leading/trailing whitespace, uppercase, non-v4, `.webp` suffix) immediately returns `404 NOT_FOUND`.
+- **Response (`200 OK`):** Raw `image/webp` bytes with mandatory headers:
+  - `Content-Type: image/webp`
+  - `Cache-Control: public, max-age=31536000, immutable`
+  - `Content-Security-Policy: default-src 'none'; sandbox`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+- **Status Codes:** `200`, `404 NOT_FOUND` *(emits `Cache-Control: no-store` — never cached immutably — when `:avatarId` is malformed, storage is unconfigured, or `avatars/{avatarId}.webp` does not exist)*.
+- **Secrecy Notes:** Public URL contains strictly an unguessable random UUIDv4 with zero user UID, email, or group linkage; underlying Cloud Storage bucket stays 100% private (uniform IAM + public access prevention).
 
 ---
 
@@ -337,6 +406,7 @@ Fetch group metadata, member roster, caller's role/participation status, and (fo
       {
         "uid": "usr_admin",
         "displayName": "Alice",
+        "adminLabel": null,
         "avatarUrl": null,
         "role": "ADMIN",
         "isParticipating": true,
@@ -353,6 +423,7 @@ Fetch group metadata, member roster, caller's role/participation status, and (fo
     }
   }
   ```
+  - `members[].adminLabel`: Optional group-scoped Admin label (`string | null`, `1..MAX_MEMBER_ADMIN_LABEL_LENGTH` = `60` trimmed chars, zero ASCII control characters; Feature `009`). Formatted on group UI surfaces via shared `formatMemberDisplayName(displayName, adminLabel)`.
   - `activeDrawRound`: `{ drawId, roundNumber, drawnAt }` when `status === "DRAWN"` (or `ARCHIVED` with `preArchiveStatus === "DRAWN"`), and `null` otherwise (`OPEN`, `REDRAW_REQUIRED`, or `ARCHIVED` from those states) — metadata only; zero pairs.
   - `invite`: Included **only** when `currentUser.role === "ADMIN"`; omitted/`null` for `MEMBER`. Intentionally excludes raw `inviteToken` / `inviteUrl` / `inviteCode` (use `GET /api/v1/groups/:groupId/invite` to retrieve active link and code credentials on demand).
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
@@ -689,6 +760,41 @@ Admin removes a member from the group (`PR-3`, `PR-4`, `A-9`).
   ```
 - **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
 
+#### `PATCH /api/v1/groups/:groupId/members/:memberUid/label`
+Assign, edit, or clear an optional group-scoped Admin label (`adminLabel`) on any active member in the group — including the Admin themselves — without modifying the member's global profile `displayName` or disrupting an active draw (Feature `009`, `PR-2`, `PR-3`, `A-6`, `A-12`, `A-16`).
+- **Auth / Role:** Authenticated + Email-Verified + Group **`ADMIN` ONLY** (`401 UNAUTHENTICATED` if missing/invalid token; `403 EMAIL_NOT_VERIFIED` if unverified per `A-12`; `403 FORBIDDEN` if caller is not the group `ADMIN`, including regular `MEMBER`s and non-members).
+- **Cache-Control:** `no-store`.
+- **Request Body:**
+  ```json
+  {
+    "adminLabel": "Alexey Petrov"
+  }
+  ```
+  - `adminLabel`: required key (`string | null`). `null`, empty (`""`), or space-only (`"   "`) strings normalize to `null` (clears the label). Strings containing any ASCII control character (`\u0000–\u001F`, `\u007F`, including `\n`, `\r`, `\t`) are rejected **before** whitespace normalization. Non-blank trimmed values must be `1..MAX_MEMBER_ADMIN_LABEL_LENGTH` (`60`) characters.
+  - **Validation Errors (`400 VALIDATION_ERROR`):** Invalid `adminLabel` (control chars, `> 60` trimmed chars, omitted `adminLabel`, or non-string/non-null) returns top-level `messageKey: "errors.memberAdminLabelInvalid"` and `details.fields: [{ path: "adminLabel", messageKey: "errors.memberAdminLabelInvalid" }]`. Unrecognized extra `.strict()` body keys return `400 VALIDATION_ERROR` (`"errors.validationFailed"`).
+- **Behavior:**
+  - Allowed in `OPEN`, `DRAWN`, and `REDRAW_REQUIRED` states for any existing `groups/{groupId}/members/{memberUid}` (including `memberUid === caller.uid`, whether `isParticipating` is `true` or `false`).
+  - Returns `404 NOT_FOUND` if the group or target `members/{memberUid}` does not exist; returns `409 GROUP_ARCHIVED` (`errors.groupArchived`) when `group.status === "ARCHIVED"`.
+  - Idempotent `200 OK` if the normalized `adminLabel` equals the member's persisted `adminLabel` (no redundant Firestore write or audit event).
+  - Updates strictly `groups/{groupId}/members/{memberUid}` (`adminLabel`, `updatedAt`) and appends a zero-PII `MEMBER_LABEL_UPDATED` audit event (`metadata: { hasLabel: adminLabel !== null }`).
+  - **Never** modifies `users/{memberUid}.displayName`, `group.status`, `activeDrawId`, `drawCount`, exclusions, wishlists, Q&A threads, or pending wishlist digests, and **never** triggers an email notification.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "member": {
+      "uid": "usr_bob",
+      "displayName": "Fukidid",
+      "adminLabel": "Alexey Petrov",
+      "avatarUrl": null,
+      "role": "MEMBER",
+      "isParticipating": true,
+      "joinedAt": "2026-12-02T10:00:00.000Z"
+    }
+  }
+  ```
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
+- **Secrecy Notes:** Never reads, returns, or mutates assignments, draws, exclusions, wishlists, or Q&A threads; `adminLabel` is redacted from Pino logs and omitted from `MEMBER_LABEL_UPDATED` audit metadata (strictly `{ hasLabel: boolean }`).
+
 #### `PATCH /api/v1/groups/:groupId/admin-participation`
 Toggle whether the group Admin participates in the Secret Santa draw (`PR-3`, `A-6`).
 - **Auth / Role:** Authenticated + Email-Verified + Group `ADMIN`.
@@ -882,6 +988,7 @@ Fetch strictly the caller's own assigned giftee for the active draw round.
     "giftee": {
       "uid": "usr_carol",
       "displayName": "Carol",
+      "adminLabel": null,
       "avatarUrl": "https://example.com/carol.jpg"
     },
     "gifteeWishlistSummary": {
@@ -919,16 +1026,19 @@ Fetch strictly the caller's own assigned giftee for the active draw round.
       {
         "giver": {
           "uid": "usr_alice",
-          "displayName": "Alice"
+          "displayName": "Alice",
+          "adminLabel": null
         },
         "receiver": {
           "uid": "usr_carol",
-          "displayName": "Carol"
+          "displayName": "Carol",
+          "adminLabel": null
         }
       }
     ]
   }
   ```
+  *(Pairs are sorted deterministically by code-point comparison of `formatMemberDisplayName(giver.displayName, giver.adminLabel)` with `giver.uid` tiebreaker.)*
 - **Status Codes:** `200`, `400 SPOILER_CONFIRMATION_REQUIRED`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`.
 - **Secrecy Notes:** Client (`web/`) keeps this response strictly in transient local view state (cleared on unmount/navigation/reload; never persisted in global store or web storage). Disclosing the match graph NEVER grants the Admin access to `SANTA_ONLY` wishlists (`PR-6`) or other members' anonymous Q&A threads (`PR-7`).
 
@@ -969,6 +1079,7 @@ Fetch the caller's own per-group wishlist (if participating) and all other membe
         "owner": {
           "uid": "usr_carol",
           "displayName": "Carol",
+          "adminLabel": null,
           "avatarUrl": "https://example.com/carol.jpg"
         },
         "visibility": "SANTA_ONLY",
@@ -988,6 +1099,7 @@ Fetch the caller's own per-group wishlist (if participating) and all other membe
     ]
   }
   ```
+  *(`otherWishlists` places `isAssignedGiftee === true` first, then sorts remaining entries deterministically by code-point comparison of `formatMemberDisplayName(owner.displayName, owner.adminLabel)` with `owner.uid` tiebreaker.)*
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
 - **Secrecy Notes:** Unauthorized `SANTA_ONLY` wishlists are stripped strictly server-side — never returned in the payload to be hidden in UI.
 
@@ -1061,6 +1173,7 @@ Fetch the caller's up-to-2 active-round anonymous Q&A threads, explicitly separa
       "giftee": {
         "uid": "usr_carol",
         "displayName": "Carol",
+        "adminLabel": null,
         "avatarUrl": "https://example.com/carol.jpg"
       },
       "status": "ACTIVE",
@@ -1076,7 +1189,7 @@ Fetch the caller's up-to-2 active-round anonymous Q&A threads, explicitly separa
   }
   ```
 - **Status Codes:** `200`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
-- **Secrecy Notes:** `asGiftee` MUST contain **ZERO** Santa identity fields (`uid`, `displayName`, `email`, `avatarUrl`). All `threadId` values MUST be opaque random identifiers uncorrelated to `santaUid`, `gifteeUid`, or `assignmentId`.
+- **Secrecy Notes:** `asGiftee` MUST contain **ZERO** Santa identity fields (`uid`, `displayName`, `adminLabel`, `email`, `avatarUrl`). All `threadId` values MUST be opaque random identifiers uncorrelated to `santaUid`, `gifteeUid`, or `assignmentId`.
 
 #### `GET /api/v1/groups/:groupId/qa/threads/:threadId/messages`
 Fetch messages for a specific anonymous Q&A thread.
@@ -1130,7 +1243,7 @@ Send an anonymous message or reply within a Q&A thread.
   - Enforces `caller.isParticipating === true`, `thread.drawId === group.activeDrawId`, `thread.status === "ACTIVE"`, and strict pair participation **first**; any non-participant (including a non-pair or post-draw opted-out group Admin) and any prior-round thread strictly receives **`404 NOT_FOUND`**.
   - Once active-round participation is verified, allowed strictly when `group.status === "DRAWN"` (`409 GROUP_ARCHIVED` if `ARCHIVED`; `409 CONFLICT` if `REDRAW_REQUIRED` / wire status `"PAUSED"`).
   - Enforces per-UID Q&A rate limit (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min -> `429 RATE_LIMITED` with `Retry-After`).
-  - Resolves sender role and counterpart strictly server-side, stores message with opaque random `id`, and triggers localized **New Anonymous Q&A Message** email via `NotificationSender` (honoring counterpart's `notificationPrefs.anonymousQa`). When notifying the Giftee, email `From`, `Reply-To`, subject, body, and deep link MUST omit all Santa identity fields (`PR-7`).
+  - Resolves sender role and counterpart strictly server-side, stores message with opaque random `id`, and triggers localized **New Anonymous Q&A Message** email via `NotificationSender` (honoring counterpart's `notificationPrefs.anonymousQa`). When notifying the Secret Santa (`recipientRole: "SANTA"`), `{{gifteeName}}` is formatted via `formatMemberDisplayName(gifteeDisplayName, gifteeAdminLabel)`. When notifying the Giftee (`recipientRole: "GIFTEE"`), email `From`, `Reply-To`, subject, body, and deep link MUST omit all Santa identity fields including `displayName` and `adminLabel` (`PR-7`).
 - **Response (`201 Created`):**
   ```json
   {
@@ -1172,13 +1285,13 @@ Internal operational endpoint invoked every 5 minutes by GCP Cloud Scheduler or 
   }
   ```
 - **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `503` (unconfigured internal job auth).
-- **Secrecy Notes:** Outbound digest emails contain **ONLY** `groupName`, `gifteeDisplayName`, `changeCount`, and `${APP_BASE_URL}/groups/${encodeURIComponent(groupId)}` — **NEVER** wishlist item titles, URLs, notes, or prices. Logs and idempotency keys NEVER include recipient emails, raw `digestId` (which embeds `gifteeUid`), or secret headers.
+- **Secrecy Notes:** Outbound digest emails contain **ONLY** `groupName`, formatted `{{gifteeName}}` (`formatMemberDisplayName(gifteeDisplayName, gifteeAdminLabel)`), `changeCount`, and `${APP_BASE_URL}/groups/${encodeURIComponent(groupId)}` — **NEVER** wishlist item titles, URLs, notes, or prices. Logs and idempotency keys NEVER include recipient emails, raw `digestId` (which embeds `gifteeUid`), `gifteeAdminLabel`, or secret headers.
 
 ---
 
-## 4. Mandatory Secrecy & API Contract Test Matrix (M2–M5)
+## 4. Mandatory Secrecy & API Contract Test Matrix (M2–M6)
 
-Every endpoint implementation in Milestones `M2`–`M5` **MUST** ship with automated HTTP API contract tests (positive and negative) covering the following non-negotiable invariants before merging:
+Every endpoint implementation in Milestones `M2`–`M6` **MUST** ship with automated HTTP API contract tests (positive and negative) covering the following non-negotiable invariants before merging:
 
 | ID | Milestone | Scope / Endpoint(s) | Actor & Precondition | Expected Status & Code | Mandatory Security / Contract Assertion |
 | --- | --- | --- | --- | --- | --- |
@@ -1195,6 +1308,8 @@ Every endpoint implementation in Milestones `M2`–`M5` **MUST** ship with autom
 | **T-11** | M4 | `GET /groups/:groupId/wishlists`, `PUT /groups/:groupId/wishlists/me` | (a) Other member or non-Santa Admin (even post-`disclose`) querying `SANTA_ONLY` wishlist; (b) Non-owner pre-draw or in `REDRAW_REQUIRED`; (c) Assigned Santa in `DRAWN`; (d) Non-participating Admin editing or viewing hidden draft | `SANTA_ONLY` omitted for (a)/(b); returned only for (c); `403 FORBIDDEN` on `PUT` for non-participating Admin | Server strips unauthorized `SANTA_ONLY` wishlists completely; Re-Draw atomically transfers `SANTA_ONLY` access and cancels prior pending debounced digests (`PR-6`, `A-6`, `A-7`). |
 | **T-12** | M4 | `GET /qa/threads`, `GET/POST /qa/threads/:threadId/messages` | (a) Giftee reading `asGiftee` thread & messages; (b) Giftee replying; (c) Third-party member, non-pair group `ADMIN`, or post-draw opted-out `ADMIN`; (d) `GET` or `POST` on prior-round thread after Re-Draw; (e) `GET /qa/threads` in `REDRAW_REQUIRED` / `POST` in `REDRAW_REQUIRED` or `ARCHIVED` | (a)/(b) `200`/`201`; (c)/(d) strictly `404 NOT_FOUND`; (e) `200` `{ asSanta: null, asGiftee: null }` on `GET /qa/threads`, `409 CONFLICT` / `409 GROUP_ARCHIVED` on `POST` | All Q&A responses set **`Cache-Control: no-store`**; zero `santaUid`/`email`/`displayName`/`avatarUrl` in Giftee DTOs or outbound email payloads; `threadId` & message `id` are opaque (`PR-7`, `A-4`, `A-6`). |
 | **T-13** | M2–M5 | All mutating endpoints when `status === "ARCHIVED"` | Group `ADMIN` and `MEMBER` | `409 GROUP_ARCHIVED` (except `POST /unarchive` & confirmed `DELETE /groups/:groupId`) | Archival enforces strict read-only state reversibly (`A-16`). |
-| **T-14** | M2–M5 | All `4xx` / `5xx` responses & backend logger spy | Invalid payloads, auth failures, simulated internal error | Standardized `{ error: { code, messageKey, details? } }` | Zero stack traces, zero hardcoded user-facing prose, zero PII/emails/tokens/assignments/Q&A bodies in responses or logs (`architecture-guidelines.md` §5.3). |
+| **T-14** | M2–M6 | All `4xx` / `5xx` responses & backend logger spy | Invalid payloads, auth failures, simulated internal error | Standardized `{ error: { code, messageKey, details? } }` (`Cache-Control: no-store`) | Zero stack traces, zero hardcoded user-facing prose, zero PII/emails/tokens/assignments/Q&A bodies/`avatarStoragePath`/`adminLabel`/`gifteeAdminLabel`/raw image bytes/unredacted `/api/v1/avatars/:id` URLs in responses or logs (`architecture-guidelines.md` §5.3). |
 | **T-15** | M5 | `POST /groups/:groupId/invite/emails`, `POST /groups/:groupId/draw`, `POST /groups/:groupId/redraw`, `POST /groups/:groupId/qa/threads/:threadId/messages` | Admin sending invite emails (including undecryptable ciphertext, cap/rate-limit, partial delivery & total transport failure); Admin running draw/redraw with opted-out users & non-participating Admin; Santa/Giftee sending Q&A messages with `anonymousQa` enabled vs. disabled | `200` / `201` (even if `NotificationSender` fails on draw/redraw/Q&A); `409 INVITE_DISABLED` / `INVITE_EMAIL_LIMIT_REACHED`; `429 RATE_LIMITED`; `500` on total invite-email transport failure (with compensating quota refund) | Draw/Re-Draw emails are mandatory (`A-15`), omit non-participating Admin (`A-6`), and contain **ZERO** giftee names/UIDs; Q&A emails honor `anonymousQa`, contain **ZERO** raw message body, and omit **ALL** Santa identity fields when notifying Giftee (`PR-7`); invite emails use Admin locale, refund `inviteEmailCount` on `deliveredCount === 0` (`500`), retain conservative `inviteEmailCount` on partial delivery (`200`), and record only `{ recipientCount }` in audit logs; Pino logs contain zero recipient emails, subjects, HTML/text bodies, or invite credentials. |
 | **T-16** | M5 | `POST /internal/jobs/flush-wishlist-digests` | (a) Unconfigured internal auth; (b) Missing/invalid secret or OIDC token; (c) Authorized sweep (both empty-body/no-`Content-Type` `POST` and `Content-Type: application/json` `{}`) with due `PENDING`, future `PENDING`, stale (`REDRAW_REQUIRED`/`ARCHIVED`/superseded `drawId`), opted-out (`wishlistUpdates: false`), and overlapping second sweep | (a) `503`; (b) `401 UNAUTHENTICATED`; (c) `200 OK` (`Cache-Control: no-store`) with exact counts | Fail-closed auth enforced; both empty-body and JSON `{}` requests accepted; stale/opted-out digests atomically `CANCELLED`; due digests atomically claimed `SENT` before send (zero duplicate emails on overlapping sweeps); digest emails contain **ZERO** private wishlist item titles, URLs, notes, or prices; hashed idempotency keys & Pino logs contain zero `gifteeUid`/`digestId`/emails (`A-7`, `PR-6`, `PR-8`). |
+| **T-17** | M6 | `PUT /api/v1/me/avatar`, `DELETE /api/v1/me/avatar`, `GET /api/v1/avatars/:avatarId`, `PATCH /api/v1/me` | (a) Unauthenticated upload; (b) Unverified Email/Password user uploading JPEG/PNG/WebP; (c) Unsupported `Content-Type` (`image/svg+xml`, `image/gif`, `application/json`), payload `> 5 MiB`, spoofed/corrupt/pixel-bomb image, rate-limit exhaustion, or unconfigured bucket; (d) Replacing/removing avatar & Firestore failure rollback; (e) Public `GET /avatars/:avatarId` valid UUIDv4 vs. invalid/traversal/missing | (a) `401`; (b) `200 OK` (`Cache-Control: private, no-cache`); (c) `415 UNSUPPORTED_MEDIA_TYPE`, `413 PAYLOAD_TOO_LARGE`, `400 VALIDATION_ERROR`, `429 RATE_LIMITED` (`Retry-After`), `503`; (d) `200 OK` / orphan deleted; (e) `200 OK` `image/webp` (`Cache-Control: public, max-age=31536000, immutable`, `CSP: default-src 'none'; sandbox`) vs. `404 NOT_FOUND` (`Cache-Control: no-store`) | Output is strictly `256×256` WebP with zero EXIF/GPS metadata; zero user UID in object path or URL; internal `avatarStoragePath` is NEVER returned in any API response or written to `members` snapshots or Pino logs; replacement/removal/`PATCH` cleans up prior Storage object; Firestore failure cleans up newly uploaded orphan (`PR-1`, Feature `008`). |
+| **T-18** | M6 | `PATCH /api/v1/groups/:groupId/members/:memberUid/label`, `GET /groups/:groupId`, `GET /my-assignment`, `POST /draw/disclose`, `GET /wishlists`, `GET /qa/threads`, `POST /qa/threads/:threadId/messages`, `POST /internal/jobs/flush-wishlist-digests` | (a) Unauthenticated / unverified caller, non-Admin `MEMBER`, or non-member; (b) Group `ADMIN` targeting unknown group/member, `ARCHIVED` group, or invalid `adminLabel` (`> 60` chars, control chars, omitted key, extra `.strict()` key); (c) Group `ADMIN` setting, editing, clearing (`null` / `""` / `"   "`), or self-labeling (participating or non-participating) in `OPEN`, `DRAWN`, and `REDRAW_REQUIRED`; (d) Member updating global `displayName` via `PATCH /me`; (e) Giftee reading `asGiftee` Q&A & receiving Santa Q&A email | (a) `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`; (b) `404 NOT_FOUND`, `409 GROUP_ARCHIVED`, `400 VALIDATION_ERROR` (`errors.memberAdminLabelInvalid` / `errors.validationFailed`); (c) `200 OK` (`Cache-Control: no-store`); (d) `200 OK`; (e) `200` / `201` | Mutates strictly `members/{memberUid}` without changing `group.status`, `activeDrawId`, `drawCount`, exclusions, wishlists, Q&A, or digests and sends zero emails; idempotent no-op writes zero redundant audit events; `MEMBER_LABEL_UPDATED` audit metadata records strictly `{ hasLabel: boolean }` (zero label text); global profile fan-out preserves `adminLabel`; `adminLabel` propagates to `GroupMember`, `GifteeSummary`, `MatchGraphMember`, `WishlistOwnerSummary`, and Santa-recipient wishlist/Q&A emails while `asGiftee` DTOs, Giftee Q&A emails, draw/redraw emails, invite previews, and Pino logs contain **ZERO** Santa `adminLabel` or unredacted `adminLabel`/`gifteeAdminLabel` (`PR-2`–`PR-8`, `A-6`, `A-12`, `A-16`, Feature `009`). |

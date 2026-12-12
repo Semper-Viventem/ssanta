@@ -1,6 +1,6 @@
 # Feature Specification: 007 — Transactional Email Notifications, Debounced Wishlist Digests & Launch Hardening
 
-- **Status:** Implemented *(awaiting user confirmation for live Resend DNS & Cloud Scheduler production activation)*
+- **Status:** Implemented
 - **Related Product Requirements:** `PR-2`, `PR-5`, `PR-6`, `PR-7`, `PR-8`, `A-3`, `A-5`, `A-7`, `A-10`, `A-15`, `A-16`, `A-18` (from [docs/product/requirements.md](../../product/requirements.md))
 - **Target Milestone:** `M5`
 - **Technical Plan:** [plan.md](plan.md)

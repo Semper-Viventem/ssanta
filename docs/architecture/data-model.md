@@ -177,7 +177,15 @@ All domain limits and invite-code constants below are defined as named constants
 | `MAX_GROUP_NAME_LENGTH` | `100` | Max length of `groups/{groupId}.name`. |
 | `MAX_GROUP_DESCRIPTION_LENGTH` | `2000` | Max length of `groups/{groupId}.description`. |
 | `MAX_DISPLAY_NAME_LENGTH` | `80` | Max length of `users/{uid}.displayName` (and `displayNameSnapshot`). |
-| `MAX_AVATAR_URL_LENGTH` | `2048` | Max length of `users/{uid}.avatarUrl` (HTTPS only when non-null). |
+| `MAX_MEMBER_ADMIN_LABEL_LENGTH` | `60` | Max trimmed character length of optional group-scoped Admin label `groups/{groupId}/members/{uid}.adminLabel` (Feature `009`). |
+| `MAX_AVATAR_URL_LENGTH` | `2048` | Max length of `users/{uid}.avatarUrl` (`https://` URL or `/api/v1/avatars/{uuid-v4}` path when non-null). |
+| `MAX_AVATAR_UPLOAD_BYTES` | `5_242_880` | Maximum raw upload body size (`5 * 1024 * 1024` = 5 MiB) accepted by `PUT /api/v1/me/avatar`. |
+| `AVATAR_OUTPUT_SIZE_PX` | `256` | Square center-cropped pixel width & height (`256×256`) of server-normalized WebP avatars. |
+| `AVATAR_OUTPUT_WEBP_QUALITY` | `82` | Lossy WebP encoding quality (`~8–25 KB` per avatar) applied by `sharp`. |
+| `AVATAR_MAX_INPUT_PIXELS` | `16_777_216` | Pixel-bomb input ceiling (`4096 * 4096`) enforced by `sharp` before full decode. |
+| `AVATAR_UPLOAD_RATE_LIMIT_MAX` | `10` | Per-UID maximum `PUT /api/v1/me/avatar` requests per `AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS` sliding window. |
+| `AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS` | `600_000` | Sliding rate-limit window duration in milliseconds (10 minutes) for `PUT /api/v1/me/avatar`. |
+| `AVATAR_CACHE_MAX_AGE_SECONDS` | `31_536_000` | Immutable public CDN/browser cache max-age (1 year) for `200 OK` responses on `GET /api/v1/avatars/:avatarId`. |
 | `FIRESTORE_BATCH_LIMIT` | `500` | Maximum operations per Firestore `WriteBatch` (used for chunked profile snapshot fan-out in §4.1). |
 
 ---
@@ -194,13 +202,14 @@ Stores verified user profile settings and notification preferences (`PR-1`, `PR-
 | `uid` | `string` | Required; equals document ID and Firebase Auth UID. |
 | `email` | `string` | Required; normalized lowercase email synced from verified Firebase Auth token. Never logged or exposed to other users. |
 | `displayName` | `string` | Required; trimmed, `1..80` chars. |
-| `avatarUrl` | `string \| null` | Nullable; valid `https://` URL (`<= 2048` chars) or `null` (initials fallback). |
+| `avatarUrl` | `string \| null` | Nullable; validated by `AvatarUrlSchema` — either a valid `https://` URL (`<= 2048` chars, e.g., Google Sign-In photo), a same-origin uploaded avatar path (`/api/v1/avatars/{lowercase-uuid-v4}`), or `null` (Festive Initials fallback). |
+| `avatarStoragePath` | `string \| null` | **Server-Only.** Private Cloud Storage object path (`"avatars/{avatarId}.webp"`) for a server-uploaded avatar, or `null` when using a Google `https://` photo or initials fallback (legacy documents without this field default cleanly to `null` at read time). **NEVER** returned in any API DTO, never snapshotted into `members/{uid}`, and redacted from Pino logs. |
 | `locale` | `"en" \| "ru"` | Required; defaults to `"en"` fallback if browser locale unsupported (`A-5`). |
 | `notificationPrefs` | `map` | Required; `{ wishlistUpdates: boolean, anonymousQa: boolean }`, both default `true`. Draw Ready / Re-Draw emails are mandatory and have no opt-out field (`A-15`). |
 | `createdAt` | `Timestamp` | Required; immutable server timestamp. |
 | `updatedAt` | `Timestamp` | Required; updated on every profile mutation. |
 
-- **Snapshot Sync Invariant:** When a user updates `displayName` or `avatarUrl`, `@ssanta/backend` propagates `displayNameSnapshot` and `avatarUrlSnapshot` across their `members/{uid}` documents via a `collectionGroup("members")` query and chunked Firestore `WriteBatch` commits (`<= 500` operations per batch).
+- **Snapshot Sync Invariant:** When a user updates `displayName` or `avatarUrl` (via `PATCH /api/v1/me`, `PUT /api/v1/me/avatar`, or `DELETE /api/v1/me/avatar`), `@ssanta/backend` propagates strictly `{ displayNameSnapshot, avatarUrlSnapshot, updatedAt }` across their `members/{uid}` documents via a `collectionGroup("members")` query and chunked Firestore `WriteBatch` commits (`<= 500` operations per batch) — preserving each group's `adminLabel` untouched. Internal `avatarStoragePath` is stored strictly on `users/{uid}` and is never copied to `members/{uid}`.
 
 ---
 
@@ -288,16 +297,18 @@ Represents group membership, role, participation toggle, and display snapshots (
 | `uid` | `string` | Required; equals document ID (stored as field to enable `collectionGroup("members")` dashboard queries). |
 | `groupId` | `string` | Required; equals parent `groupId` (denormalized for `collectionGroup("members")` reads). |
 | `displayNameSnapshot` | `string` | Required; synced from `users/{uid}.displayName`. |
+| `adminLabel` | `string \| null` | Nullable; optional group-scoped Admin label (trimmed `1..MAX_MEMBER_ADMIN_LABEL_LENGTH` = `60` chars, zero ASCII control characters) managed via `PATCH /api/v1/groups/:groupId/members/:memberUid/label` (Feature `009`). Initialized to `null` on group creation and join; legacy pre-Feature-009 documents without this field default cleanly to `null` at read time. Strictly preserved by global profile fan-out (`PATCH /api/v1/me`, `PUT/DELETE /api/v1/me/avatar`), deleted naturally when a member leaves or is removed, and redacted from Pino logs. |
 | `avatarUrlSnapshot` | `string \| null` | Nullable; synced from `users/{uid}.avatarUrl`. |
 | `role` | `"ADMIN" \| "MEMBER"` | Required; `"ADMIN"` iff `uid === group.adminUid`. |
 | `isParticipating` | `boolean` | Required; always `true` for `"MEMBER"`; defaults `true` for `"ADMIN"` and toggleable per `PR-3` / `A-6`. |
 | `joinedAt` | `Timestamp` | Required; immutable. |
-| `updatedAt` | `Timestamp` | Required; updated on snapshot sync or participation toggle. |
+| `updatedAt` | `Timestamp` | Required; updated on snapshot sync, participation toggle, or Admin label update. |
 
 - **Invariants:**
   - Exactly one `"ADMIN"` member exists per group (`uid === group.adminUid`), and the Admin cannot self-leave or be removed (`A-8`).
   - `role === "MEMBER" => isParticipating === true`.
   - Total member count per group `<= MAX_GROUP_MEMBERS`.
+  - **Global Profile Fan-Out Preservation:** Updating a user's global `displayName` or `avatarUrl` updates strictly `{ displayNameSnapshot, avatarUrlSnapshot, updatedAt }` on `members/{uid}` and never overwrites or clears `adminLabel`. Conversely, updating `adminLabel` never touches `users/{uid}.displayName`, `group.status`, `activeDrawId`, `drawCount`, exclusions, wishlists, Q&A threads, or pending wishlist digests.
 
 ---
 
@@ -478,12 +489,24 @@ Append-only operational and security audit log (`PR-3`, `architecture-guidelines
 | --- | --- | --- |
 | `id` | `string` | Required; equals `eventId`. |
 | `groupId` | `string` | Required; equals parent `groupId`. |
-| `type` | `AuditEventType` | Required; one of `"GROUP_CREATED"`, `"INVITE_LINK_ROTATED"`, `"INVITE_LINK_REVOKED"`, `"INVITE_EMAILS_SENT"`, `"MEMBER_JOINED"`, `"MEMBER_LEFT"`, `"MEMBER_REMOVED"`, `"ADMIN_PARTICIPATION_TOGGLED"`, `"DRAW_EXECUTED"`, `"DRAW_INVALIDATED"`, `"REDRAW_EXECUTED"`, `"MATCH_GRAPH_DISCLOSED"`, `"GROUP_ARCHIVED"`, `"GROUP_UNARCHIVED"`. |
+| `type` | `AuditEventType` | Required; one of `"GROUP_CREATED"`, `"INVITE_LINK_ROTATED"`, `"INVITE_LINK_REVOKED"`, `"INVITE_EMAILS_SENT"`, `"MEMBER_JOINED"`, `"MEMBER_LEFT"`, `"MEMBER_REMOVED"`, `"MEMBER_LABEL_UPDATED"`, `"ADMIN_PARTICIPATION_TOGGLED"`, `"DRAW_EXECUTED"`, `"DRAW_INVALIDATED"`, `"REDRAW_EXECUTED"`, `"MATCH_GRAPH_DISCLOSED"`, `"GROUP_ARCHIVED"`, `"GROUP_UNARCHIVED"`. |
 | `actorUid` | `string` | Required; Firebase Auth UID who initiated the action. |
 | `createdAt` | `Timestamp` | Required; immutable server timestamp. |
-| `metadata` | `map` | Required; strictly privacy-safe scalar operational metadata only (e.g., `{ roundNumber: 2, participantCount: 8 }`, `{ recipientCount: 3 }`). |
+| `metadata` | `map` | Required; strictly privacy-safe scalar operational metadata only (e.g., `{ roundNumber: 2, participantCount: 8 }`, `{ recipientCount: 3 }`, `{ hasLabel: true }` for `MEMBER_LABEL_UPDATED`). |
 
-- **Zero-PII / Zero-Secret Invariant:** `auditEvents` documents MUST NEVER store email addresses, display names, invite tokens, invite codes, `Santa -> Giftee` assignment pairs, exclusion pairs, wishlist items, or Q&A message contents.
+- **Zero-PII / Zero-Secret Invariant:** `auditEvents` documents MUST NEVER store email addresses, display names, `adminLabel` values, invite tokens, invite codes, `Santa -> Giftee` assignment pairs, exclusion pairs, wishlist items, or Q&A message contents.
+
+---
+
+### 4.13 Private Cloud Storage Objects (`avatars/{avatarId}.webp`, Feature `008`)
+Stores server-normalized user profile avatar binaries outside Cloud Firestore so user documents stay lean and immutable WebP blobs can be edge-cached cleanly (`PR-1`, [features/008-user-avatar-upload/spec.md](../features/008-user-avatar-upload/spec.md)).
+- **Bucket Configuration (`FIREBASE_STORAGE_BUCKET`):** Dedicated private Google Cloud Storage bucket (e.g., `ssanta-7d0b4-avatars` in `us-central1`, within GCP Cloud Storage's 5 GB US-central1 free tier) with **uniform bucket-level access** and **public access prevention enforced**. IAM role `roles/storage.objectAdmin` is granted strictly to the backend service account (`ssanta-backend-sa`). Local development also supports `FIREBASE_STORAGE_EMULATOR_HOST`.
+- **Object Path:** `avatars/{avatarId}.webp` where `avatarId` is a fresh random lowercase **UUIDv4** (`crypto.randomUUID()`). **ZERO user UID, email, or group identifier** appears in the object path or public serving URL (`/api/v1/avatars/{avatarId}`).
+- **Content Format & Size:** Strictly `256×256` px WebP (`Content-Type: image/webp`, `quality: 82`, `~8–25 KB` per avatar) normalized server-side via `sharp` with all EXIF/GPS/camera metadata stripped.
+- **Direct Client Access:** **Blocked.** `web/` never bundles the Firebase Client Storage SDK and never opens direct bucket URLs; all writes (`PUT/DELETE /api/v1/me/avatar`) and reads (`GET /api/v1/avatars/:avatarId`) flow strictly through `@ssanta/backend` via `firebase-admin/storage`.
+- **Lifecycle & Orphan Cleanup Invariants:**
+  - **Upload / Replace:** Uploads `avatars/{newAvatarId}.webp` **first**, updates `users/{uid}` (`avatarUrl`, `avatarStoragePath`) + chunked `members/{uid}.avatarUrlSnapshot` fan-out, and best-effort deletes any prior `avatarStoragePath` object post-commit. If the Firestore update fails, best-effort deletes the newly uploaded orphaned object before returning an error.
+  - **Remove (`DELETE /api/v1/me/avatar` or `PATCH /api/v1/me` supplying `avatarUrl`):** Sets `avatarStoragePath: null` in Firestore, updates `avatarUrlSnapshot` across `members` when `avatarUrl` changed, and best-effort deletes the prior `avatarStoragePath` object post-commit.
 
 ---
 
@@ -614,6 +637,7 @@ Every critical lifecycle mutation executes inside a single Cloud Firestore `runT
 | **Toggle Invite Enabled (`PATCH /invite`) / Re-Open Post-Draw** | Caller is Admin; `group.status !== "ARCHIVED"`. If `group.status === "DRAWN"` and `inviteEnabled === true`: explicit `confirmRedrawRequired: true` required. | On **Disable (`inviteEnabled: false`)**: update `groups/{groupId}` (`inviteEnabled: false`, preserving `status` and any active token/code). On **Enable (`inviteEnabled: true`)**: if `inviteTokenHash === null` (previously revoked), atomically generate a fresh invite token and short invite code, create `inviteTokens/{newHash}` (`active: true`) and `inviteCodes/{newCodeHash}` (with uniqueness retry), and store `inviteTokenHash` + `inviteTokenCiphertext` (`groupId` AAD) and `inviteCodeHash` + `inviteCodeCiphertext` (`${groupId}:invite-code` AAD); update `groups/{groupId}.inviteEnabled = true`. If `group.status === "DRAWN"`: also update `groups/{groupId}.status = "REDRAW_REQUIRED"`, update `draws/{activeDrawId}` (`status: "INVALIDATED"`, `invalidatedAt: now`), update all `PENDING` `wishlistDigests` for `activeDrawId` to `"CANCELLED"`, and append `DRAW_INVALIDATED` audit event. | If transitioned from `DRAWN` -> `REDRAW_REQUIRED`: active Q&A paused; UI displays pending-re-draw notice (`PR-3`). |
 | **Send Invite Emails** | Caller is Admin; `group.status in ["OPEN", "REDRAW_REQUIRED"]`; `group.inviteEnabled === true`; `group.inviteTokenHash !== null`; `group.inviteTokenCiphertext !== null`; deduplicated `emails` (`1..MAX_INVITE_EMAILS_PER_REQUEST`); `group.inviteEmailCount + uniqueEmails.length <= MAX_INVITE_EMAILS_PER_GROUP` (`A-18`); rate limit satisfied. | Decrypt `inviteTokenCiphertext` (`groupId` AAD) and non-null `inviteCodeCiphertext` (`${groupId}:invite-code` AAD) in memory **inside the transaction before mutating Firestore** (aborting cleanly with `409 INVITE_DISABLED` / `errors.inviteRotateRequired` without burning quota or writing audit events if undecryptable); verify cap and increment `groups/{groupId}.inviteEmailCount` by `uniqueEmails.length` (`updatedAt: now`); append `INVITE_EMAILS_SENT` audit event (`metadata: { recipientCount }` — zero emails). | Dispatch localized invitation emails via `NotificationSender` (`PR-8`). If `deliveredCount === 0` (total transport failure), run a best-effort compensating transaction decrementing `groups/{groupId}.inviteEmailCount` by `uniqueEmails.length` (clamped `>= 0`) before returning `500 INTERNAL_ERROR`; on partial delivery (`1 <= deliveredCount < uniqueEmails.length`), retain conservative `inviteEmailCount` accounting and return `200 OK` with `sentCount: deliveredCount`. |
 | **Remove Member (Admin) / Self-Leave (Member)** | **Self-Leave:** `callerRole === "MEMBER"` and `group.status === "OPEN"` only (`A-9`). **Admin Remove:** Caller is Admin, `targetUid !== adminUid`, `group.status in ["OPEN", "DRAWN", "REDRAW_REQUIRED"]` (explicit confirmation required if `"DRAWN"`). | Delete `members/{targetUid}`; delete `wishlists/{targetUid}` (if exists); query and delete all `exclusions` where `participantUids array-contains targetUid` (`PR-4`); decrement `groups/{groupId}.memberCount` (`-1`, `updatedAt: now`). If `group.status === "DRAWN"`: update `groups/{groupId}` (`status: "REDRAW_REQUIRED"`), update `draws/{activeDrawId}` (`status: "INVALIDATED"`, `invalidatedAt: now`), cancel all `PENDING` `wishlistDigests` for `activeDrawId`, append `DRAW_INVALIDATED`. Append `MEMBER_LEFT` or `MEMBER_REMOVED` audit event. | None. |
+| **Update Member Label (Admin)** | Caller is Admin; `group.status in ["OPEN", "DRAWN", "REDRAW_REQUIRED"]`; target `members/{memberUid}` exists (may equal `adminUid`, participating or non-participating); `adminLabel` is `null` or `1..MAX_MEMBER_ADMIN_LABEL_LENGTH` (`60`) trimmed chars with zero ASCII control characters. | If normalized `adminLabel === existing.adminLabel`: idempotent no-op (zero writes). Otherwise: update `groups/{groupId}/members/{memberUid}` (`adminLabel`, `updatedAt: now`) and append `MEMBER_LABEL_UPDATED` audit event (`metadata: { hasLabel: adminLabel !== null }` — zero label text). Never modifies `group.status`, `activeDrawId`, `drawCount`, exclusions, wishlists, Q&A threads, or pending wishlist digests. | None (zero emails triggered). |
 | **Toggle Admin Participation** | Caller is Admin; `group.status in ["OPEN", "DRAWN", "REDRAW_REQUIRED"]` (explicit confirmation required if `"DRAWN"`). | Update `members/{adminUid}.isParticipating`. If toggling `true -> false`: query and delete all `exclusions` where `participantUids array-contains adminUid` (`PR-4`); **preserve** `wishlists/{adminUid}` privately in Firestore (withheld from `GET /wishlists` and `PUT /wishlists/me` until toggled back to `true`, `A-6`). If `group.status === "DRAWN"`: update `groups/{groupId}` (`status: "REDRAW_REQUIRED"`), mark `draws/{activeDrawId}` `"INVALIDATED"`, cancel all `PENDING` `wishlistDigests` for `activeDrawId`, append `DRAW_INVALIDATED`. Append `ADMIN_PARTICIPATION_TOGGLED` audit event. | None. |
 | **Execute Initial Draw** | Caller is Admin; `group.status === "OPEN"`; participating members `N >= 3` (`A-1`); `@ssanta/shared` solver succeeds against current `exclusions`. | Create `draws/{drawId}` (`roundNumber: 1`, `status: "ACTIVE"`, `participantCount: N`); create `N` `assignments/{giverUid}`; create `N` `qaThreads/{threadId}` (`status: "ACTIVE"`); update `groups/{groupId}` (`status: "DRAWN"`, `inviteEnabled: false`, `activeDrawId: drawId`, `drawCount: 1`); append `DRAW_EXECUTED` audit event. | Dispatch mandatory localized Draw Ready emails (`PR-8`, `A-15`). |
 | **Execute Re-Draw** | Caller is Admin; `group.status in ["DRAWN", "REDRAW_REQUIRED"]`; explicit Admin confirmation; participating members `N >= 3`; `@ssanta/shared` solver succeeds (uniform independent sampling, `A-14`). | Mark prior `draws/{oldDrawId}` `"SUPERSEDED"` (`supersededAt: now`); mark all prior `ACTIVE` `qaThreads` for `oldDrawId` `"ARCHIVED"` (`A-4`); mark all prior `PENDING` `wishlistDigests` for `oldDrawId` `"CANCELLED"` (`A-7`, `PR-5`); create `draws/{newDrawId}` (`roundNumber: drawCount + 1`, `status: "ACTIVE"`, `participantCount: N`); create `N` new `assignments/{giverUid}`; create `N` new `qaThreads/{newThreadId}` (`status: "ACTIVE"`); preserve all `wishlists` (transferring `SANTA_ONLY` access via `activeDrawId`); update `groups/{groupId}` (`status: "DRAWN"`, `inviteEnabled: false`, `activeDrawId: newDrawId`, `drawCount: drawCount + 1`); append `REDRAW_EXECUTED` audit event. *(Max `4 + 4N <= 404` writes.)* | Dispatch mandatory localized Re-Draw emails (`PR-8`, `A-15`). |
