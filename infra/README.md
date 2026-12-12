@@ -6,7 +6,7 @@ Production container packaging, CI verification pipeline, and deployment/DNS/sch
 
 - [`Dockerfile`](Dockerfile) — Multi-stage `node:22-alpine` container for `@ssanta/backend` (Cloud Run and VPS portable).
 - [`../.dockerignore`](../.dockerignore) — Minimal build context excluding secrets, docs, tests, and non-backend workspace sources while preserving workspace manifests for `npm ci`.
-- [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) — GitHub Actions PR/push verification workflow (format, lint, typecheck, build, Vitest suites, Firestore Emulator rules tests, and Docker build check).
+- [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) — GitHub Actions PR/push verification workflow (format, lint, typecheck, build, Vitest suites, Firestore Emulator rules tests, Docker build check, and Alpine `sharp` native WebP smoke test).
 - [`docs/architecture.md`](docs/architecture.md) — Deployment topology, edge routing, scheduled jobs, and VPS portability design.
 
 ---
@@ -41,6 +41,7 @@ curl -i http://127.0.0.1:8080/api/v1/health
 | Container / Cloud Run (`infra/Dockerfile`) | `8080` | `ENV PORT=8080`, `ENV HOST=0.0.0.0` |
 | Cloud Firestore Emulator | `8080` | Configured in `firebase/firebase.json` |
 | Firebase Auth Emulator | `9099` | Configured in `firebase/firebase.json` |
+| Firebase Storage Emulator | `9199` | Optional local emulator for profile avatar uploads (`FIREBASE_STORAGE_EMULATOR_HOST`) |
 | Firebase Emulator Suite UI | `4000` | Configured in `firebase/firebase.json` |
 
 ---
@@ -52,6 +53,24 @@ Production runs on GCP/Firebase project `ssanta-7d0b4` (`https://santa.kulikov.s
 1. **Static SPA (`web/dist`):** Deployed to **Firebase Hosting** over global CDN with SPA fallback (`** -> /index.html`).
 2. **Backend API (`@ssanta/backend`):** Built from `infra/Dockerfile` and deployed to **Google Cloud Run** (`serviceId: ssanta-backend`, region `us-central1`, co-located alongside Cloud Firestore `nam5`). Firebase Hosting rewrites `/api/**` to Cloud Run (see `firebase/firebase.json`), keeping web and API same-origin.
 3. **Scheduled Wishlist Digest Sweeper (`flush-wishlist-digests`):** **Cloud Scheduler** sends an authenticated `POST` every **5 minutes** directly to the Cloud Run service URL (`POST https://<cloud-run-service-url>/internal/jobs/flush-wishlist-digests`). Because `/internal/**` is outside Firebase Hosting's `/api/**` rewrite, it is never publicly reachable through the web domain.
+
+### Provisioning Private Avatar Storage Bucket (`ssanta-7d0b4-avatars`)
+
+Create a private Cloud Storage bucket in `us-central1` (within GCP's 5 GB `us-central1` free tier) with uniform bucket-level access and public access prevention enforced, grant `roles/storage.objectAdmin` strictly to the Cloud Run backend service account, and mount `FIREBASE_STORAGE_BUCKET=ssanta-7d0b4-avatars` on `ssanta-backend`:
+
+```bash
+gcloud storage buckets create gs://ssanta-7d0b4-avatars \
+  --project=ssanta-7d0b4 \
+  --location=us-central1 \
+  --uniform-bucket-level-access \
+  --public-access-prevention
+
+gcloud storage buckets add-iam-policy-binding gs://ssanta-7d0b4-avatars \
+  --member="serviceAccount:ssanta-backend-sa@ssanta-7d0b4.iam.gserviceaccount.com" \
+  --role="roles/storage.objectAdmin"
+```
+
+*(Direct bucket URLs remain blocked; all avatar reads are served via `GET /api/v1/avatars/:avatarId` and cached at the Firebase Hosting CDN edge with `Cache-Control: public, max-age=31536000, immutable`.)*
 
 ### Provisioning Cloud Scheduler (`flush-wishlist-digests`)
 
@@ -135,6 +154,8 @@ Never commit `.env*` files or secrets to Git. Inject production secrets via **GC
 | `INTERNAL_JOB_SECRET` | M5 | Optional secret (`>= 32` chars in prod) | Timing-safe `X-Internal-Job-Secret` auth for `/internal/jobs/flush-wishlist-digests` (VPS cron or header auth) |
 | `INTERNAL_JOB_OIDC_AUDIENCE` | M5 | Optional HTTPS URL | Expected `aud` claim for Cloud Scheduler OIDC Bearer JWT verification on `/internal/jobs/flush-wishlist-digests` |
 | `INTERNAL_JOB_OIDC_SERVICE_ACCOUNT_EMAIL` | M5 | Required when `INTERNAL_JOB_OIDC_AUDIENCE` is set in `NODE_ENV=production` (optional in dev/test; requires `INTERNAL_JOB_OIDC_AUDIENCE`) | Pins Cloud Scheduler OIDC token `email` (`email_verified: true`) to a dedicated invoker service account |
+| `FIREBASE_STORAGE_BUCKET` | M6 | Optional GCS bucket name (e.g., `ssanta-7d0b4-avatars`); uploads return `503` when unset | Private Cloud Storage bucket storing normalized `avatars/{uuid-v4}.webp` profile photos |
+| `FIREBASE_STORAGE_EMULATOR_HOST` | M6 | Optional `host:port` (e.g., `127.0.0.1:9199`) | Local Firebase Storage Emulator host for development and testing |
 
 ---
 

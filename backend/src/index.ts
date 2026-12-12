@@ -1,7 +1,10 @@
 import type { Logger } from 'pino';
 import { AesGcmInviteTokenCipher } from './adapters/aes-gcm-invite-token-cipher.js';
 import { ConsoleNotificationSender } from './adapters/console-notification-sender.js';
-import { createFirebaseAdminClients } from './adapters/firebase-admin.js';
+import {
+  createFirebaseAdminClients,
+  type FirebaseAdminClients,
+} from './adapters/firebase-admin.js';
 import { FirebaseTokenVerifier } from './adapters/firebase-token-verifier.js';
 import { FirestoreDrawRepository } from './adapters/firestore-draw-repository.js';
 import { FirestoreGroupRepository } from './adapters/firestore-group-repository.js';
@@ -11,6 +14,7 @@ import { FirestoreQaRepository } from './adapters/firestore-qa-repository.js';
 import { FirestoreUserProfileRepository } from './adapters/firestore-user-profile-repository.js';
 import { FirestoreWishlistDigestRepository } from './adapters/firestore-wishlist-digest-repository.js';
 import { FirestoreWishlistRepository } from './adapters/firestore-wishlist-repository.js';
+import { GcsAvatarStorage } from './adapters/gcs-avatar-storage.js';
 import { GoogleOidcTokenVerifier } from './adapters/google-oidc-token-verifier.js';
 import { InMemoryRateLimiter } from './adapters/in-memory-rate-limiter.js';
 import {
@@ -20,6 +24,7 @@ import {
 import { loadServerConfig, type ServerConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { buildServer } from './http/build-server.js';
+import type { AvatarStorage } from './ports/avatar-storage.js';
 import { SystemClock } from './ports/clock.js';
 import type { NotificationSender } from './ports/notification-sender.js';
 
@@ -41,6 +46,23 @@ function createNotificationSender(config: ServerConfig, logger: Logger): Notific
     );
   }
   return new ConsoleNotificationSender(logger);
+}
+
+function createAvatarStorage(
+  config: ServerConfig,
+  storage: FirebaseAdminClients['storage'],
+  logger: Logger,
+): AvatarStorage | undefined {
+  if (config.firebaseStorageBucket !== undefined) {
+    return new GcsAvatarStorage(storage.bucket(config.firebaseStorageBucket));
+  }
+  if (config.nodeEnv === 'production') {
+    logger.warn(
+      { nodeEnv: config.nodeEnv },
+      'FIREBASE_STORAGE_BUCKET is not configured; profile avatar uploads are disabled',
+    );
+  }
+  return undefined;
 }
 
 function registerShutdownSignals(closeServer: () => Promise<void>, logger: Logger): void {
@@ -69,7 +91,8 @@ async function startServer(): Promise<void> {
   const config = loadServerConfig(process.env);
   const logger = createLogger(config.logLevel);
   const clock = new SystemClock();
-  const { auth, firestore } = createFirebaseAdminClients(config);
+  const { auth, firestore, storage } = createFirebaseAdminClients(config);
+  const avatarStorage = createAvatarStorage(config, storage, logger);
   if (config.usedDevFallbackEncryptionKey) {
     logger.warn(
       { nodeEnv: config.nodeEnv },
@@ -92,6 +115,7 @@ async function startServer(): Promise<void> {
     internalJobOidcVerifier: new GoogleOidcTokenVerifier(),
     inviteTokenCipher: new AesGcmInviteTokenCipher(config.inviteTokenEncryptionKey),
     rateLimiter: new InMemoryRateLimiter(clock),
+    ...(avatarStorage !== undefined ? { avatarStorage } : {}),
     logger,
   });
   registerShutdownSignals(() => server.close(), logger);

@@ -90,6 +90,8 @@ function renderApp(opts: { path?: string; locale?: string; signedIn?: boolean })
         profile
       ),
     ),
+    uploadMyAvatar: vi.fn(async () => profile),
+    deleteMyAvatar: vi.fn(async () => profile),
   };
   const groupsApiClient = {
     listGroups: vi.fn(async () => ({ groups: [] })),

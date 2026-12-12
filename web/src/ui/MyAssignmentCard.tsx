@@ -1,16 +1,13 @@
-import { HttpsUrlSchema, type GifteeSummary, type GroupDetail } from '@ssanta/shared';
-import { useState, type ReactElement } from 'react';
+import type { GifteeSummary, GroupDetail } from '@ssanta/shared';
+import type { ReactElement } from 'react';
 import { isGroupEffectivelyDrawn, type MyAssignmentState } from '../state/use-my-assignment';
-import { deriveInitials } from './ProfileAvatarPreview';
+import { UserAvatar } from './UserAvatar';
 import type { TranslateFn } from './types';
 
 const CARD =
   'rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-amber-50/50 to-rose-50/40 p-5 shadow-sm shadow-emerald-950/10 medium:p-6 space-y-4';
 const BADGE =
   'inline-flex items-center rounded-full border border-amber-300/70 bg-amber-50 px-3 py-0.5 text-xs font-semibold text-amber-950';
-const IMG = 'h-14 w-14 shrink-0 rounded-full border-2 border-amber-200 object-cover shadow-xs';
-const INIT =
-  'flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-lg font-bold text-white ring-2 ring-amber-200 select-none';
 const ERR = 'ui-msg border-rose-200 bg-rose-50 text-rose-900';
 const REVEAL =
   'flex flex-col gap-3 rounded-xl border border-emerald-200/80 bg-white/90 p-4 medium:flex-row medium:items-center';
@@ -23,16 +20,8 @@ export interface MyAssignmentCardProps {
 }
 
 function GifteeAvatar({ giftee: g }: { readonly giftee: GifteeSummary }): ReactElement {
-  const url = g.avatarUrl?.trim() ?? '';
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const failed = failedUrl === url;
-  const a = { src: url, alt: g.displayName, referrerPolicy: 'no-referrer' as const };
-  return url && HttpsUrlSchema.safeParse(url).success && !failed ? (
-    <img {...a} onError={() => setFailedUrl(url)} className={IMG} />
-  ) : (
-    <div role="img" aria-label={g.displayName} className={INIT}>
-      {deriveInitials(g.displayName)}
-    </div>
+  return (
+    <UserAvatar displayName={g.displayName} avatarUrl={g.avatarUrl} size="md" accent="giftee" />
   );
 }
 
