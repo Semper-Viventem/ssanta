@@ -8,6 +8,11 @@ const AUTH_ERROR_KEY_MAP: Readonly<Record<AuthErrorCode, I18nMessageKey>> = {
   'weak-password': 'auth.errors.weakPassword',
   'too-many-requests': 'auth.errors.tooManyRequests',
   'popup-closed': 'auth.errors.popupClosed',
+  'popup-blocked': 'auth.errors.popupBlocked',
+  'in-app-browser': 'auth.errors.inAppBrowser',
+  'account-exists-with-different-credential': 'auth.errors.accountExistsWithDifferentCredential',
+  'redirect-failed': 'auth.errors.redirectFailed',
+  'unauthorized-domain': 'auth.errors.unauthorizedDomain',
   'network-error': 'auth.errors.networkError',
   unknown: 'auth.errors.unknown',
 };

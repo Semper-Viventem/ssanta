@@ -56,6 +56,11 @@
       "weakPassword": "Please choose a stronger password (at least 6 characters).",
       "tooManyRequests": "Too many attempts. Please wait a moment and try again.",
       "popupClosed": "Sign-in window was closed before completing.",
+      "popupBlocked": "Your browser blocked the Google sign-in window. Please allow popups or sign in with email and password.",
+      "inAppBrowser": "Google sign-in is not supported inside in-app browsers (such as Telegram or WhatsApp). Open this link in Safari or Chrome, or continue with email and password.",
+      "accountExistsWithDifferentCredential": "An account with this email already exists using another sign-in method. Please sign in with email and password.",
+      "redirectFailed": "Google sign-in could not complete in this browser. Please allow popups or third-party cookies, try Chrome or Safari, or continue with email and password.",
+      "unauthorizedDomain": "Sign-in is not enabled on this domain yet. Please contact the organizer or try again later.",
       "networkError": "Network error. Please check your connection and try again.",
       "unknown": "Unable to complete sign-in. Please try again."
     }
