@@ -1,4 +1,4 @@
-import type { NotificationMessage, NotificationSender } from '../ports/notification-sender.js';
+import type { NotificationSender, OutboundEmailMessage } from '../ports/notification-sender.js';
 
 const NOTIFICATION_TRANSPORT = 'console-stub';
 
@@ -13,13 +13,13 @@ export class ConsoleNotificationSender implements NotificationSender {
     this.logger = logger;
   }
 
-  public send(message: NotificationMessage): Promise<void> {
+  public sendEmail(message: OutboundEmailMessage): Promise<void> {
     this.logger.info(
       {
         transport: NOTIFICATION_TRANSPORT,
-        kind: message.kind,
+        category: message.category,
         locale: message.locale,
-        subjectKey: message.subjectKey,
+        idempotencyKey: message.idempotencyKey,
       },
       'Notification dispatched via console stub',
     );

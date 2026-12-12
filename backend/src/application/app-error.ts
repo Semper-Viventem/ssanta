@@ -12,6 +12,8 @@ const STATUS_NOT_FOUND = 404;
 const STATUS_CONFLICT = 409;
 const STATUS_UNPROCESSABLE_ENTITY = 422;
 const STATUS_TOO_MANY_REQUESTS = 429;
+const STATUS_INTERNAL_SERVER_ERROR = 500;
+const STATUS_SERVICE_UNAVAILABLE = 503;
 const MIN_RETRY_AFTER_SECONDS = 1;
 
 export class AppError extends Error {
@@ -66,6 +68,26 @@ export const conflictError = (
 
 export const inviteDisabledError = (): AppError =>
   new AppError(STATUS_CONFLICT, 'INVITE_DISABLED', 'errors.inviteDisabled');
+
+export const inviteRotateRequiredError = (): AppError =>
+  new AppError(STATUS_CONFLICT, 'INVITE_DISABLED', 'errors.inviteRotateRequired');
+
+export const inviteEmailLimitReachedError = (
+  cap: number,
+  sentCount: number,
+  requestedCount: number,
+): AppError =>
+  new AppError(STATUS_CONFLICT, 'INVITE_EMAIL_LIMIT_REACHED', 'errors.inviteEmailLimitReached', {
+    cap,
+    sentCount,
+    requestedCount,
+  });
+
+export const emailDeliveryFailedError = (): AppError =>
+  new AppError(STATUS_INTERNAL_SERVER_ERROR, 'INTERNAL_ERROR', 'errors.emailDeliveryFailed');
+
+export const internalJobAuthNotConfiguredError = (): AppError =>
+  new AppError(STATUS_SERVICE_UNAVAILABLE, 'INTERNAL_ERROR', 'errors.internalJobAuthNotConfigured');
 
 export const groupArchivedError = (): AppError =>
   new AppError(STATUS_CONFLICT, 'GROUP_ARCHIVED', 'errors.groupArchived');

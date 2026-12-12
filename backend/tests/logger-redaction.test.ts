@@ -1,5 +1,4 @@
 import { HEALTH_ENDPOINT_PATH } from '@ssanta/shared';
-import type { DestinationStream } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { ConsoleNotificationSender } from '../src/adapters/console-notification-sender.js';
 import { unauthenticatedError } from '../src/application/app-error.js';
@@ -11,26 +10,7 @@ import {
   redactInviteUrl,
 } from '../src/config/logger.js';
 import { buildServer } from '../src/http/build-server.js';
-
-function createMemoryLogCapture() {
-  const chunks: string[] = [];
-  const stream: DestinationStream = {
-    write(chunk: string): void {
-      chunks.push(chunk);
-    },
-  };
-  return {
-    stream,
-    readRaw: () => chunks.join(''),
-    readEntries: () =>
-      chunks
-        .join('')
-        .trim()
-        .split('\n')
-        .filter((line) => line.length > 0)
-        .map((line) => JSON.parse(line) as Record<string, unknown>),
-  };
-}
+import { createMemoryLogCapture } from './support/memory-log-capture.js';
 
 describe('redactInviteUrl', () => {
   it('scrubs invite tokens from API and web invite URLs case-insensitively', () => {
@@ -87,6 +67,18 @@ describe('Pino log redaction', () => {
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCode');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeHash');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeCiphertext');
+    expect(SENSITIVE_LOG_FIELDS).toContain('to');
+    expect(SENSITIVE_LOG_FIELDS).toContain('recipient');
+    expect(SENSITIVE_LOG_FIELDS).toContain('recipients');
+    expect(SENSITIVE_LOG_FIELDS).toContain('html');
+    expect(SENSITIVE_LOG_FIELDS).toContain('text');
+    expect(SENSITIVE_LOG_FIELDS).toContain('subject');
+    expect(SENSITIVE_LOG_FIELDS).toContain('digestId');
+    expect(SENSITIVE_LOG_FIELDS).toContain('inviteEmail');
+    expect(SENSITIVE_LOG_FIELDS).toContain('inviteEmails');
+    expect(SENSITIVE_LOG_FIELDS).toContain('resendApiKey');
+    expect(SENSITIVE_LOG_FIELDS).toContain('internalJobSecret');
+    expect(SENSITIVE_LOG_FIELDS).toContain('x-internal-job-secret');
     expect(SENSITIVE_LOG_FIELDS).not.toContain('code');
 
     const rawOutput = capture.readRaw();
@@ -185,6 +177,7 @@ describe('Fastify route log redaction', () => {
           authorization: 'Bearer secret-token',
           cookie: 'session=secret-cookie',
           referer: 'https://ssanta.example/invite/superSecretRefererToken456',
+          'x-internal-job-secret': 'super-secret-internal-cron-key',
         },
       });
       expect(inviteRes.statusCode).toBe(401);
@@ -201,6 +194,7 @@ describe('Fastify route log redaction', () => {
       'session=secret-cookie',
       'superSecretInviteToken123',
       'superSecretRefererToken456',
+      'super-secret-internal-cron-key',
     ]) {
       expect(rawOutput).not.toContain(secret);
     }
@@ -223,20 +217,24 @@ describe('Fastify route log redaction', () => {
     expect(headers['authorization']).toBe(REDACTED_LOG_CENSOR);
     expect(headers['cookie']).toBe(REDACTED_LOG_CENSOR);
     expect(headers['referer']).toBe(REDACTED_LOG_CENSOR);
+    expect(headers['x-internal-job-secret']).toBe(REDACTED_LOG_CENSOR);
     expect(ctxHeaders['referer']).toBe(REDACTED_LOG_CENSOR);
+    expect(ctxHeaders['x-internal-job-secret']).toBe(REDACTED_LOG_CENSOR);
   });
 });
 
 describe('ConsoleNotificationSender', () => {
-  it('logs only privacy-safe metadata and omits recipientEmail and templateParams', async () => {
+  it('logs only privacy-safe metadata and omits recipient, subject, html, and text', async () => {
     const capture = createMemoryLogCapture();
     const sender = new ConsoleNotificationSender(createLogger('info', capture.stream));
-    await sender.send({
-      kind: 'DRAW_READY',
-      recipientEmail: 'alice.secret@example.com',
+    await sender.sendEmail({
+      category: 'DRAW_READY',
+      to: 'alice.secret@example.com',
       locale: 'ru',
-      subjectKey: 'app.title',
-      templateParams: { groupName: 'Confidential Group', inviteUrl: 'https://x.test/i/secret123' },
+      subject: 'Confidential Group Draw',
+      html: '<p>Confidential Group https://x.test/i/secret123</p>',
+      text: 'Confidential Group https://x.test/i/secret123',
+      idempotencyKey: 'draw:draw-1:abcdef0123456789',
     });
 
     const rawOutput = capture.readRaw();
@@ -244,9 +242,9 @@ describe('ConsoleNotificationSender', () => {
     expect(rawOutput).not.toContain('Confidential Group');
     expect(rawOutput).not.toContain('secret123');
     expect(capture.readEntries()[0]).toMatchObject({
-      kind: 'DRAW_READY',
+      category: 'DRAW_READY',
       locale: 'ru',
-      subjectKey: 'app.title',
+      idempotencyKey: 'draw:draw-1:abcdef0123456789',
       transport: 'console-stub',
     });
   });

@@ -12,6 +12,7 @@ const SHARED_RESTRICTED_PATHS = [
   'fastify',
   'firebase',
   'firebase-admin',
+  'google-auth-library',
   'resend',
   'i18next',
   'react-i18next',
@@ -36,6 +37,7 @@ const WEB_RESTRICTED_PATHS = [
   'firebase/firestore',
   'firebase/analytics',
   'firebase-admin',
+  'google-auth-library',
   'fastify',
   'resend',
   '@ssanta/backend',
@@ -58,6 +60,7 @@ const BACKEND_CORE_FORBIDDEN_PATHS = [
   ...BACKEND_FORBIDDEN_PATHS,
   'fastify',
   'firebase-admin',
+  'google-auth-library',
   'resend',
 ];
 
