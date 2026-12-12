@@ -1,4 +1,4 @@
-import type * as S from '@ssanta/shared';
+import * as S from '@ssanta/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { GroupsApiClient } from '../adapters/groups-client';
@@ -16,6 +16,20 @@ export type InviteLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type GroupActionResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly errorKey: S.I18nMessageKey; readonly code?: S.ApiErrorCode };
+export type SendInviteEmailsActionResult =
+  | {
+      readonly ok: true;
+      readonly sentCount: number;
+      readonly requestedCount: number;
+      readonly inviteEmailCount: number;
+      readonly inviteEmailCap: number;
+    }
+  | {
+      readonly ok: false;
+      readonly errorKey: S.I18nMessageKey;
+      readonly code?: S.ApiErrorCode;
+      readonly retryAfterSeconds?: number;
+    };
 export interface UseGroupDetailOptions {
   readonly groupId: string;
   readonly groupsApiClient: GroupsApiClient;
@@ -45,6 +59,7 @@ interface LiveRefs {
   activeGroupId: string;
   groupGen: number;
   busy: boolean;
+  sendingInviteEmails: boolean;
   inviteUrl: string | null;
   ctrl: AbortController | null;
   req: number;
@@ -122,6 +137,88 @@ function patchDrawCompleted(prev: Snap, s: S.DrawRoundSummary): Snap {
     ? { ...prev.inviteCredentials, inviteEnabled: false }
     : null;
   return { ...prev, group, inviteCredentials };
+}
+
+function patchInviteEmailCount(prev: Snap, res: S.SendInviteEmailsResponse): Snap {
+  const invite = prev.group?.invite
+    ? {
+        ...prev.group.invite,
+        inviteEmailCount: res.inviteEmailCount,
+        inviteEmailCap: res.inviteEmailCap,
+      }
+    : null;
+  const group = prev.group ? { ...prev.group, invite } : null;
+  const inviteCredentials = prev.inviteCredentials
+    ? {
+        ...prev.inviteCredentials,
+        inviteEmailCount: res.inviteEmailCount,
+        inviteEmailCap: res.inviteEmailCap,
+      }
+    : null;
+  return { ...prev, group, inviteCredentials };
+}
+
+function useInviteEmailAction(
+  id: string,
+  c: GroupsApiClient,
+  liveRef: { current: LiveRefs },
+  setSnap: Dispatch<SetStateAction<Snap>>,
+) {
+  const [trackedId, setTrackedId] = useState(id);
+  const [isSendingInviteEmails, setIsSendingInviteEmails] = useState(false);
+  if (trackedId !== id) {
+    setTrackedId(id);
+    setIsSendingInviteEmails(false);
+  }
+  const sendInviteEmails = useCallback(
+    async (emails: readonly string[]): Promise<SendInviteEmailsActionResult> => {
+      if (liveRef.current.sendingInviteEmails) {
+        return { ok: false, errorKey: 'errors.conflict' };
+      }
+      const normalizedEmails = S.deduplicateEmails(
+        emails.map((email) => email.trim().toLowerCase()),
+      );
+      const [actionGroupId, actionGen] = [id, liveRef.current.groupGen];
+      const isCurrent = () =>
+        liveRef.current.mounted &&
+        liveRef.current.activeGroupId === actionGroupId &&
+        liveRef.current.groupGen === actionGen;
+      liveRef.current.sendingInviteEmails = true;
+      setIsSendingInviteEmails(true);
+      try {
+        const res = await c.sendInviteEmails(id, { emails: normalizedEmails });
+        if (!isCurrent()) return { ok: false, errorKey: 'common.unexpectedError' };
+        setSnap((prev) => patchInviteEmailCount(prev, res));
+        return {
+          ok: true,
+          sentCount: res.sentCount,
+          requestedCount: normalizedEmails.length,
+          inviteEmailCount: res.inviteEmailCount,
+          inviteEmailCap: res.inviteEmailCap,
+        };
+      } catch (e: unknown) {
+        const errorKey = resolveAuthErrorMessageKey(e, 'common.unexpectedError');
+        if (e instanceof ApiClientError) {
+          return {
+            ok: false,
+            errorKey,
+            code: e.code,
+            ...(e.retryAfterSeconds !== undefined
+              ? { retryAfterSeconds: e.retryAfterSeconds }
+              : {}),
+          };
+        }
+        return { ok: false, errorKey };
+      } finally {
+        if (isCurrent()) {
+          liveRef.current.sendingInviteEmails = false;
+          setIsSendingInviteEmails(false);
+        }
+      }
+    },
+    [c, id, liveRef, setSnap],
+  );
+  return { isSendingInviteEmails, sendInviteEmails };
 }
 
 type RunFn = (task: () => Promise<TaskOutcome | Updater | void>) => Promise<GroupActionResult>;
@@ -258,7 +355,15 @@ function useDetailActions(
     },
     [setSnap],
   );
-  return { isBusy, actionErrorKey, clearActionError, applyDrawCompleted, ...actions };
+  const inviteEmail = useInviteEmailAction(id, c, liveRef, setSnap);
+  return {
+    isBusy,
+    actionErrorKey,
+    clearActionError,
+    applyDrawCompleted,
+    ...actions,
+    ...inviteEmail,
+  };
 }
 
 export type GroupDetailState = Snap &
@@ -275,26 +380,36 @@ function reconcileFetchedInvite(c: Snap, v: S.InviteCredentials): Snap {
   return { ...c, inviteStatus: 'ready', inviteCredentials, inviteErrorKey: null };
 }
 
-export function useGroupDetail(o: UseGroupDetailOptions): GroupDetailState {
-  const { groupId: gid, groupsApiClient: client, initialInvite = null } = o;
-  const [snap, setSnap] = useState<Snap>(INIT);
-  const refs = useRef<LiveRefs>({
+function createLiveRefs(
+  gid: string,
+  o: UseGroupDetailOptions,
+  initialInvite: InitialInviteCredentials | null,
+): LiveRefs {
+  return {
     mounted: true,
     activeGroupId: gid,
     groupGen: 0,
     busy: false,
+    sendingInviteEmails: false,
     inviteUrl: null,
     ctrl: null,
     req: 0,
     o,
     seed: initialInvite ? { groupId: gid, invite: initialInvite } : null,
     scrubbed: null,
-  });
+  };
+}
+
+export function useGroupDetail(o: UseGroupDetailOptions): GroupDetailState {
+  const { groupId: gid, groupsApiClient: client, initialInvite = null } = o;
+  const [snap, setSnap] = useState<Snap>(INIT);
+  const refs = useRef<LiveRefs>(createLiveRefs(gid, o, initialInvite));
   refs.current.o = o;
   if (refs.current.activeGroupId !== gid) {
     refs.current.activeGroupId = gid;
     refs.current.groupGen += 1;
     refs.current.busy = false;
+    refs.current.sendingInviteEmails = false;
     refs.current.inviteUrl = null;
   }
   useEffect(() => {

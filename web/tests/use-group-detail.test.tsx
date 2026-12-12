@@ -82,6 +82,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
       rotatedAt: TS,
     }),
     revokeGroupInvite: ok({ groupId: 'g1', inviteEnabled: false, hasActiveToken: false }),
+    sendInviteEmails: ok({ sentCount: 2, inviteEmailCount: 2, inviteEmailCap: 100 }),
     leaveGroup: ok(undefined),
     ...o,
   }) as unknown as GroupsApiClient;
@@ -317,5 +318,79 @@ describe('useGroupDetail isolation & busy guard', () => {
     expect([c.getGroupDetail, c.getGroupInvite].map((f) => vi.mocked(f).mock.calls.length)).toEqual(
       [1, 1],
     );
+  });
+});
+
+describe('useGroupDetail sendInviteEmails action', () => {
+  it('syncs inviteEmailCount, blocks double-submit, handles errors, and guards group switches', async () => {
+    let resolveSlow: ((v: S.SendInviteEmailsResponse) => void) | undefined;
+    const sendMock = vi
+      .fn<GroupsApiClient['sendInviteEmails']>()
+      .mockResolvedValueOnce({ sentCount: 1, inviteEmailCount: 2, inviteEmailCap: 100 })
+      .mockRejectedValueOnce(
+        new ApiClientError(429, 'RATE_LIMITED', 'errors.rateLimited', undefined, 60),
+      )
+      .mockImplementationOnce(
+        () => new Promise<S.SendInviteEmailsResponse>((r) => (resolveSlow = r)),
+      );
+    const g2 = grp({ id: 'g2', name: 'Second Group' });
+    const c = mk({
+      getGroupDetail: vi.fn(async (id: string) => (id === 'g2' ? g2 : BASE)),
+      sendInviteEmails: sendMock,
+    });
+    const h = renderHook(
+      (p: { gid: string }) => H.useGroupDetail({ groupId: p.gid, groupsApiClient: c }),
+      { initialProps: { gid: 'g1' } },
+    );
+    await waitFor(() => expect(h.result.current.inviteStatus).toBe('ready'));
+
+    const res1 = await act(() =>
+      h.result.current.sendInviteEmails(['a@example.com', 'b@example.com']),
+    );
+    expect(res1).toEqual({
+      ok: true,
+      sentCount: 1,
+      requestedCount: 2,
+      inviteEmailCount: 2,
+      inviteEmailCap: 100,
+    });
+    expect(h.result.current.group?.invite?.inviteEmailCount).toBe(2);
+    expect(h.result.current.inviteCredentials).toMatchObject({
+      inviteEmailCount: 2,
+      inviteEmailCap: 100,
+      inviteUrl: `${U}srv`,
+      inviteCode: 'K9M4-X7P2',
+    });
+
+    const errRes = await act(() => h.result.current.sendInviteEmails(['c@example.com']));
+    expect(errRes).toEqual({
+      ok: false,
+      errorKey: 'errors.rateLimited',
+      code: 'RATE_LIMITED',
+      retryAfterSeconds: 60,
+    });
+    expect(h.result.current.actionErrorKey).toBeNull();
+    expect(h.result.current.inviteCredentials?.inviteEmailCount).toBe(2);
+
+    let p1: Promise<H.SendInviteEmailsActionResult> | undefined;
+    let p2: Promise<H.SendInviteEmailsActionResult> | undefined;
+    act(() => {
+      p1 = h.result.current.sendInviteEmails(['d@example.com']);
+      p2 = h.result.current.sendInviteEmails(['e@example.com']);
+    });
+    expect(h.result.current.isSendingInviteEmails).toBe(true);
+    expect(await p2).toEqual({ ok: false, errorKey: 'errors.conflict' });
+    expect(sendMock).toHaveBeenCalledTimes(3);
+
+    h.rerender({ gid: 'g2' });
+    expect(h.result.current.isSendingInviteEmails).toBe(false);
+    await waitFor(() => expect(h.result.current.group?.id).toBe('g2'));
+    await waitFor(() => expect(h.result.current.inviteStatus).toBe('ready'));
+    await act(async () => {
+      resolveSlow?.({ sentCount: 1, inviteEmailCount: 99, inviteEmailCap: 100 });
+      expect(await p1).toEqual({ ok: false, errorKey: 'common.unexpectedError' });
+    });
+    expect(h.result.current.group?.invite?.inviteEmailCount).toBe(0);
+    expect(h.result.current.inviteCredentials?.inviteEmailCount).toBe(0);
   });
 });
