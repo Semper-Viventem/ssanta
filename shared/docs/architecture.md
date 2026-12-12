@@ -15,9 +15,9 @@ shared/
 │   │   ├── draw-matcher.ts     # Pure Hopcroft-Karp feasibility, Hall conflict diagnostics & randomized derangement solver
 │   │   └── email-templates.ts  # Pure HTML-escaped, control-char-stripped en/ru transactional email renderers
 │   ├── contracts/
-│   │   ├── common.ts           # 14 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
+│   │   ├── common.ts           # 16 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
 │   │   ├── health.ts           # Strict HealthResponseSchema for GET /api/v1/health
-│   │   ├── profile.ts          # NotificationPrefs, UserProfile, UpdateProfileRequest, HttpsUrl schemas
+│   │   ├── profile.ts          # NotificationPrefs, UserProfile, UpdateProfileRequest, HttpsUrl, AvatarUrl & AvatarIdParam schemas
 │   │   ├── group-validation.ts # Calendar date, budget pair, description & FirestoreDocId validators
 │   │   ├── group.ts            # GroupIdParams, GroupSummary, GroupDetail, Create/Update/Archive/Delete schemas
 │   │   ├── invite.ts           # InviteTokenParams, InvitePreview, InviteCredentials, Rotate/Revoke/Toggle schemas
@@ -38,7 +38,7 @@ shared/
     ├── i18n.test.ts            # en/ru key parity, non-empty values, and locale resolution
     ├── invite-code.test.ts     # Short invite code constants, normalization, formatting & request schemas
     ├── notifications.test.ts   # Invite email/digest contracts, en/ru email templates, XSS/CRLF/secrecy guards
-    ├── profile.test.ts         # Profile schemas, HTTPS URL validator, and Accept-Language resolver
+    ├── profile.test.ts         # Profile/avatar schemas, AvatarUrl/AvatarIdParam/HTTPS validators & Accept-Language resolver
     └── wishlist-qa-contracts.test.ts # Wishlist URL/price/item schemas, strict Q&A query/message schemas & secrecy guards
 ```
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { MAX_DISPLAY_NAME_LENGTH } from '../domain/constants.js';
 import * as E from '../domain/enums.js';
 import * as V from './group-validation.js';
-import { HttpsUrlSchema } from './profile.js';
+import { AvatarUrlSchema } from './profile.js';
 
 const Id = V.NonEmptyId;
 const DocId = V.FirestoreDocIdSchema;
@@ -63,7 +63,7 @@ export const DrawRoundSummarySchema = strict({
 export const GifteeSummarySchema = strict({
   uid: Id,
   displayName: Name,
-  avatarUrl: HttpsUrlSchema.nullable(),
+  avatarUrl: AvatarUrlSchema.nullable(),
 });
 export const GifteeWishlistSummarySchema = strict({
   itemCount: V.NonNegativeInt,

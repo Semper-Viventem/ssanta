@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { MAX_AVATAR_URL_LENGTH, MAX_DISPLAY_NAME_LENGTH } from '../domain/constants.js';
+import {
+  AVATAR_ID_UUID_V4_PATTERN,
+  MAX_AVATAR_URL_LENGTH,
+  MAX_DISPLAY_NAME_LENGTH,
+  UPLOADED_AVATAR_URL_PATTERN,
+} from '../domain/constants.js';
 import { LocaleSchema } from '../domain/enums.js';
 
 export function isValidHttpsUrl(value: string): boolean {
@@ -22,6 +27,23 @@ export const HttpsUrlSchema = z
   .max(MAX_AVATAR_URL_LENGTH, { message: 'profile.validation.avatarUrlInvalid' })
   .refine(isValidHttpsUrl, { message: 'profile.validation.avatarUrlInvalid' });
 
+export function isValidUploadedAvatarPath(value: string): boolean {
+  return UPLOADED_AVATAR_URL_PATTERN.test(value.trim());
+}
+
+export function isValidAvatarUrl(value: string): boolean {
+  return isValidUploadedAvatarPath(value) || isValidHttpsUrl(value);
+}
+
+export const AvatarUrlSchema = z
+  .string()
+  .trim()
+  .min(1, { message: 'profile.validation.avatarUrlInvalid' })
+  .max(MAX_AVATAR_URL_LENGTH, { message: 'profile.validation.avatarUrlInvalid' })
+  .refine(isValidAvatarUrl, { message: 'profile.validation.avatarUrlInvalid' });
+
+export const AvatarIdParamSchema = z.string().regex(AVATAR_ID_UUID_V4_PATTERN);
+
 export const DEFAULT_NOTIFICATION_PREFS = {
   wishlistUpdates: true,
   anonymousQa: true,
@@ -42,7 +64,7 @@ export const UserProfileSchema = z
     email: z.string().email(),
     emailVerified: z.boolean(),
     displayName: z.string().trim().min(1).max(MAX_DISPLAY_NAME_LENGTH),
-    avatarUrl: HttpsUrlSchema.nullable(),
+    avatarUrl: AvatarUrlSchema.nullable(),
     locale: LocaleSchema,
     notificationPrefs: NotificationPrefsSchema,
     createdAt: z.string().datetime(),
@@ -90,3 +112,11 @@ export const UpdateProfileRequestSchema = z
   );
 
 export type UpdateProfileRequest = z.output<typeof UpdateProfileRequestSchema>;
+
+export const AvatarMutationResponseSchema = z
+  .object({
+    profile: UserProfileSchema,
+  })
+  .strict();
+
+export type AvatarMutationResponse = z.infer<typeof AvatarMutationResponseSchema>;

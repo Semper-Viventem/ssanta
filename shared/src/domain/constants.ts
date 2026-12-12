@@ -47,6 +47,13 @@ export const MAX_INVITE_TOKEN_PARAM_LENGTH = 256;
 
 export const MAX_DISPLAY_NAME_LENGTH = 80;
 export const MAX_AVATAR_URL_LENGTH = 2048;
+export const AVATAR_ALLOWED_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type AvatarAllowedContentType = (typeof AVATAR_ALLOWED_CONTENT_TYPES)[number];
+export const MAX_AVATAR_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const AVATAR_OUTPUT_SIZE_PX = 256;
+export const AVATAR_OUTPUT_WEBP_QUALITY = 82;
+export const AVATAR_MAX_INPUT_PIXELS = 4096 * 4096;
+export const AVATAR_CACHE_MAX_AGE_SECONDS = 31_536_000;
 export const FIRESTORE_BATCH_LIMIT = 500;
 
 export const INVITE_PREVIEW_RATE_LIMIT_MAX = 30;
@@ -61,6 +68,8 @@ export const QA_MESSAGE_RATE_LIMIT_MAX = 30;
 export const QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000;
 export const INVITE_EMAILS_RATE_LIMIT_MAX = 5;
 export const INVITE_EMAILS_RATE_LIMIT_WINDOW_MS = 600_000;
+export const AVATAR_UPLOAD_RATE_LIMIT_MAX = 10;
+export const AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000;
 
 const ASCII_CONTROL_MIN_CODE = 0x00;
 const ASCII_CONTROL_MAX_CODE = 0x1f;
@@ -75,10 +84,16 @@ export const ASCII_CONTROL_CHAR_PATTERN = new RegExp(
 export const WHITESPACE_CHAR_PATTERN = /\s/;
 export const QA_CURSOR_PATTERN = /^[A-Za-z0-9_-]+$/;
 export const POSITIVE_BASE10_INT_PATTERN = /^[1-9]\d*$/;
+export const AVATAR_ID_UUID_V4_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const UPLOADED_AVATAR_URL_PATTERN =
+  /^\/api\/v1\/avatars\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export const API_VERSION_PREFIX = '/api/v1';
 export const HEALTH_ENDPOINT_PATH = '/api/v1/health';
 export const ME_ENDPOINT_PATH = '/api/v1/me';
+export const ME_AVATAR_ENDPOINT_PATH = '/api/v1/me/avatar';
+export const AVATARS_ENDPOINT_PATH = '/api/v1/avatars';
 export const GROUPS_ENDPOINT_PATH = '/api/v1/groups';
 export const INVITES_ENDPOINT_PATH = '/api/v1/invites';
 export const INVITES_CODE_PREVIEW_ENDPOINT_PATH = '/api/v1/invites/code/preview';
