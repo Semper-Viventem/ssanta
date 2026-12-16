@@ -35,6 +35,7 @@ describe('ResendNotificationSender', () => {
       fromAddress: FROM_ADDRESS,
       client,
       logger: createLogger('info', capture.stream),
+      maxRetries: 0,
     });
 
     await sender.sendEmail(SAMPLE_MESSAGE);
@@ -153,6 +154,7 @@ describe('ResendNotificationSender failure handling', () => {
       fromAddress: FROM_ADDRESS,
       client,
       logger: createLogger('info', capture.stream),
+      maxRetries: 0,
     });
 
     await expect(sender.sendEmail(SAMPLE_MESSAGE)).rejects.toThrow('Resend email delivery failed');
@@ -183,6 +185,7 @@ describe('ResendNotificationSender failure handling', () => {
       fromAddress: FROM_ADDRESS,
       client,
       logger: createLogger('info', capture.stream),
+      maxRetries: 0,
     });
 
     await expect(sender.sendEmail(SAMPLE_MESSAGE)).rejects.toThrow('Resend email delivery failed');
