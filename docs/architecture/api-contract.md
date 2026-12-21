@@ -1123,7 +1123,7 @@ Create or replace the caller's own per-group wishlist (`PR-6`, `A-2`).
     ]
   }
   ```
-  - `visibility`: `"SANTA_ONLY" | "EVERYONE"` (UI defaults new wishlists to `"SANTA_ONLY"`, `A-2`).
+  - `visibility`: `"SANTA_ONLY" | "EVERYONE"` (UI defaults new wishlists to `"EVERYONE"`, with `"SANTA_ONLY"` as the second option, `A-2`).
   - `items`: array (`0..MAX_WISHLIST_ITEMS` = `50`; duplicate `item.id` values (when `id` is provided) within the same request are rejected with `400 VALIDATION_ERROR`):
     - `title`: required trimmed string (`1..MAX_WISHLIST_ITEM_TITLE_LENGTH` = `160` chars).
     - `url`: optional valid `http:`/`https:` URL (`<= MAX_WISHLIST_ITEM_URL_LENGTH` = `2048` chars) or `null` (empty or whitespace-only input is normalized to `null`; rejects `javascript:`, `data:`, etc.).

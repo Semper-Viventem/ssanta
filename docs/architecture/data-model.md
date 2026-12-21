@@ -345,7 +345,7 @@ Per-group gift wishlist with server-enforced visibility (`PR-6`, `A-2`, `A-6`).
 | --- | --- | --- |
 | `uid` | `string` | Required; equals document ID (owner UID). |
 | `groupId` | `string` | Required; equals parent `groupId`. |
-| `visibility` | `"SANTA_ONLY" \| "EVERYONE"` | Required; defaults to `"SANTA_ONLY"` (`A-2`). |
+| `visibility` | `"SANTA_ONLY" \| "EVERYONE"` | Required; defaults to `"EVERYONE"` (`A-2`). |
 | `items` | `WishlistItem[]` | Required; array of `0..MAX_WISHLIST_ITEMS` (`50`) item maps (see below). |
 | `updatedAt` | `Timestamp` | Required; updated on any item or visibility change. |
 
