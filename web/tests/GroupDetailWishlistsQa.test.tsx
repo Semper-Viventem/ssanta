@@ -197,14 +197,33 @@ describe('GroupDetailRoute Wishlists & Anonymous Q&A flows', () => {
     expect(within(gifteeCard).getByText('French Press')).toBeInTheDocument();
 
     const myCard = screen.getByTestId('my-wishlist-card');
+    expect(within(myCard).queryByRole('button', { name: /save wishlist/i })).toBeNull();
+    expect(
+      within(myCard).getByLabelText(new RegExp(en.wishlists.visibilityEveryone)),
+    ).toBeChecked();
     await u.click(within(myCard).getByRole('button', { name: en.wishlists.addItemButton }));
     await u.type(within(myCard).getByLabelText(en.wishlists.itemTitleLabel), 'Board Game');
     await u.click(within(myCard).getByRole('button', { name: en.wishlists.addItemConfirm }));
-    await u.click(within(myCard).getByRole('button', { name: en.wishlists.saveButton }));
     expect(await within(myCard).findByText(en.wishlists.savedNotice)).toBeInTheDocument();
     expect(cl.putMyWishlist).toHaveBeenCalledWith('g1', {
-      visibility: 'SANTA_ONLY',
+      visibility: 'EVERYONE',
       items: [{ title: 'Board Game', url: null, notes: null, approxPrice: null, currency: null }],
+    });
+
+    await u.click(within(myCard).getByLabelText(new RegExp(en.wishlists.visibilitySantaOnly)));
+    expect(await within(myCard).findByText(en.wishlists.savedNotice)).toBeInTheDocument();
+    expect(cl.putMyWishlist).toHaveBeenLastCalledWith('g1', {
+      visibility: 'SANTA_ONLY',
+      items: [
+        {
+          id: 'srv-0',
+          title: 'Board Game',
+          url: null,
+          notes: null,
+          approxPrice: null,
+          currency: null,
+        },
+      ],
     });
 
     const qaCard = await screen.findByTestId('anonymous-qa-card');
@@ -297,7 +316,8 @@ describe('GroupDetailRoute Wishlists & Q&A secrecy, empty states & i18n', () => 
     expect(within(qaCard).queryByLabelText(ru.qa.composerLabel)).toBeNull();
     const myCard = screen.getByTestId('my-wishlist-card');
     expect(within(myCard).getByText(ru.wishlists.archivedReadOnlyNotice)).toBeInTheDocument();
-    expect(within(myCard).queryByRole('button', { name: ru.wishlists.saveButton })).toBeNull();
+    expect(within(myCard).queryByRole('button', { name: ru.wishlists.addItemButton })).toBeNull();
+    expect(within(myCard).queryByRole('button', { name: /сохранить вишлист/i })).toBeNull();
   });
 });
 

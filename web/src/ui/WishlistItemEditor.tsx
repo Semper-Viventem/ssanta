@@ -25,6 +25,7 @@ export interface WishlistItemEditorProps {
   readonly initialItem?: WishlistItemDraftValues | null;
   readonly groupBudgetCurrency: string | null;
   readonly disabled: boolean;
+  readonly isSaving?: boolean;
   readonly locale: Locale;
   readonly onSubmit: (item: NormalizedWishlistItemInput) => void;
   readonly onCancel: () => void;
@@ -235,6 +236,7 @@ export function WishlistItemEditor({
   initialItem = null,
   groupBudgetCurrency,
   disabled,
+  isSaving = false,
   locale,
   onSubmit,
   onCancel,
@@ -267,6 +269,7 @@ export function WishlistItemEditor({
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
+    if (disabled) return;
     const result = validateItemForm(draft);
     if (!result.ok) return setErrors(result.errors);
     setErrors({});
@@ -294,7 +297,13 @@ export function WishlistItemEditor({
       />
       <div className="flex flex-wrap gap-3">
         <button type="submit" disabled={disabled} className="ui-b1">
-          {t(mode === 'edit' ? 'wishlists.updateItemConfirm' : 'wishlists.addItemConfirm')}
+          {t(
+            isSaving
+              ? 'wishlists.savingButton'
+              : mode === 'edit'
+                ? 'wishlists.updateItemConfirm'
+                : 'wishlists.addItemConfirm',
+          )}
         </button>
         <button type="button" disabled={disabled} onClick={onCancel} className="ui-b2">
           {t('common.cancel')}
