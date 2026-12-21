@@ -1,5 +1,5 @@
 import * as S from '@ssanta/shared';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -86,6 +86,14 @@ const cardEl = (group: S.GroupDetail, ws: GroupWishlistsState) => (
   <MyWishlistCard group={group} wishlistsState={ws} locale="en" t={tr} />
 );
 const radio = (card: HTMLElement, label: string) => within(card).getByLabelText(new RegExp(label));
+
+function mkDeferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
 
 function renderStatefulCard(opts?: {
   readonly group?: S.GroupDetail;
@@ -511,6 +519,119 @@ describe('MyWishlistCard Admin participation toggle reset (M-3)', () => {
     expect(
       within(reCard).getByLabelText(new RegExp(en.wishlists.visibilityEveryone)),
     ).toBeChecked();
+  });
+});
+
+describe('MyWishlistCard stale edit & visibility race guards (M-1, M-2)', () => {
+  it('clears stale editorMode when edited item disappears on reload and keeps Add item + empty state accessible', async () => {
+    const u = userEvent.setup();
+    const withItem = mkWishlist('EVERYONE', [mkItem('srv-0', 'Vanishing Mug')]);
+    const { rerender } = render(cardEl(BASE_GROUP, mkState({ ownWishlist: withItem })));
+    const card = screen.getByTestId('my-wishlist-card');
+    await u.click(within(card).getByRole('button', { name: en.wishlists.editItemButton }));
+    expect(within(card).getByTestId('wishlist-item-editor')).toBeInTheDocument();
+
+    rerender(cardEl(BASE_GROUP, mkState({ ownWishlist: mkWishlist('EVERYONE', []) })));
+    expect(within(card).queryByTestId('wishlist-item-editor')).toBeNull();
+    expect(within(card).getByText(en.wishlists.emptyOwnTitle)).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: en.wishlists.addItemButton })).toBeEnabled();
+
+    rerender(cardEl(BASE_GROUP, mkState({ ownWishlist: withItem })));
+    expect(within(card).queryByTestId('wishlist-item-editor')).toBeNull();
+  });
+
+  it('resets savingVisibility on REDRAW_REQUIRED/ARCHIVED and blocks stale PUT from clobbering newer state', async () => {
+    const u = userEvent.setup();
+    const wl = mkWishlist('EVERYONE', [mkItem('srv-0', 'Mug')]);
+    const d1 = mkDeferred<WishlistSaveResult>();
+    const d2 = mkDeferred<WishlistSaveResult>();
+    const { rerender } = render(
+      cardEl(BASE_GROUP, mkState({ ownWishlist: wl, saveWishlist: vi.fn(() => d1.promise) })),
+    );
+    const card = screen.getByTestId('my-wishlist-card');
+    await u.click(radio(card, en.wishlists.visibilitySantaOnly));
+    expect(radio(card, en.wishlists.visibilitySantaOnly)).toBeChecked();
+
+    const redraw: S.GroupDetail = {
+      ...BASE_GROUP,
+      status: 'REDRAW_REQUIRED',
+      activeDrawRound: null,
+    };
+    rerender(cardEl(redraw, mkState({ ownWishlist: wl, saveWishlist: vi.fn(() => d2.promise) })));
+    expect(radio(card, en.wishlists.visibilityEveryone)).toBeChecked();
+
+    await u.click(radio(card, en.wishlists.visibilitySantaOnly));
+    await act(async () => {
+      d1.resolve({ ok: true, wishlist: mkWishlist('SANTA_ONLY', wl.items) });
+      await Promise.resolve();
+    });
+    expect(radio(card, en.wishlists.visibilitySantaOnly)).toBeChecked();
+    expect(within(card).queryByText(en.wishlists.savedNotice)).toBeNull();
+
+    const arch: S.GroupDetail = {
+      ...redraw,
+      status: 'ARCHIVED',
+      preArchiveStatus: 'REDRAW_REQUIRED',
+    };
+    rerender(cardEl(arch, mkState({ ownWishlist: wl })));
+    expect(radio(card, en.wishlists.visibilityEveryone)).toBeChecked();
+    await act(async () => {
+      d2.resolve({ ok: true, wishlist: mkWishlist('SANTA_ONLY', wl.items) });
+      await Promise.resolve();
+    });
+    expect(within(card).queryByText(en.wishlists.savedNotice)).toBeNull();
+  });
+});
+
+describe('MyWishlistCard open-editor toggle, 0-item toggle & StrictMode (L-2)', () => {
+  it('keeps editor draft intact on visibility toggle (null + saved) and persists 0-item visibility toggle', async () => {
+    const u = userEvent.setup();
+    const { saveSpy, unmount } = renderStatefulCard();
+    const card = screen.getByTestId('my-wishlist-card');
+
+    await u.click(within(card).getByRole('button', { name: en.wishlists.addItemButton }));
+    await u.type(within(card).getByLabelText(en.wishlists.itemTitleLabel), 'Draft Book');
+    await u.click(radio(card, en.wishlists.visibilitySantaOnly));
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(within(card).getByLabelText(en.wishlists.itemTitleLabel)).toHaveValue('Draft Book');
+    await u.click(within(card).getByRole('button', { name: en.wishlists.addItemConfirm }));
+    expect(saveSpy).toHaveBeenNthCalledWith(1, {
+      visibility: 'SANTA_ONLY',
+      items: [{ title: 'Draft Book', url: null, notes: null, approxPrice: null, currency: null }],
+    });
+
+    await u.click(within(card).getByRole('button', { name: en.wishlists.addItemButton }));
+    await u.type(within(card).getByLabelText(en.wishlists.itemTitleLabel), 'Second Draft');
+    await u.click(radio(card, en.wishlists.visibilityEveryone));
+    expect(await within(card).findByText(en.wishlists.savedNotice)).toBeInTheDocument();
+    expect(within(card).getByLabelText(en.wishlists.itemTitleLabel)).toHaveValue('Second Draft');
+    await u.click(within(card).getByRole('button', { name: en.wishlists.addItemConfirm }));
+    expect(saveSpy).toHaveBeenLastCalledWith({
+      visibility: 'EVERYONE',
+      items: [
+        mkItem('srv-0', 'Draft Book'),
+        { title: 'Second Draft', url: null, notes: null, approxPrice: null, currency: null },
+      ],
+    });
+    unmount();
+
+    const empty = renderStatefulCard({ initialWishlist: mkWishlist('EVERYONE', []) });
+    const emptyCard = screen.getByTestId('my-wishlist-card');
+    await u.click(radio(emptyCard, en.wishlists.visibilitySantaOnly));
+    expect(empty.saveSpy).toHaveBeenCalledWith({ visibility: 'SANTA_ONLY', items: [] });
+    expect(await within(emptyCard).findByText(en.wishlists.savedNotice)).toBeInTheDocument();
+  });
+
+  it('auto-saves safely under React StrictMode remounts', async () => {
+    const u = userEvent.setup();
+    renderStatefulCard({ strict: true });
+    const card = screen.getByTestId('my-wishlist-card');
+    await u.click(within(card).getByRole('button', { name: en.wishlists.addItemButton }));
+    await u.type(within(card).getByLabelText(en.wishlists.itemTitleLabel), 'Strict Mug');
+    await u.click(within(card).getByRole('button', { name: en.wishlists.addItemConfirm }));
+    expect(await within(card).findByText('Strict Mug')).toBeInTheDocument();
+    expect(within(card).queryByTestId('wishlist-item-editor')).toBeNull();
+    expect(within(card).getByText(en.wishlists.savedNotice)).toBeInTheDocument();
   });
 });
 
