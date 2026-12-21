@@ -234,6 +234,9 @@ describe('MyWishlistCard auto-save & default visibility', () => {
     const card = screen.getByTestId('my-wishlist-card');
 
     expect(within(card).queryByRole('button', { name: /save wishlist/i })).toBeNull();
+    const actionBar = within(card).getByTestId('wishlist-action-bar');
+    expect(actionBar).not.toHaveClass('mt-auto');
+    expect(actionBar.previousElementSibling).toHaveTextContent(en.wishlists.emptyOwnTitle);
     const radios = within(card).getAllByRole('radio');
     expect(radios.map((el) => el.getAttribute('value'))).toEqual(['EVERYONE', 'SANTA_ONLY']);
     expect(radios[0]).toBeChecked();
