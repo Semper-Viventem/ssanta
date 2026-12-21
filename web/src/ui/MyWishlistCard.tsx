@@ -4,7 +4,7 @@ import {
   type I18nMessageKey,
   type Locale,
   type NormalizedWishlistItemInput,
-  type OwnWishlist,
+  type WishlistItem,
   type WishlistItemInput,
   type WishlistVisibility,
 } from '@ssanta/shared';
@@ -22,20 +22,10 @@ export interface MyWishlistCardProps {
   readonly t: TranslateFn;
 }
 
-interface DraftWishlistItem {
-  readonly localKey: string;
-  readonly serverId?: string;
-  readonly title: string;
-  readonly url: string | null;
-  readonly notes: string | null;
-  readonly approxPrice: number | null;
-  readonly currency: string | null;
-}
-
 type EditorMode =
   null | { readonly kind: 'add' } | { readonly kind: 'edit'; readonly itemId: string };
 
-const DEFAULT_VISIBILITY: WishlistVisibility = 'SANTA_ONLY';
+const DEFAULT_VISIBILITY: WishlistVisibility = 'EVERYONE';
 const ERR = 'ui-msg border-rose-200 bg-rose-50 text-rose-900';
 const OK_MSG = 'ui-msg border-emerald-200 bg-emerald-50 text-emerald-900';
 const WARN = 'ui-msg border-amber-200 bg-amber-50 text-amber-950';
@@ -44,11 +34,9 @@ const COUNT_PILL =
 const RADIO_BASE =
   'flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors';
 
-function toDraftItems(wishlist: OwnWishlist | null): readonly DraftWishlistItem[] {
-  if (!wishlist) return [];
-  return wishlist.items.map((item) => ({
-    localKey: item.id,
-    serverId: item.id,
+function toRequestItems(items: readonly WishlistItem[]): WishlistItemInput[] {
+  return items.map((item) => ({
+    id: item.id,
     title: item.title,
     url: item.url,
     notes: item.notes,
@@ -57,15 +45,24 @@ function toDraftItems(wishlist: OwnWishlist | null): readonly DraftWishlistItem[
   }));
 }
 
-function toRequestItems(items: readonly DraftWishlistItem[]): WishlistItemInput[] {
-  return items.map((item) => ({
-    ...(item.serverId ? { id: item.serverId } : {}),
-    title: item.title,
-    url: item.url,
-    notes: item.notes,
-    approxPrice: item.approxPrice,
-    currency: item.currency,
-  }));
+function buildUpdatedItems(
+  items: readonly WishlistItem[],
+  editorMode: EditorMode,
+  data: NormalizedWishlistItemInput,
+): WishlistItemInput[] {
+  const fields = {
+    title: data.title,
+    url: data.url,
+    notes: data.notes,
+    approxPrice: data.approxPrice,
+    currency: data.currency,
+  };
+  if (editorMode?.kind === 'edit') {
+    return toRequestItems(items).map((entry) =>
+      entry.id === editorMode.itemId ? { id: entry.id, ...fields } : entry,
+    );
+  }
+  return [...toRequestItems(items), fields];
 }
 
 function VisibilityFieldset(p: {
@@ -76,8 +73,8 @@ function VisibilityFieldset(p: {
 }): ReactElement {
   const groupName = useId();
   const options: ReadonlyArray<readonly [WishlistVisibility, I18nMessageKey, I18nMessageKey]> = [
-    ['SANTA_ONLY', 'wishlists.visibilitySantaOnly', 'wishlists.visibilitySantaOnlyHint'],
     ['EVERYONE', 'wishlists.visibilityEveryone', 'wishlists.visibilityEveryoneHint'],
+    ['SANTA_ONLY', 'wishlists.visibilitySantaOnly', 'wishlists.visibilitySantaOnlyHint'],
   ];
   return (
     <fieldset className="space-y-2" disabled={p.disabled}>
@@ -117,7 +114,7 @@ function VisibilityFieldset(p: {
   );
 }
 
-function WishlistSaveBar(p: {
+function WishlistActionBar(p: {
   readonly saveErrorKey: I18nMessageKey | null;
   readonly savedNotice: boolean;
   readonly isSaving: boolean;
@@ -125,10 +122,12 @@ function WishlistSaveBar(p: {
   readonly editorOpen: boolean;
   readonly limitReached: boolean;
   readonly onOpenAdd: () => void;
-  readonly onSave: () => void;
   readonly t: TranslateFn;
-}): ReactElement {
+}): ReactElement | null {
   const { t } = p;
+  const showSaving = !p.editorOpen && p.isSaving;
+  const showAddButton = !p.editorOpen && !p.limitReached;
+  if (!p.saveErrorKey && !showSaving && !p.savedNotice && !showAddButton) return null;
   return (
     <div className="mt-auto space-y-3 border-t border-stone-200 pt-4">
       {p.saveErrorKey && (
@@ -136,59 +135,64 @@ function WishlistSaveBar(p: {
           {t(p.saveErrorKey)}
         </p>
       )}
+      {showSaving && (
+        <p role="status" aria-live="polite" className="text-xs font-medium text-stone-600">
+          {t('wishlists.savingButton')}
+        </p>
+      )}
       {p.savedNotice && (
         <p role="status" aria-live="polite" className={OK_MSG}>
           {t('wishlists.savedNotice')}
         </p>
       )}
-      <div className="flex flex-wrap gap-3">
-        {!p.editorOpen && !p.limitReached && (
-          <button type="button" disabled={p.controlsLocked} onClick={p.onOpenAdd} className="ui-b2">
+      {showAddButton && (
+        <div className="flex flex-wrap gap-3">
+          <button type="button" disabled={p.controlsLocked} onClick={p.onOpenAdd} className="ui-b1">
             {t('wishlists.addItemButton')}
           </button>
-        )}
-        <button
-          type="button"
-          disabled={p.controlsLocked || p.editorOpen}
-          onClick={p.onSave}
-          className="ui-b1"
-        >
-          {t(p.isSaving ? 'wishlists.savingButton' : 'wishlists.saveButton')}
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function useMyWishlistDraft(group: GroupDetail, ws: GroupWishlistsState) {
-  const [visibility, setVisibility] = useState<WishlistVisibility>(
-    ws.ownWishlist?.visibility ?? DEFAULT_VISIBILITY,
-  );
-  const [items, setItems] = useState<readonly DraftWishlistItem[]>(() =>
-    toDraftItems(ws.ownWishlist),
-  );
-  const isDirtyRef = useRef(false);
-  const [savedNotice, setSavedNotice] = useState(false);
+function useWishlistUiState(group: GroupDetail) {
+  const [preSaveVisibility, setPreSaveVisibility] =
+    useState<WishlistVisibility>(DEFAULT_VISIBILITY);
+  const [savingVisibility, setSavingVisibility] = useState<WishlistVisibility | null>(null);
   const [editorMode, setEditorMode] = useState<EditorMode>(null);
-  const nextLocalSeq = useRef(0);
+  const [savedNotice, setSavedNotice] = useState(false);
+
   const contextKey = `${group.id}:${group.currentUser.isParticipating}`;
-  const loadedContextRef = useRef(contextKey);
+  const saveSecurityKey = `${group.id}:${group.status}:${group.preArchiveStatus ?? ''}:${group.activeDrawRound?.drawId ?? ''}:${group.currentUser.isParticipating}`;
+  const prevContextRef = useRef(contextKey);
+  const saveSecurityKeyRef = useRef(saveSecurityKey);
+  const prevSaveSecurityKeyRef = useRef(saveSecurityKey);
+  const visibilityReqRef = useRef(0);
+  const mountedRef = useRef(true);
+  saveSecurityKeyRef.current = saveSecurityKey;
 
   useEffect(() => {
-    if (loadedContextRef.current !== contextKey) {
-      loadedContextRef.current = contextKey;
-      setVisibility(ws.ownWishlist?.visibility ?? DEFAULT_VISIBILITY);
-      setItems(toDraftItems(ws.ownWishlist));
-      isDirtyRef.current = false;
-      setSavedNotice(false);
-      setEditorMode(null);
-      return;
-    }
-    if (!isDirtyRef.current && ws.status === 'ready') {
-      setVisibility(ws.ownWishlist?.visibility ?? DEFAULT_VISIBILITY);
-      setItems(toDraftItems(ws.ownWishlist));
-    }
-  }, [contextKey, ws.ownWishlist, ws.status]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (prevContextRef.current === contextKey) return;
+    prevContextRef.current = contextKey;
+    setPreSaveVisibility(DEFAULT_VISIBILITY);
+    setEditorMode(null);
+    setSavedNotice(false);
+  }, [contextKey]);
+
+  useEffect(() => {
+    if (prevSaveSecurityKeyRef.current === saveSecurityKey) return;
+    prevSaveSecurityKeyRef.current = saveSecurityKey;
+    visibilityReqRef.current += 1;
+    setSavingVisibility(null);
+  }, [saveSecurityKey]);
 
   useEffect(() => {
     if (group.status === 'ARCHIVED') {
@@ -197,66 +201,103 @@ function useMyWishlistDraft(group: GroupDetail, ws: GroupWishlistsState) {
     }
   }, [group.status]);
 
-  const markMutated = () => {
-    isDirtyRef.current = true;
-    setSavedNotice(false);
+  const isSaveLive = (activeSaveKey: string): boolean =>
+    mountedRef.current && saveSecurityKeyRef.current === activeSaveKey;
+
+  return {
+    preSaveVisibility,
+    setPreSaveVisibility,
+    savingVisibility,
+    setSavingVisibility,
+    editorMode,
+    setEditorMode,
+    savedNotice,
+    setSavedNotice,
+    saveSecurityKey,
+    visibilityReqRef,
+    isSaveLive,
+  };
+}
+
+function useMyWishlistActions(group: GroupDetail, ws: GroupWishlistsState) {
+  const items = ws.ownWishlist?.items ?? [];
+  const ui = useWishlistUiState(group);
+  const { setEditorMode } = ui;
+  const editItemId = ui.editorMode?.kind === 'edit' ? ui.editorMode.itemId : null;
+  const isStaleEdit =
+    ws.status === 'ready' && editItemId !== null && !items.some((i) => i.id === editItemId);
+
+  useEffect(() => {
+    if (isStaleEdit) setEditorMode(null);
+  }, [isStaleEdit, setEditorMode]);
+
+  const visibility: WishlistVisibility =
+    ui.savingVisibility ?? ws.ownWishlist?.visibility ?? ui.preSaveVisibility;
+
+  const updateEditorMode = (next: EditorMode): void => {
+    ui.setEditorMode(next);
+    ui.setSavedNotice(false);
     ws.clearSaveError();
   };
 
-  const changeVisibility = (next: WishlistVisibility) => {
-    setVisibility(next);
-    markMutated();
-  };
-
-  const submitItem = (data: NormalizedWishlistItemInput) => {
-    const fields = {
-      title: data.title,
-      url: data.url,
-      notes: data.notes,
-      approxPrice: data.approxPrice,
-      currency: data.currency,
-    };
-    if (editorMode?.kind === 'edit') {
-      const targetId = editorMode.itemId;
-      setItems((prev) =>
-        prev.map((entry) => (entry.localKey === targetId ? { ...entry, ...fields } : entry)),
-      );
-    } else {
-      nextLocalSeq.current += 1;
-      setItems((prev) => [...prev, { localKey: `draft-${nextLocalSeq.current}`, ...fields }]);
+  const changeVisibility = async (next: WishlistVisibility): Promise<void> => {
+    ui.setSavedNotice(false);
+    ws.clearSaveError();
+    if (ws.ownWishlist === null) {
+      ui.setPreSaveVisibility(next);
+      return;
     }
-    setEditorMode(null);
-    markMutated();
-  };
-
-  const removeItem = (itemId: string) => {
-    setItems((prev) => prev.filter((entry) => entry.localKey !== itemId));
-    if (editorMode?.kind === 'edit' && editorMode.itemId === itemId) setEditorMode(null);
-    markMutated();
-  };
-
-  const save = () => {
-    setSavedNotice(false);
-    void ws.saveWishlist({ visibility, items: toRequestItems(items) }).then((res) => {
-      if (res.ok) {
-        setVisibility(res.wishlist.visibility);
-        setItems(toDraftItems(res.wishlist));
-        isDirtyRef.current = false;
-        setSavedNotice(true);
+    if (next === ws.ownWishlist.visibility) return;
+    const activeSaveKey = ui.saveSecurityKey;
+    const reqId = (ui.visibilityReqRef.current += 1);
+    ui.setSavingVisibility(next);
+    try {
+      const res = await ws.saveWishlist({ visibility: next, items: toRequestItems(items) });
+      if (ui.isSaveLive(activeSaveKey) && ui.visibilityReqRef.current === reqId && res.ok) {
+        ui.setSavedNotice(true);
       }
-    });
+    } finally {
+      if (ui.isSaveLive(activeSaveKey) && ui.visibilityReqRef.current === reqId) {
+        ui.setSavingVisibility(null);
+      }
+    }
+  };
+
+  const submitItem = async (data: NormalizedWishlistItemInput): Promise<void> => {
+    ui.setSavedNotice(false);
+    ws.clearSaveError();
+    const activeSaveKey = ui.saveSecurityKey;
+    const nextItems = buildUpdatedItems(items, ui.editorMode, data);
+    const res = await ws.saveWishlist({ visibility, items: nextItems });
+    if (!ui.isSaveLive(activeSaveKey)) return;
+    if (res.ok) {
+      ui.setEditorMode(null);
+      ui.setSavedNotice(true);
+    }
+  };
+
+  const removeItem = async (itemId: string): Promise<void> => {
+    ui.setSavedNotice(false);
+    ws.clearSaveError();
+    const activeSaveKey = ui.saveSecurityKey;
+    const remaining = toRequestItems(items.filter((entry) => entry.id !== itemId));
+    const res = await ws.saveWishlist({ visibility, items: remaining });
+    if (!ui.isSaveLive(activeSaveKey)) return;
+    if (res.ok) {
+      ui.setEditorMode((prev) => (prev?.kind === 'edit' && prev.itemId === itemId ? null : prev));
+      ui.setSavedNotice(true);
+    }
   };
 
   return {
     visibility,
     items,
-    savedNotice,
-    editorMode,
-    setEditorMode,
+    savedNotice: ui.savedNotice,
+    editorMode: ui.editorMode,
+    updateEditorMode,
     changeVisibility,
     submitItem,
     removeItem,
-    save,
   };
 }
 
@@ -286,47 +327,49 @@ function WishlistCardHeader(p: {
 function MyWishlistBody(p: {
   readonly group: GroupDetail;
   readonly ws: GroupWishlistsState;
-  readonly draft: ReturnType<typeof useMyWishlistDraft>;
+  readonly actions: ReturnType<typeof useMyWishlistActions>;
   readonly isArchived: boolean;
   readonly locked: boolean;
   readonly locale: Locale;
   readonly t: TranslateFn;
 }): ReactElement {
-  const { group, ws, draft, isArchived, locked, locale, t } = p;
-  const limitReached = draft.items.length >= MAX_WISHLIST_ITEMS;
-  const editItemId = draft.editorMode?.kind === 'edit' ? draft.editorMode.itemId : null;
+  const { group, ws, actions, isArchived, locked, locale, t } = p;
+  const limitReached = actions.items.length >= MAX_WISHLIST_ITEMS;
+  const editItemId = actions.editorMode?.kind === 'edit' ? actions.editorMode.itemId : null;
   const editingItem =
-    editItemId !== null
-      ? (draft.items.find((entry) => entry.localKey === editItemId) ?? null)
-      : null;
+    editItemId !== null ? (actions.items.find((entry) => entry.id === editItemId) ?? null) : null;
   const editorKey = editItemId !== null ? `edit-${editItemId}` : 'add';
   const showEditor =
     !isArchived &&
-    draft.editorMode !== null &&
-    (draft.editorMode.kind === 'add' || editingItem !== null);
+    actions.editorMode !== null &&
+    (actions.editorMode.kind === 'add' || editingItem !== null);
   return (
     <>
       <VisibilityFieldset
-        visibility={draft.visibility}
+        visibility={actions.visibility}
         disabled={locked}
-        onChange={draft.changeVisibility}
+        onChange={(next) => {
+          void actions.changeVisibility(next);
+        }}
         t={t}
       />
-      {draft.items.length === 0 && draft.editorMode === null && (
+      {actions.items.length === 0 && !showEditor && (
         <div className="space-y-1 rounded-xl border border-dashed border-emerald-200 bg-emerald-50/30 p-4 text-center">
           <p className="text-sm font-semibold text-stone-800">{t('wishlists.emptyOwnTitle')}</p>
           <p className="text-xs text-stone-600">{t('wishlists.emptyOwnBody')}</p>
         </div>
       )}
-      {draft.items.length > 0 && (
+      {actions.items.length > 0 && (
         <WishlistItemList
-          items={draft.items.map((item) => ({ ...item, id: item.localKey }))}
+          items={actions.items}
           groupBudgetCurrency={group.budgetCurrency}
           locale={locale}
           editable={!isArchived}
           disabled={locked}
-          onEdit={(itemId) => draft.setEditorMode({ kind: 'edit', itemId })}
-          onRemove={draft.removeItem}
+          onEdit={(itemId) => actions.updateEditorMode({ kind: 'edit', itemId })}
+          onRemove={(itemId) => {
+            void actions.removeItem(itemId);
+          }}
           t={t}
         />
       )}
@@ -335,29 +378,31 @@ function MyWishlistBody(p: {
           {t('wishlists.limitReachedNotice', { max: MAX_WISHLIST_ITEMS })}
         </p>
       )}
-      {showEditor && draft.editorMode !== null && (
+      {showEditor && actions.editorMode !== null && (
         <WishlistItemEditor
           key={editorKey}
-          mode={draft.editorMode.kind}
+          mode={actions.editorMode.kind}
           initialItem={editingItem}
           groupBudgetCurrency={group.budgetCurrency}
           disabled={locked}
+          isSaving={ws.isSaving}
           locale={locale}
-          onSubmit={draft.submitItem}
-          onCancel={() => draft.setEditorMode(null)}
+          onSubmit={(data) => {
+            void actions.submitItem(data);
+          }}
+          onCancel={() => actions.updateEditorMode(null)}
           t={t}
         />
       )}
       {!isArchived && (
-        <WishlistSaveBar
+        <WishlistActionBar
           saveErrorKey={ws.saveErrorKey}
-          savedNotice={draft.savedNotice}
+          savedNotice={actions.savedNotice}
           isSaving={ws.isSaving}
           controlsLocked={locked}
-          editorOpen={draft.editorMode !== null}
+          editorOpen={showEditor}
           limitReached={limitReached}
-          onOpenAdd={() => draft.setEditorMode({ kind: 'add' })}
-          onSave={draft.save}
+          onOpenAdd={() => actions.updateEditorMode({ kind: 'add' })}
           t={t}
         />
       )}
@@ -371,7 +416,7 @@ export function MyWishlistCard({
   locale,
   t,
 }: MyWishlistCardProps): ReactElement {
-  const draft = useMyWishlistDraft(group, ws);
+  const actions = useMyWishlistActions(group, ws);
   if (!group.currentUser.isParticipating) {
     return (
       <section
@@ -388,7 +433,7 @@ export function MyWishlistCard({
   return (
     <section data-testid="my-wishlist-card" className="ui-card flex h-full min-w-0 flex-col gap-4">
       <WishlistCardHeader
-        itemCount={draft.items.length}
+        itemCount={actions.items.length}
         updatedAt={ws.ownWishlist?.updatedAt}
         locale={locale}
         t={t}
@@ -398,13 +443,11 @@ export function MyWishlistCard({
           {t('wishlists.archivedReadOnlyNotice')}
         </p>
       )}
-      {(ws.status === 'loading' || ws.status === 'idle') &&
-        !ws.ownWishlist &&
-        draft.items.length === 0 && (
-          <p role="status" aria-live="polite" className="text-sm text-stone-600">
-            {t('wishlists.loading')}
-          </p>
-        )}
+      {(ws.status === 'loading' || ws.status === 'idle') && !ws.ownWishlist && (
+        <p role="status" aria-live="polite" className="text-sm text-stone-600">
+          {t('wishlists.loading')}
+        </p>
+      )}
       {ws.status === 'error' ? (
         <div className="space-y-3">
           <p role="alert" className={ERR}>
@@ -418,7 +461,7 @@ export function MyWishlistCard({
         <MyWishlistBody
           group={group}
           ws={ws}
-          draft={draft}
+          actions={actions}
           isArchived={isArchived}
           locked={locked}
           locale={locale}

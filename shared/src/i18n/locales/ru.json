@@ -347,7 +347,6 @@
     "addItemConfirm": "Добавить в список",
     "updateItemConfirm": "Обновить позицию",
     "openLinkLabel": "Открыть ссылку",
-    "saveButton": "Сохранить вишлист",
     "savingButton": "Сохраняем...",
     "savedNotice": "Вишлист сохранён.",
     "limitReachedNotice": "Достигнут лимит в {{max}} позиций вишлиста.",

@@ -347,7 +347,6 @@
     "addItemConfirm": "Add to list",
     "updateItemConfirm": "Update item",
     "openLinkLabel": "Open link",
-    "saveButton": "Save wishlist",
     "savingButton": "Saving...",
     "savedNotice": "Wishlist saved.",
     "limitReachedNotice": "Maximum of {{max}} wishlist items reached.",
