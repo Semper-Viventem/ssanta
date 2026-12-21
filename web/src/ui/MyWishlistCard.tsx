@@ -129,7 +129,7 @@ function WishlistActionBar(p: {
   const showAddButton = !p.editorOpen && !p.limitReached;
   if (!p.saveErrorKey && !showSaving && !p.savedNotice && !showAddButton) return null;
   return (
-    <div className="mt-auto space-y-3 border-t border-stone-200 pt-4">
+    <div data-testid="wishlist-action-bar" className="space-y-3 border-t border-stone-200 pt-4">
       {p.saveErrorKey && (
         <p role="alert" className={ERR}>
           {t(p.saveErrorKey)}
