@@ -288,6 +288,112 @@ describe('useGroupWishlists aborted-load recovery & security reset (H-1, M-4)', 
   });
 });
 
+describe('useGroupWishlists deferred reload & hard reset during save', () => {
+  it('defers reload() and memberSyncKey refresh while saveWishlist PUT is in flight and runs after PUT settles', async () => {
+    let resolveSave: ((v: S.OwnWishlist) => void) | undefined;
+    const getGroupWishlists = vi
+      .fn<WishlistApiClient['getGroupWishlists']>()
+      .mockResolvedValueOnce({ ownWishlist: OWN1, otherWishlists: [OTHER] })
+      .mockResolvedValueOnce({ ownWishlist: OWN2, otherWishlists: [] });
+    const putMyWishlist = vi.fn<WishlistApiClient['putMyWishlist']>(
+      () => new Promise<S.OwnWishlist>((r) => (resolveSave = r)),
+    );
+    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist };
+
+    const h = renderHook(
+      (p: { sync: string }) =>
+        useGroupWishlists({
+          groupId: 'g1',
+          groupStatus: 'DRAWN',
+          preArchiveStatus: null,
+          isParticipating: true,
+          activeDrawId: 'd1',
+          memberSyncKey: p.sync,
+          groupsApiClient: client,
+        }),
+      { initialProps: { sync: '4:4:u1,u2,u3,u4' } },
+    );
+    await waitFor(() => expect(h.result.current.ownWishlist).toEqual(OWN1));
+    expect(getGroupWishlists).toHaveBeenCalledTimes(1);
+
+    let savePromise: Promise<WishlistSaveResult> | undefined;
+    act(() => {
+      savePromise = h.result.current.saveWishlist({
+        visibility: 'EVERYONE',
+        items: [{ title: 'Mug' }],
+      });
+    });
+    expect(h.result.current.isSaving).toBe(true);
+
+    act(() => h.result.current.reload());
+    h.rerender({ sync: '3:3:u1,u2,u3' });
+    expect(getGroupWishlists).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSave?.(OWN2);
+      expect(await savePromise).toEqual({ ok: true, wishlist: OWN2 });
+    });
+
+    await waitFor(() => expect(getGroupWishlists).toHaveBeenCalledTimes(2));
+    expect(h.result.current.ownWishlist).toEqual(OWN2);
+    expect(h.result.current.otherWishlists).toEqual([]);
+    expect(h.result.current.isSaving).toBe(false);
+  });
+});
+
+describe('useGroupWishlists hard reset during in-flight save', () => {
+  it('hard reset on DRAWN -> REDRAW_REQUIRED during in-flight save clears SANTA_ONLY wishlists and ignores stale PUT', async () => {
+    let resolveSave: ((v: S.OwnWishlist) => void) | undefined;
+    const onSaved = vi.fn();
+    const getGroupWishlists = vi
+      .fn<WishlistApiClient['getGroupWishlists']>()
+      .mockResolvedValueOnce({ ownWishlist: OWN1, otherWishlists: [OTHER] })
+      .mockResolvedValueOnce({ ownWishlist: OWN1, otherWishlists: [] });
+    const putMyWishlist = vi.fn<WishlistApiClient['putMyWishlist']>(
+      () => new Promise<S.OwnWishlist>((r) => (resolveSave = r)),
+    );
+    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist };
+
+    const h = renderHook(
+      (p: { status: S.GroupStatus; drawId: string | null }) =>
+        useGroupWishlists({
+          groupId: 'g1',
+          groupStatus: p.status,
+          preArchiveStatus: null,
+          isParticipating: true,
+          activeDrawId: p.drawId,
+          memberSyncKey: '4:4',
+          groupsApiClient: client,
+          onWishlistSaved: onSaved,
+        }),
+      { initialProps: { status: 'DRAWN' as S.GroupStatus, drawId: 'd1' as string | null } },
+    );
+    await waitFor(() => expect(h.result.current.otherWishlists).toEqual([OTHER]));
+
+    let savePromise: Promise<WishlistSaveResult> | undefined;
+    act(() => {
+      savePromise = h.result.current.saveWishlist({
+        visibility: 'EVERYONE',
+        items: [{ title: 'Mug' }],
+      });
+    });
+    expect(h.result.current.isSaving).toBe(true);
+
+    h.rerender({ status: 'REDRAW_REQUIRED', drawId: null });
+    expect(h.result.current.otherWishlists).toEqual([]);
+    expect(h.result.current.isSaving).toBe(false);
+    await waitFor(() => expect(h.result.current.status).toBe('ready'));
+
+    await act(async () => {
+      resolveSave?.(OWN2);
+      expect(await savePromise).toEqual({ ok: false, errorKey: 'common.unexpectedError' });
+    });
+    expect(h.result.current.ownWishlist).toEqual(OWN1);
+    expect(h.result.current.otherWishlists).toEqual([]);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+});
+
 describe('useQaThreadMessages chronological merge (M-4)', () => {
   it('preserves nextCursor on sendMessage and merges loadMore pages deterministically without duplicates', async () => {
     const [m1, m2, m3, m4] = [msg('m1', TS1), msg('m2', TS2), msg('m3', TS3), msg('m4', TS4)];

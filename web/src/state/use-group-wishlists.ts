@@ -37,6 +37,7 @@ type Snap = Pick<GroupWishlistsState, 'status' | 'ownWishlist' | 'otherWishlists
 interface Refs {
   mounted: boolean;
   saving: boolean;
+  pendingReload: boolean;
   hasLoaded: boolean;
   gen: number;
   gid: string | null;
@@ -61,16 +62,18 @@ function restoreAbortedLoadSnap(prev: Snap, hasLoaded: boolean): Snap {
 function useWishlistSaveAction(
   gid: string | null,
   isParticipating: boolean,
+  securityContextKey: string,
   client: WishlistApiClient,
   refs: { current: Refs },
   setSnap: Dispatch<SetStateAction<Snap>>,
+  onDeferredReload: () => void,
 ) {
   const [isSaving, setIsSaving] = useState(false);
   const [saveErrorKey, setSaveErrorKey] = useState<S.I18nMessageKey | null>(null);
   useEffect(() => {
     setIsSaving(false);
     setSaveErrorKey(null);
-  }, [gid, isParticipating]);
+  }, [securityContextKey]);
 
   const saveWishlist = useCallback(
     async (input: S.PutMyWishlistRequestInput): Promise<WishlistSaveResult> => {
@@ -105,10 +108,14 @@ function useWishlistSaveAction(
         if (live()) {
           refs.current.saving = false;
           setIsSaving(false);
+          if (refs.current.pendingReload) {
+            refs.current.pendingReload = false;
+            onDeferredReload();
+          }
         }
       }
     },
-    [client, gid, isParticipating, refs, setSnap],
+    [client, gid, isParticipating, onDeferredReload, refs, setSnap],
   );
 
   const clearSaveError = useCallback(() => setSaveErrorKey(null), []);
@@ -123,6 +130,7 @@ function createInitialWishlistRefs(
   return {
     mounted: true,
     saving: false,
+    pendingReload: false,
     hasLoaded: false,
     gen: 0,
     gid,
@@ -134,38 +142,31 @@ function createInitialWishlistRefs(
   };
 }
 
-export function useGroupWishlists(o: UseGroupWishlistsOptions): GroupWishlistsState {
-  const {
-    groupId: gid,
-    groupStatus,
-    preArchiveStatus,
-    isParticipating,
-    activeDrawId,
-    memberSyncKey,
-    groupsApiClient: client,
-    onWishlistSaved,
-  } = o;
-  const [snap, setSnap] = useState<Snap>(IDLE);
-  const refs = useRef<Refs>(createInitialWishlistRefs(gid, isParticipating, onWishlistSaved));
-  refs.current.onSaved = onWishlistSaved;
-  if (refs.current.gid !== gid || refs.current.isParticipating !== isParticipating) {
-    Object.assign(refs.current, {
-      gid,
-      isParticipating,
-      gen: refs.current.gen + 1,
-      saving: false,
-    });
-  }
-
-  const fetchList = useCallback(
+function useWishlistFetcher(
+  gid: string | null,
+  client: WishlistApiClient,
+  refs: { current: Refs },
+  setSnap: Dispatch<SetStateAction<Snap>>,
+): (reset: boolean) => void {
+  return useCallback(
     (reset: boolean): void => {
+      if (!reset && refs.current.saving) {
+        refs.current.pendingReload = true;
+        return;
+      }
       refs.current.ctrl?.abort();
       refs.current.ctrl = null;
-      if (reset) refs.current.hasLoaded = false;
+      if (reset) {
+        refs.current.gen += 1;
+        refs.current.saving = false;
+        refs.current.pendingReload = false;
+        refs.current.hasLoaded = false;
+      }
       if (!gid) {
         Object.assign(refs.current, {
           req: refs.current.req + 1,
           saving: false,
+          pendingReload: false,
           hasLoaded: false,
           ctrl: null,
         });
@@ -199,9 +200,35 @@ export function useGroupWishlists(o: UseGroupWishlistsOptions): GroupWishlistsSt
           if (refs.current.ctrl === ctrl) refs.current.ctrl = null;
         });
     },
-    [client, gid],
+    [client, gid, refs, setSnap],
   );
+}
 
+export function useGroupWishlists(o: UseGroupWishlistsOptions): GroupWishlistsState {
+  const {
+    groupId: gid,
+    groupStatus,
+    preArchiveStatus,
+    isParticipating,
+    activeDrawId,
+    memberSyncKey,
+    groupsApiClient: client,
+    onWishlistSaved,
+  } = o;
+  const [snap, setSnap] = useState<Snap>(IDLE);
+  const refs = useRef<Refs>(createInitialWishlistRefs(gid, isParticipating, onWishlistSaved));
+  refs.current.onSaved = onWishlistSaved;
+  if (refs.current.gid !== gid || refs.current.isParticipating !== isParticipating) {
+    Object.assign(refs.current, {
+      gid,
+      isParticipating,
+      gen: refs.current.gen + 1,
+      saving: false,
+      pendingReload: false,
+    });
+  }
+
+  const fetchList = useWishlistFetcher(gid, client, refs, setSnap);
   const securityContextKey = `${gid ?? ''}:${groupStatus ?? ''}:${preArchiveStatus ?? ''}:${activeDrawId ?? ''}:${isParticipating}`;
   useEffect(() => {
     refs.current.mounted = true;
@@ -210,6 +237,7 @@ export function useGroupWishlists(o: UseGroupWishlistsOptions): GroupWishlistsSt
     fetchList(contextChanged);
     return () => {
       refs.current.mounted = false;
+      refs.current.pendingReload = false;
       refs.current.req += 1;
       refs.current.ctrl?.abort();
       refs.current.ctrl = null;
@@ -217,6 +245,14 @@ export function useGroupWishlists(o: UseGroupWishlistsOptions): GroupWishlistsSt
   }, [fetchList, memberSyncKey, securityContextKey]);
 
   const reload = useCallback(() => fetchList(false), [fetchList]);
-  const save = useWishlistSaveAction(gid, isParticipating, client, refs, setSnap);
+  const save = useWishlistSaveAction(
+    gid,
+    isParticipating,
+    securityContextKey,
+    client,
+    refs,
+    setSnap,
+    reload,
+  );
   return { ...snap, ...save, reload };
 }
