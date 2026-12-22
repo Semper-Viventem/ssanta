@@ -24,6 +24,7 @@ import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
 import type { WishlistDigestSweeperRepository } from '../ports/wishlist-digest-sweeper-repository.js';
+import type { WishlistReminderRepository } from '../ports/wishlist-reminder-repository.js';
 import type { WishlistRepository } from '../ports/wishlist-repository.js';
 import { registerAvatarRoutes } from './avatar-route.js';
 import { registerDrawRoutes } from './draw-route.js';
@@ -112,6 +113,12 @@ const UNCONFIGURED_WISHLIST_DIGEST_SWEEPER_REPOSITORY: WishlistDigestSweeperRepo
   claimDueWishlistDigest: rejectUnconfigured,
 };
 
+const UNCONFIGURED_WISHLIST_REMINDER_REPOSITORY: WishlistReminderRepository = {
+  claimWishlistReminderBatch: rejectUnconfigured,
+  resolveReminderRecipients: rejectUnconfigured,
+  rollbackWishlistReminderClaim: rejectUnconfigured,
+};
+
 const defaultRandomInt: RandomIntFn = (maxExclusive) => cryptoRandomInt(0, maxExclusive);
 
 declare module 'fastify' {
@@ -125,6 +132,7 @@ declare module 'fastify' {
     qaRepository: QaRepository;
     inviteEmailRepository: InviteEmailRepository;
     wishlistDigestSweeperRepository: WishlistDigestSweeperRepository;
+    wishlistReminderRepository: WishlistReminderRepository;
     inviteTokenCipher: InviteTokenCipher;
     rateLimiter: RateLimiter;
   }
@@ -143,6 +151,7 @@ export interface ServerDependencies {
   readonly inviteEmailRepository?: InviteEmailRepository;
   readonly notificationTargetRepository?: NotificationTargetRepository;
   readonly wishlistDigestSweeperRepository?: WishlistDigestSweeperRepository;
+  readonly wishlistReminderRepository?: WishlistReminderRepository;
   readonly internalJobOidcVerifier?: InternalJobOidcVerifier;
   readonly randomInt?: RandomIntFn;
   readonly inviteTokenCipher?: InviteTokenCipher;
@@ -166,6 +175,7 @@ interface ResolvedServerDependencies {
   readonly inviteEmailRepository: InviteEmailRepository;
   readonly notificationTargetRepository?: NotificationTargetRepository;
   readonly wishlistDigestSweeperRepository: WishlistDigestSweeperRepository;
+  readonly wishlistReminderRepository: WishlistReminderRepository;
   readonly internalJobOidcVerifier?: InternalJobOidcVerifier;
   readonly randomInt: RandomIntFn;
   readonly inviteTokenCipher: InviteTokenCipher;
@@ -206,6 +216,8 @@ function resolveDependencies(
     wishlistDigestSweeperRepository:
       dependencies.wishlistDigestSweeperRepository ??
       UNCONFIGURED_WISHLIST_DIGEST_SWEEPER_REPOSITORY,
+    wishlistReminderRepository:
+      dependencies.wishlistReminderRepository ?? UNCONFIGURED_WISHLIST_REMINDER_REPOSITORY,
     ...(internalJobOidcVerifier !== undefined ? { internalJobOidcVerifier } : {}),
     randomInt: dependencies.randomInt ?? defaultRandomInt,
     inviteTokenCipher:
@@ -238,6 +250,7 @@ function decorateServer(server: FastifyInstance, resolved: ResolvedServerDepende
   server.decorate('qaRepository', resolved.qaRepository);
   server.decorate('inviteEmailRepository', resolved.inviteEmailRepository);
   server.decorate('wishlistDigestSweeperRepository', resolved.wishlistDigestSweeperRepository);
+  server.decorate('wishlistReminderRepository', resolved.wishlistReminderRepository);
   server.decorate('inviteTokenCipher', resolved.inviteTokenCipher);
   server.decorate('rateLimiter', resolved.rateLimiter);
 }
@@ -308,9 +321,13 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     ...notificationTargets,
   });
   registerWishlistRoutes(server, {
+    appBaseUrl,
     clock: d.clock,
     tokenVerifier: d.tokenVerifier,
     wishlistRepository: d.wishlistRepository,
+    wishlistReminderRepository: d.wishlistReminderRepository,
+    notificationSender: d.notificationSender,
+    rateLimiter: d.rateLimiter,
   });
   registerQaRoutes(server, {
     appBaseUrl,
