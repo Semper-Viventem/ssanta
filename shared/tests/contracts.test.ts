@@ -28,10 +28,11 @@ describe('HealthResponseSchema', () => {
 });
 
 describe('ApiErrorEnvelopeSchema and ApiErrorCodeSchema', () => {
-  it('accepts all 16 canonical error codes and valid i18n message keys', () => {
-    expect(shared.API_ERROR_CODES).toHaveLength(16);
+  it('accepts all 17 canonical error codes and valid i18n message keys', () => {
+    expect(shared.API_ERROR_CODES).toHaveLength(17);
     expect(shared.API_ERROR_CODES).toContain('PAYLOAD_TOO_LARGE');
     expect(shared.API_ERROR_CODES).toContain('UNSUPPORTED_MEDIA_TYPE');
+    expect(shared.API_ERROR_CODES).toContain('WISHLIST_REMINDER_COOLDOWN');
     for (const code of shared.API_ERROR_CODES) {
       expect(shared.ApiErrorCodeSchema.safeParse(code).success).toBe(true);
     }
@@ -52,6 +53,15 @@ describe('ApiErrorEnvelopeSchema and ApiErrorCodeSchema', () => {
     expect(
       shared.ApiErrorEnvelopeSchema.safeParse({
         error: { code: 'UNSUPPORTED_MEDIA_TYPE', messageKey: 'errors.avatarUnsupportedType' },
+      }).success,
+    ).toBe(true);
+    expect(
+      shared.ApiErrorEnvelopeSchema.safeParse({
+        error: {
+          code: 'WISHLIST_REMINDER_COOLDOWN',
+          messageKey: 'errors.wishlistReminderCooldown',
+          details: { nextAvailableAt: '2026-12-11T20:00:00.000Z' },
+        },
       }).success,
     ).toBe(true);
   });
@@ -90,6 +100,10 @@ describe('Domain constants, enums, and Firestore collections', () => {
       MAX_INVITE_EMAILS_PER_GROUP: shared.MAX_INVITE_EMAILS_PER_GROUP,
       MAX_INVITE_EMAILS_PER_REQUEST: shared.MAX_INVITE_EMAILS_PER_REQUEST,
       WISHLIST_DIGEST_DEBOUNCE_MINUTES: shared.WISHLIST_DIGEST_DEBOUNCE_MINUTES,
+      WISHLIST_REMINDER_COOLDOWN_HOURS: shared.WISHLIST_REMINDER_COOLDOWN_HOURS,
+      WISHLIST_REMINDER_COOLDOWN_MS: shared.WISHLIST_REMINDER_COOLDOWN_MS,
+      WISHLIST_REMINDER_RATE_LIMIT_MAX: shared.WISHLIST_REMINDER_RATE_LIMIT_MAX,
+      WISHLIST_REMINDER_RATE_LIMIT_WINDOW_MS: shared.WISHLIST_REMINDER_RATE_LIMIT_WINDOW_MS,
       MAX_BUDGET_AMOUNT: shared.MAX_BUDGET_AMOUNT,
       MAX_DISPLAY_NAME_LENGTH: shared.MAX_DISPLAY_NAME_LENGTH,
       MAX_AVATAR_URL_LENGTH: shared.MAX_AVATAR_URL_LENGTH,
@@ -120,6 +134,10 @@ describe('Domain constants, enums, and Firestore collections', () => {
       MAX_INVITE_EMAILS_PER_GROUP: 100,
       MAX_INVITE_EMAILS_PER_REQUEST: 20,
       WISHLIST_DIGEST_DEBOUNCE_MINUTES: 15,
+      WISHLIST_REMINDER_COOLDOWN_HOURS: 24,
+      WISHLIST_REMINDER_COOLDOWN_MS: 86_400_000,
+      WISHLIST_REMINDER_RATE_LIMIT_MAX: 5,
+      WISHLIST_REMINDER_RATE_LIMIT_WINDOW_MS: 600_000,
       MAX_BUDGET_AMOUNT: 1_000_000_000,
       MAX_DISPLAY_NAME_LENGTH: 80,
       MAX_AVATAR_URL_LENGTH: 2048,

@@ -64,6 +64,7 @@ function seedDrawGroup(groupRepo: InMemoryGroupRepository, adminParticipating: b
     avatarUrl: null,
     role,
     isParticipating,
+    hasWishlist: null,
     joinedAt: iso,
   });
   const members = new Map<string, S.GroupMember>([
@@ -88,6 +89,7 @@ function seedDrawGroup(groupRepo: InMemoryGroupRepository, adminParticipating: b
     participatingCount: adminParticipating ? 4 : 3,
     activeDrawRound: null,
     invite: { inviteEnabled: true, hasActiveToken: true, inviteEmailCount: 0, inviteEmailCap: 100 },
+    wishlistReminder: null,
   };
   groupRepo.groups.set('grp-draw', {
     meta,

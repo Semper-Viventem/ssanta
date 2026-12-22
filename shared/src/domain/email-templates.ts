@@ -50,6 +50,11 @@ export interface WishlistUpdatedEmailInput {
   readonly changeCount: number;
   readonly groupUrl: string;
 }
+export interface WishlistReminderEmailInput {
+  readonly locale: Locale;
+  readonly groupName: string;
+  readonly groupUrl: string;
+}
 export type AnonymousQaEmailInput =
   | {
       readonly recipientRole: 'GIFTEE';
@@ -241,6 +246,19 @@ export function renderWishlistUpdatedEmail(input: WishlistUpdatedEmailInput): Re
       gifteeName: formatEmailGifteeName(input.gifteeDisplayName, input.gifteeAdminLabel),
       count,
     },
+  });
+}
+
+export function renderWishlistReminderEmail(input: WishlistReminderEmailInput): RenderedEmail {
+  const copy = I18N_RESOURCES[input.locale].translation.emails.wishlistReminder;
+  return renderEmailDocument({
+    locale: input.locale,
+    subject: copy.subject,
+    heading: copy.heading,
+    body: copy.body,
+    ctaLabel: copy.ctaLabel,
+    ctaUrl: input.groupUrl,
+    params: { groupName: stripControlChars(input.groupName) },
   });
 }
 

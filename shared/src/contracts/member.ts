@@ -46,6 +46,7 @@ export const GroupMemberSchema = z
     avatarUrl: AvatarUrlSchema.nullable(),
     role: MemberRoleSchema,
     isParticipating: z.boolean(),
+    hasWishlist: z.boolean().nullable(),
     joinedAt: V.IsoTimestamp,
   })
   .strict();

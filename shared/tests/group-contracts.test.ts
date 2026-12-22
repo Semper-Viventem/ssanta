@@ -15,8 +15,10 @@ const MEMBER = {
   displayName: 'Alice',
   adminLabel: null,
   avatarUrl: null,
+  hasWishlist: true,
   joinedAt: TS,
 };
+const REMINDER_META = { lastSentAt: null, nextAvailableAt: null };
 const BASE = { id: 'g1', name: 'Winter', status: 'OPEN' as const, ...BUDGET };
 const DETAIL = {
   ...BASE,
@@ -29,6 +31,7 @@ const DETAIL = {
   participatingCount: 1,
   activeDrawRound: null,
   invite: INV_META,
+  wishlistReminder: REMINDER_META,
 };
 
 const ok = (s: ZodTypeAny, v: unknown) => expect(s.safeParse(v).success).toBe(true);
@@ -39,7 +42,7 @@ const strictOk = (s: ZodTypeAny, v: Record<string, unknown>) => {
 };
 
 describe('Feature 003 constants, enums, and validators', () => {
-  it('exports limits, paths, pre-archive statuses, and all 15 audit event types', () => {
+  it('exports limits, paths, pre-archive statuses, and all 16 audit event types', () => {
     expect(S.MAX_GROUP_NAME_LENGTH).toBe(100);
     expect(S.MAX_GROUP_DESCRIPTION_LENGTH).toBe(2000);
     expect(S.ISO_CURRENCY_CODE_LENGTH).toBe(3);
@@ -48,7 +51,8 @@ describe('Feature 003 constants, enums, and validators', () => {
     expect(S.GROUPS_ENDPOINT_PATH).toBe('/api/v1/groups');
     expect(S.INVITES_ENDPOINT_PATH).toBe('/api/v1/invites');
     expect(S.PRE_ARCHIVE_GROUP_STATUSES).toEqual(['OPEN', 'DRAWN', 'REDRAW_REQUIRED']);
-    expect(S.AUDIT_EVENT_TYPES).toHaveLength(15);
+    expect(S.AUDIT_EVENT_TYPES).toHaveLength(16);
+    expect(S.AUDIT_EVENT_TYPES).toContain('WISHLIST_REMINDER_SENT');
     S.AUDIT_EVENT_TYPES.forEach((t) => ok(S.AuditEventTypeSchema, t));
     fail(S.AuditEventTypeSchema, 'UNKNOWN_EVENT');
   });
@@ -182,5 +186,24 @@ describe('Group, invite, and member contracts', () => {
     strictOk(S.RemoveMemberResponseSchema, { ...cnt, removedUid: 'u2' });
     strictOk(S.UpdateAdminParticipationRequestSchema, { isParticipating: false });
     strictOk(S.UpdateAdminParticipationResponseSchema, { ...cnt, isParticipating: false });
+  });
+});
+
+describe('Feature 010 hasWishlist and wishlistReminder contracts', () => {
+  it('validates nullable boolean hasWishlist and GroupWishlistReminderMetaSchema strictly', () => {
+    strictOk(S.GroupMemberSchema, MEMBER);
+    strictOk(S.GroupMemberSchema, { ...MEMBER, hasWishlist: false });
+    strictOk(S.GroupMemberSchema, { ...MEMBER, hasWishlist: null });
+    fail(S.GroupMemberSchema, { ...MEMBER, hasWishlist: undefined });
+    fail(S.GroupMemberSchema, { ...MEMBER, hasWishlist: 'yes' });
+    strictOk(S.GroupWishlistReminderMetaSchema, REMINDER_META);
+    strictOk(S.GroupWishlistReminderMetaSchema, { lastSentAt: TS, nextAvailableAt: TS });
+    fail(S.GroupWishlistReminderMetaSchema, { lastSentAt: 'bad', nextAvailableAt: null });
+    strictOk(S.GroupDetailSchema, { ...DETAIL, wishlistReminder: null });
+    strictOk(S.GroupDetailSchema, {
+      ...DETAIL,
+      wishlistReminder: { lastSentAt: TS, nextAvailableAt: TS },
+    });
+    fail(S.GroupDetailSchema, { ...DETAIL, wishlistReminder: undefined });
   });
 });

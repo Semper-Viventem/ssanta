@@ -22,6 +22,7 @@ const MEMBER: S.GroupMember = {
   avatarUrl: null,
   role: 'ADMIN',
   isParticipating: true,
+  hasWishlist: null,
   joinedAt: TS,
 };
 const INV_META = {
@@ -44,6 +45,7 @@ const DETAIL: S.GroupDetail = {
   participatingCount: 1,
   activeDrawRound: null,
   invite: INV_META,
+  wishlistReminder: null,
 };
 const FX = {
   list: {

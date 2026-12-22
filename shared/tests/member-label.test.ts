@@ -117,6 +117,7 @@ describe('Group DTO adminLabel round-trips & GifteeQaThreadSummarySchema secrecy
       avatarUrl: null,
       role: 'MEMBER',
       isParticipating: true,
+      hasWishlist: null,
       joinedAt: TS,
     };
     expect(S.UpdateMemberLabelResponseSchema.parse({ member })).toEqual({ member });

@@ -37,7 +37,13 @@ const PREVIEW: S.InvitePreview = {
   alreadyMember: false,
   canJoin: true,
 };
-const MB = { adminLabel: null, avatarUrl: null, isParticipating: true, joinedAt: TS } as const;
+const MB = {
+  adminLabel: null,
+  avatarUrl: null,
+  isParticipating: true,
+  hasWishlist: null,
+  joinedAt: TS,
+} as const;
 const DETAIL: S.GroupDetail = {
   ...BASE,
   id: 'grp-1',
@@ -52,6 +58,7 @@ const DETAIL: S.GroupDetail = {
   participatingCount: 2,
   activeDrawRound: null,
   invite: null,
+  wishlistReminder: null,
 };
 const ok = <T,>(v: T) => vi.fn(async () => v);
 const mkUser = (emailVerified: boolean) => ({

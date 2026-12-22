@@ -4,7 +4,12 @@ import type * as Repo from '../../src/ports/group-repository.js';
 
 type GroupMeta = Omit<
   Shared.GroupDetail,
-  'currentUser' | 'members' | 'participatingCount' | 'activeDrawRound' | 'invite'
+  | 'currentUser'
+  | 'members'
+  | 'participatingCount'
+  | 'activeDrawRound'
+  | 'invite'
+  | 'wishlistReminder'
 >;
 
 export interface FakeGroupRecord {
@@ -52,6 +57,7 @@ function toDetail(g: FakeGroupRecord, c: Shared.GroupMember): Shared.GroupDetail
     participatingCount: members.filter((m) => m.isParticipating).length,
     activeDrawRound: isDrawn(g.meta) ? g.activeDrawRound : null,
     invite,
+    wishlistReminder: null,
   };
 }
 
@@ -126,6 +132,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
       adminLabel: null,
       role: 'ADMIN',
       isParticipating: i.isParticipating,
+      hasWishlist: null,
       joinedAt: now,
     };
     const record: FakeGroupRecord = {
@@ -277,6 +284,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
       adminLabel: null,
       role: 'MEMBER',
       isParticipating: true,
+      hasWishlist: null,
       joinedAt,
     });
     return ok({ groupId, joined: true, alreadyMember: false });

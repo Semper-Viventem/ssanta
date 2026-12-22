@@ -24,6 +24,7 @@ const mkMember = (adminLabel: string | null = null): S.GroupMember => ({
   avatarUrl: null,
   role: 'MEMBER',
   isParticipating: true,
+  hasWishlist: null,
   joinedAt: TS,
 });
 

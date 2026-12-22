@@ -183,6 +183,7 @@ describe('seedTestMembers & cleanupSeededMembers', () => {
       adminLabel: null,
       role: 'MEMBER' as const,
       isParticipating: true,
+      hasWishlist: null,
       joinedAt: iso,
     };
     groupRepository.seedMember(GROUP_ID, member);
