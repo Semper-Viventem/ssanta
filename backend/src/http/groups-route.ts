@@ -72,7 +72,7 @@ export function registerGroupRoutes(server: FastifyInstance, deps: GroupsRouteDe
   });
 
   server.get(itemPath, { preHandler }, async (req, reply) =>
-    sendJson(reply, HTTP_OK, await UseCases.getGroupDetail(itemCtx(req))),
+    sendJson(reply, HTTP_OK, await UseCases.getGroupDetail({ ...itemCtx(req), clock: deps.clock })),
   );
 
   server.patch(itemPath, { preHandler }, async (req, reply) =>

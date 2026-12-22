@@ -275,9 +275,10 @@ export class FirestoreDrawRepository<
     if (gfRaw === undefined) throw E.notFoundError();
     const gf = M.parseStoredMember(gfRaw);
     const w = wRaw !== undefined ? DM.parseStoredWishlistSummary(wRaw) : null;
-    const gifteeWishlistSummary = w
-      ? { itemCount: w.items.length, visibility: w.visibility, updatedAt: w.updatedAt }
-      : null;
+    const gifteeWishlistSummary =
+      w !== null && w.items.length > 0
+        ? { itemCount: w.items.length, visibility: w.visibility, updatedAt: w.updatedAt }
+        : null;
     const giftee = {
       uid: gf.uid,
       displayName: gf.displayNameSnapshot,

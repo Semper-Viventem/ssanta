@@ -521,3 +521,54 @@ describe('Anonymous Q&A Santa formatting, GIFTEE anonymity & Pino log redaction 
     }
   });
 });
+
+describe('PATCH member label — hasWishlist preservation', () => {
+  it('preserves accurate hasWishlist on PATCH member label for ready, missing & non-participating members', async () => {
+    const f = createLabelFixture();
+    const { group } = await f.seedThreeMemberGroup();
+
+    await f.req('PUT', `${G}/${group.id}/wishlists/me`, 'bob', {
+      visibility: 'SANTA_ONLY',
+      items: [{ title: 'Private Watch' }],
+    });
+    await f.req('PATCH', `${G}/${group.id}/admin-participation`, 'admin', {
+      isParticipating: false,
+    });
+
+    const bobLabeled = S.UpdateMemberLabelResponseSchema.parse(
+      (
+        await f.req('PATCH', `${G}/${group.id}/members/uid-bob/label`, 'admin', {
+          adminLabel: 'Bob Ready',
+        })
+      ).json(),
+    );
+    expect(bobLabeled.member.hasWishlist).toBe(true);
+
+    const bobNoop = S.UpdateMemberLabelResponseSchema.parse(
+      (
+        await f.req('PATCH', `${G}/${group.id}/members/uid-bob/label`, 'admin', {
+          adminLabel: 'Bob Ready',
+        })
+      ).json(),
+    );
+    expect(bobNoop.member.hasWishlist).toBe(true);
+
+    const carolLabeled = S.UpdateMemberLabelResponseSchema.parse(
+      (
+        await f.req('PATCH', `${G}/${group.id}/members/uid-carol/label`, 'admin', {
+          adminLabel: 'Carol Missing',
+        })
+      ).json(),
+    );
+    expect(carolLabeled.member.hasWishlist).toBe(false);
+
+    const adminLabeled = S.UpdateMemberLabelResponseSchema.parse(
+      (
+        await f.req('PATCH', `${G}/${group.id}/members/uid-admin/label`, 'admin', {
+          adminLabel: 'Organizer',
+        })
+      ).json(),
+    );
+    expect(adminLabeled.member.hasWishlist).toBeNull();
+  });
+});

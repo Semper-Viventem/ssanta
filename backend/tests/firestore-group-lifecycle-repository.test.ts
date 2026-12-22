@@ -229,3 +229,124 @@ describe('FirestoreGroupRepository — archive, unarchive, delete & failure mode
     await expect(badTx).rejects.toThrow('all reads before all writes');
   });
 });
+
+describe('FirestoreGroupRepository — Admin-only hasWishlist & wishlistReminder', () => {
+  it('populates Admin-only hasWishlist & wishlistReminder on create, detail & update', async () => {
+    const { fake, repo } = makeRepo();
+    const createdPart = await repo.createGroup(makeInput('grp-wl', { isParticipating: true }));
+    expect(createdPart.members[0]?.hasWishlist).toBe(false);
+    expect(createdPart.wishlistReminder).toEqual({ lastSentAt: null, nextAvailableAt: null });
+
+    const createdCoord = await repo.createGroup(makeInput('grp-coord', { isParticipating: false }));
+    expect(createdCoord.members[0]?.hasWishlist).toBeNull();
+    seedMember(fake.docs, 'grp-coord', 'mem-ready', T1);
+    seedMember(fake.docs, 'grp-coord', 'mem-legacy-empty', T1);
+    seedMember(fake.docs, 'grp-coord', 'mem-none', T1);
+    fake.docs.set(`${C.groups}/grp-coord/${C.wishlists}/mem-ready`, {
+      uid: 'mem-ready',
+      groupId: 'grp-coord',
+      visibility: 'SANTA_ONLY',
+      items: [{ id: 'i1', title: 'Hidden Gift' }],
+      updatedAt: Timestamp.fromDate(T1),
+    });
+    fake.docs.set(`${C.groups}/grp-coord/${C.wishlists}/mem-legacy-empty`, {
+      uid: 'mem-legacy-empty',
+      groupId: 'grp-coord',
+      visibility: 'EVERYONE',
+      items: [],
+      updatedAt: Timestamp.fromDate(T1),
+    });
+    const sentAt = new Date('2026-02-02T10:00:00.000Z');
+    patchDoc(fake.docs, `${C.groups}/grp-coord`, {
+      wishlistReminderLastSentAt: Timestamp.fromDate(sentAt),
+    });
+
+    const withinCooldown = new Date('2026-02-03T09:59:00.000Z');
+    const adminDetail = await repo.findGroupDetail('grp-coord', 'admin-1', withinCooldown);
+    expect(adminDetail.kind).toBe('ok');
+    if (adminDetail.kind === 'ok') {
+      expect(
+        Object.fromEntries(adminDetail.detail.members.map((x) => [x.uid, x.hasWishlist])),
+      ).toEqual({
+        'admin-1': null,
+        'mem-legacy-empty': false,
+        'mem-none': false,
+        'mem-ready': true,
+      });
+      expect(adminDetail.detail.wishlistReminder).toEqual({
+        lastSentAt: sentAt.toISOString(),
+        nextAvailableAt: '2026-02-03T10:00:00.000Z',
+      });
+    }
+
+    const afterCooldown = new Date('2026-02-03T10:00:00.000Z');
+    const adminAfter = await repo.findGroupDetail('grp-coord', 'admin-1', afterCooldown);
+    expect(adminAfter.kind === 'ok' && adminAfter.detail.wishlistReminder).toEqual({
+      lastSentAt: sentAt.toISOString(),
+      nextAvailableAt: null,
+    });
+
+    const updated = await repo.updateGroup('grp-coord', 'admin-1', { name: 'New' }, withinCooldown);
+    expect(updated.members.find((x) => x.uid === 'mem-ready')?.hasWishlist).toBe(true);
+    expect(updated.members.find((x) => x.uid === 'admin-1')?.hasWishlist).toBeNull();
+    expect(updated.wishlistReminder?.nextAvailableAt).toBe('2026-02-03T10:00:00.000Z');
+  });
+});
+
+describe('FirestoreGroupRepository — non-Admin wishlist secrecy & legacy defaults', () => {
+  it('skips wishlists subcollection read for non-Admins and defaults legacy docs cleanly', async () => {
+    const { fake, repo } = makeRepo();
+    await repo.createGroup(makeInput('grp-sec', { isParticipating: true }));
+    seedMember(fake.docs, 'grp-sec', 'mem-ready', T1);
+    fake.docs.set(`${C.groups}/grp-sec/${C.wishlists}/mem-ready`, {
+      uid: 'mem-ready',
+      groupId: 'grp-sec',
+      visibility: 'SANTA_ONLY',
+      items: [{ id: 'i1', title: 'Private' }],
+      updatedAt: Timestamp.fromDate(T1),
+    });
+
+    let wishlistsRead = false;
+    const origCollection = fake.client.collection.bind(fake.client);
+    const spyClient = {
+      ...fake.client,
+      collection: (path: string) => {
+        const col = origCollection(path);
+        const origDoc = col.doc.bind(col);
+        return Object.assign(col, {
+          doc: (id: string) => {
+            const d = origDoc(id);
+            const origSubCol = d.collection.bind(d);
+            return {
+              ...d,
+              collection: (sub: string) => {
+                if (sub === C.wishlists) wishlistsRead = true;
+                return origSubCol(sub);
+              },
+            };
+          },
+        });
+      },
+    };
+    const memberDetail = await new FirestoreGroupRepository(spyClient).findGroupDetail(
+      'grp-sec',
+      'mem-ready',
+      T2,
+    );
+    expect(wishlistsRead).toBe(false);
+    expect(memberDetail.kind).toBe('ok');
+    if (memberDetail.kind === 'ok') {
+      expect(memberDetail.detail.members.every((x) => x.hasWishlist === null)).toBe(true);
+      expect(memberDetail.detail.wishlistReminder).toBeNull();
+    }
+
+    const legacy = { ...fake.docs.get(`${C.groups}/grp-sec`) };
+    delete legacy['wishlistReminderLastSentAt'];
+    fake.docs.set(`${C.groups}/grp-sec`, legacy);
+    const legacyAdmin = await repo.findGroupDetail('grp-sec', 'admin-1', T2);
+    expect(legacyAdmin.kind === 'ok' && legacyAdmin.detail.wishlistReminder).toEqual({
+      lastSentAt: null,
+      nextAvailableAt: null,
+    });
+  });
+});

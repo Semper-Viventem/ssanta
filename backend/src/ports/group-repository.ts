@@ -101,7 +101,7 @@ export interface UpdateMemberLabelRepoInput {
 
 export interface GroupRepository {
   listUserGroups(uid: string): Promise<readonly GroupSummary[]>;
-  findGroupDetail(groupId: string, callerUid: string): Promise<FindGroupDetailResult>;
+  findGroupDetail(groupId: string, callerUid: string, now?: Date): Promise<FindGroupDetailResult>;
   createGroup(input: CreateGroupRecordInput): Promise<GroupDetail>;
   updateGroup(
     groupId: string,

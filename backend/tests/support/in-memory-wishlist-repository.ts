@@ -59,20 +59,21 @@ export class InMemoryWishlistRepository implements WishlistRepository {
       ? this.resolveAssignedGifteeUid(g, callerUid)
       : null;
     const ownRec = caller.isParticipating ? this.wishlists.get(this.key(groupId, callerUid)) : null;
-    const ownWishlist: S.OwnWishlist | null = ownRec
-      ? {
-          ownerUid: ownRec.ownerUid,
-          visibility: ownRec.visibility,
-          items: ownRec.items.map(stripItemTimestamps),
-          updatedAt: ownRec.updatedAt,
-        }
-      : null;
+    const ownWishlist: S.OwnWishlist | null =
+      ownRec !== undefined && ownRec !== null && ownRec.items.length > 0
+        ? {
+            ownerUid: ownRec.ownerUid,
+            visibility: ownRec.visibility,
+            items: ownRec.items.map(stripItemTimestamps),
+            updatedAt: ownRec.updatedAt,
+          }
+        : null;
 
     const otherWishlists: S.OtherWishlist[] = [];
     for (const member of g.members.values()) {
       if (member.uid === callerUid || !member.isParticipating) continue;
       const rec = this.wishlists.get(this.key(groupId, member.uid));
-      if (!rec) continue;
+      if (!rec || rec.items.length === 0) continue;
       const isAssignedGiftee = assignedGifteeUid === member.uid;
       if (rec.visibility === 'EVERYONE' || isAssignedGiftee) {
         otherWishlists.push({
@@ -106,8 +107,22 @@ export class InMemoryWishlistRepository implements WishlistRepository {
     if (g.meta.status === 'ARCHIVED') throw E.groupArchivedError();
 
     const existing = this.wishlists.get(this.key(groupId, callerUid));
-    const byId = new Map((existing?.items ?? []).map((i) => [i.id, i]));
     const nowIso = now.toISOString();
+    if (input.items.length === 0) {
+      if (existing === undefined || existing.items.length === 0) {
+        throw E.wishlistEmptyNotAllowedError();
+      }
+      this.wishlists.delete(this.key(groupId, callerUid));
+      this.groupRepo.seedWishlistReady(groupId, callerUid, false);
+      return ok({
+        ownerUid: callerUid,
+        visibility: input.visibility,
+        items: [],
+        updatedAt: nowIso,
+      });
+    }
+
+    const byId = new Map((existing?.items ?? []).map((i) => [i.id, i]));
     const items: MemWishlistItem[] = input.items.map((item) => {
       const prev = item.id !== undefined ? byId.get(item.id) : undefined;
       const unchanged = prev !== undefined && areWishlistItemContentsEqual(prev, item);
@@ -129,6 +144,7 @@ export class InMemoryWishlistRepository implements WishlistRepository {
       updatedAt: nowIso,
     };
     this.wishlists.set(this.key(groupId, callerUid), record);
+    this.groupRepo.seedWishlistReady(groupId, callerUid, true);
     return ok({
       ownerUid: callerUid,
       visibility: input.visibility,

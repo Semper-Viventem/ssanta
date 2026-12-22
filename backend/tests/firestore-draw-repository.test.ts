@@ -257,6 +257,12 @@ describe('FirestoreDrawRepository — getMyAssignment & discloseMatchGraph', () 
     ]);
     fake.docs.set(`${C.groups}/grp-1/${C.wishlists}/${a1.giftee.uid}`, {
       visibility: 'SANTA_ONLY',
+      items: [],
+      updatedAt: Timestamp.fromDate(T3),
+    });
+    expect((await drawRepo.getMyAssignment('grp-1', 'uid-alice')).gifteeWishlistSummary).toBeNull();
+    fake.docs.set(`${C.groups}/grp-1/${C.wishlists}/${a1.giftee.uid}`, {
+      visibility: 'SANTA_ONLY',
       items: [{ id: '1' }, { id: '2' }],
       updatedAt: Timestamp.fromDate(T3),
     });

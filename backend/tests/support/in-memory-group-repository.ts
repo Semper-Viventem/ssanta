@@ -1,4 +1,5 @@
 import * as Shared from '@ssanta/shared';
+import { computeWishlistReminderMeta } from '../../src/adapters/firestore-group-mappers.js';
 import * as Errors from '../../src/application/app-error.js';
 import type * as Repo from '../../src/ports/group-repository.js';
 
@@ -21,6 +22,8 @@ export interface FakeGroupRecord {
   inviteCodeHash: string | null;
   inviteCodeCiphertext: string | null;
   inviteEmailCount: number;
+  wishlistReminderLastSentAt: string | null;
+  wishlistReadyUids: Set<string>;
   activeDrawRound: Shared.ActiveDrawRound | null;
   members: Map<string, Shared.GroupMember>;
   exclusions: Array<readonly [string, string]>;
@@ -37,19 +40,27 @@ const purgeMemberExclusions = (g: FakeGroupRecord, uid: string): number => {
   return before - g.exclusions.length;
 };
 
-function toDetail(g: FakeGroupRecord, c: Shared.GroupMember): Shared.GroupDetail {
-  const members = [...g.members.values()].sort((a, b) =>
-    a.role !== b.role ? (a.role === 'ADMIN' ? -1 : 1) : a.joinedAt.localeCompare(b.joinedAt),
-  );
-  const invite =
-    c.role === 'ADMIN'
-      ? {
-          inviteEnabled: g.inviteEnabled,
-          hasActiveToken: g.inviteTokenHash !== null,
-          inviteEmailCount: g.inviteEmailCount,
-          inviteEmailCap: Shared.MAX_INVITE_EMAILS_PER_GROUP,
-        }
-      : null;
+function toDetail(g: FakeGroupRecord, c: Shared.GroupMember, now: Date): Shared.GroupDetail {
+  const isAdmin = c.role === 'ADMIN';
+  const members = [...g.members.values()]
+    .sort((a, b) =>
+      a.role !== b.role ? (a.role === 'ADMIN' ? -1 : 1) : a.joinedAt.localeCompare(b.joinedAt),
+    )
+    .map((m) => ({
+      ...m,
+      hasWishlist: !isAdmin || !m.isParticipating ? null : g.wishlistReadyUids.has(m.uid),
+    }));
+  const invite = isAdmin
+    ? {
+        inviteEnabled: g.inviteEnabled,
+        hasActiveToken: g.inviteTokenHash !== null,
+        inviteEmailCount: g.inviteEmailCount,
+        inviteEmailCap: Shared.MAX_INVITE_EMAILS_PER_GROUP,
+      }
+    : null;
+  const wishlistReminder = isAdmin
+    ? computeWishlistReminderMeta(g.wishlistReminderLastSentAt, now)
+    : null;
   return {
     ...g.meta,
     currentUser: { uid: c.uid, role: c.role, isParticipating: c.isParticipating },
@@ -57,7 +68,7 @@ function toDetail(g: FakeGroupRecord, c: Shared.GroupMember): Shared.GroupDetail
     participatingCount: members.filter((m) => m.isParticipating).length,
     activeDrawRound: isDrawn(g.meta) ? g.activeDrawRound : null,
     invite,
-    wishlistReminder: null,
+    wishlistReminder,
   };
 }
 
@@ -69,6 +80,18 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
 
   public seedMember(groupId: string, member: Shared.GroupMember): void {
     this.groups.get(groupId)?.members.set(member.uid, member);
+  }
+
+  public seedWishlistReady(groupId: string, uid: string, ready = true): void {
+    const g = this.groups.get(groupId);
+    if (!g) return;
+    if (ready) g.wishlistReadyUids.add(uid);
+    else g.wishlistReadyUids.delete(uid);
+  }
+
+  public seedWishlistReminderLastSentAt(groupId: string, iso: string | null): void {
+    const g = this.groups.get(groupId);
+    if (g) g.wishlistReminderLastSentAt = iso;
   }
 
   public seedExclusion(groupId: string, uidA: string, uidB: string): void {
@@ -113,13 +136,17 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     return Promise.resolve(rows);
   }
 
-  public findGroupDetail(id: string, callerUid: string): Promise<Repo.FindGroupDetailResult> {
+  public findGroupDetail(
+    id: string,
+    callerUid: string,
+    now: Date = new Date(),
+  ): Promise<Repo.FindGroupDetailResult> {
     this.callCount += 1;
     const g = this.groups.get(id);
     if (!g) return Promise.resolve({ kind: 'not-found' });
     const caller = g.members.get(callerUid);
     return Promise.resolve(
-      caller ? { kind: 'ok', detail: toDetail(g, caller) } : { kind: 'forbidden' },
+      caller ? { kind: 'ok', detail: toDetail(g, caller, now) } : { kind: 'forbidden' },
     );
   }
 
@@ -155,6 +182,8 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
       inviteCodeHash: creds.codeHash,
       inviteCodeCiphertext: creds.codeCiphertext,
       inviteEmailCount: 0,
+      wishlistReminderLastSentAt: null,
+      wishlistReadyUids: new Set(),
       activeDrawRound: null,
       members: new Map([[admin.uid, admin]]),
       exclusions: [],
@@ -162,7 +191,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     this.groups.set(i.groupId, record);
     this.tokenIndex.set(creds.tokenHash, i.groupId);
     this.codeIndex.set(creds.codeHash, i.groupId);
-    return Promise.resolve(toDetail(record, admin));
+    return Promise.resolve(toDetail(record, admin, i.now));
   }
 
   public updateGroup(
@@ -184,7 +213,7 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
       });
     }
     Object.assign(g.meta, patch, { budgetAmount, budgetCurrency, updatedAt: now.toISOString() });
-    return Promise.resolve(toDetail(g, g.members.get(actorUid)!));
+    return Promise.resolve(toDetail(g, g.members.get(actorUid)!, now));
   }
 
   public archiveGroup(id: string, actorUid: string, now: Date) {
@@ -416,8 +445,13 @@ export class InMemoryGroupRepository implements Repo.GroupRepository {
     const g = this.mutable(input.groupId, input.actorUid);
     const existing = g.members.get(input.targetUid);
     if (!existing) throw Errors.notFoundError();
-    if (existing.adminLabel === input.adminLabel) return ok(existing);
-    const updated: Shared.GroupMember = { ...existing, adminLabel: input.adminLabel };
+    const hasWishlist = existing.isParticipating ? g.wishlistReadyUids.has(existing.uid) : null;
+    if (existing.adminLabel === input.adminLabel) return ok({ ...existing, hasWishlist });
+    const updated: Shared.GroupMember = {
+      ...existing,
+      adminLabel: input.adminLabel,
+      hasWishlist,
+    };
     g.members.set(input.targetUid, updated);
     return ok(updated);
   }

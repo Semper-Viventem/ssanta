@@ -100,7 +100,9 @@ export class FirestoreWishlistRepository<
         return [m.uid, m] as const;
       }),
     );
-    const storedWishlists = wSnap.docs.map((d) => WM.parseStoredWishlist(d.data()));
+    const storedWishlists = wSnap.docs
+      .map((d) => WM.parseStoredWishlist(d.data()))
+      .filter((w) => w.items.length > 0);
     const ownDoc = caller.isParticipating
       ? (storedWishlists.find((w) => w.uid === callerUid) ?? null)
       : null;
@@ -144,13 +146,30 @@ export class FirestoreWishlistRepository<
 
       const existingItems = wRaw !== undefined ? WM.parseStoredWishlist(wRaw).items : [];
       const nowIso = now.toISOString();
+      const ts = Timestamp.fromDate(now);
+      if (input.items.length === 0) {
+        if (existingItems.length === 0) throw E.wishlistEmptyNotAllowedError();
+        const digestRef =
+          group.activeDrawId !== null
+            ? ref.collection(C.wishlistDigests).doc(`${group.activeDrawId}_${callerUid}`)
+            : null;
+        const digestSnap = digestRef !== null ? await tx.get(digestRef) : null;
+        const digestRaw = digestSnap !== null ? snapData(digestSnap) : undefined;
+        const shouldCancelDigest =
+          digestRaw !== undefined && WM.parseStoredWishlistDigest(digestRaw).status === 'PENDING';
+        tx.delete(wishlistRef);
+        if (digestRef !== null && shouldCancelDigest) {
+          tx.update(digestRef, { status: 'CANCELLED', updatedAt: ts });
+        }
+        return { ownerUid: callerUid, visibility: input.visibility, items: [], updatedAt: nowIso };
+      }
+
       const mergedItems = WM.mergeWishlistItems(existingItems, input.items, nowIso);
       const itemsChanged = WM.haveWishlistItemsChanged(existingItems, mergedItems);
       const digestTarget = itemsChanged
         ? await this.readDigestTargetInTx(tx, ref, group, callerUid)
         : null;
 
-      const ts = Timestamp.fromDate(now);
       tx.set(wishlistRef, {
         uid: callerUid,
         groupId,

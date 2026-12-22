@@ -153,3 +153,29 @@ export const rateLimitedError = (
     clampedSeconds,
   );
 };
+
+export const wishlistEmptyNotAllowedError = (): AppError =>
+  validationError('errors.wishlistEmptyNotAllowed', {
+    fields: [{ path: 'items', messageKey: 'errors.wishlistEmptyNotAllowed' }],
+  });
+
+export const wishlistReminderCooldownError = (
+  retryAfterSeconds: number,
+  nextAvailableAt: string,
+): AppError => {
+  const clampedSeconds = Math.max(MIN_RETRY_AFTER_SECONDS, Math.ceil(retryAfterSeconds));
+  return new AppError(
+    STATUS_TOO_MANY_REQUESTS,
+    'WISHLIST_REMINDER_COOLDOWN',
+    'errors.wishlistReminderCooldown',
+    { nextAvailableAt },
+    clampedSeconds,
+  );
+};
+
+export const wishlistReminderDeliveryFailedError = (): AppError =>
+  new AppError(
+    STATUS_INTERNAL_SERVER_ERROR,
+    'INTERNAL_ERROR',
+    'errors.wishlistReminderDeliveryFailed',
+  );

@@ -202,6 +202,53 @@ describe('Wishlists HTTP Contract & Secrecy (T-11, T-13, A-6)', () => {
     const bobPre = S.GetGroupWishlistsResponseSchema.parse((await req('GET', wUrl, 'bob')).json());
     expect(bobPre.otherWishlists.map((w) => w.owner.uid)).toEqual(['uid-carol']);
   });
+
+  it('enforces empty-wishlist 400 when absent and deletes cleanly when removing the last item', async () => {
+    const { wishlistRepo, req, seed } = setupServer();
+    const gid = await seed(['bob', 'carol']);
+    const [wUrl, meUrl] = [`${G}/${gid}/wishlists`, `${G}/${gid}/wishlists/me`];
+
+    const emptyCreate = await req('PUT', meUrl, 'bob', { visibility: 'SANTA_ONLY', items: [] });
+    expect(codeOf(emptyCreate)).toEqual([400, 'VALIDATION_ERROR']);
+    expect(errOf(emptyCreate)).toMatchObject({
+      messageKey: 'errors.wishlistEmptyNotAllowed',
+      details: { fields: [{ path: 'items', messageKey: 'errors.wishlistEmptyNotAllowed' }] },
+    });
+
+    const added = await req('PUT', meUrl, 'bob', {
+      visibility: 'EVERYONE',
+      items: [{ title: 'Tea Infuser' }],
+    });
+    expect(added.statusCode).toBe(200);
+
+    const cleared = await req('PUT', meUrl, 'bob', { visibility: 'EVERYONE', items: [] });
+    expect([cleared.statusCode, cleared.headers['cache-control']]).toEqual([200, NO_STORE]);
+    expect(S.OwnWishlistSchema.parse(cleared.json())).toEqual({
+      ownerUid: 'uid-bob',
+      visibility: 'EVERYONE',
+      items: [],
+      updatedAt: T1,
+    });
+    expect(wishlistRepo.wishlists.has(`${gid}:uid-bob`)).toBe(false);
+
+    const afterClear = S.GetGroupWishlistsResponseSchema.parse(
+      (await req('GET', wUrl, 'bob')).json(),
+    );
+    expect(afterClear.ownWishlist).toBeNull();
+    expect(codeOf(await req('PUT', meUrl, 'bob', { visibility: 'EVERYONE', items: [] }))).toEqual([
+      400,
+      'VALIDATION_ERROR',
+    ]);
+
+    wishlistRepo.wishlists.set(`${gid}:uid-carol`, {
+      ownerUid: 'uid-carol',
+      visibility: 'EVERYONE',
+      items: [],
+      updatedAt: T1,
+    });
+    const bobView = S.GetGroupWishlistsResponseSchema.parse((await req('GET', wUrl, 'bob')).json());
+    expect(bobView.otherWishlists).toEqual([]);
+  });
 });
 
 describe('Wishlists Post-Draw Secrecy & Lifecycle (T-11, T-13)', () => {
