@@ -1,6 +1,6 @@
 # Technical Plan: 010 — Admin Wishlist Status Indicator, Empty-Wishlist Blocking & 24-Hour Cooldown Wishlist Reminders
 
-- **Status:** Planned
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web` *(Cloud Firestore default-deny `firebase/firestore.rules`, `firebase/firestore.indexes.json`, and `infra/` require zero changes — `wishlistReminderLastSentAt` is an additive nullable field on `groups/{groupId}`, and reminder queries use direct collection reads within the group document)*
 

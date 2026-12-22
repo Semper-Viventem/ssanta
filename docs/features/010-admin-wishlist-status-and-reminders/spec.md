@@ -1,6 +1,6 @@
 # Feature Specification: 010 — Admin Wishlist Status Indicator, Empty-Wishlist Blocking & 24-Hour Cooldown Wishlist Reminders
 
-- **Status:** Planned
+- **Status:** Implemented
 - **Related Product Requirements:** `PR-2`, `PR-6`, `PR-8`, `A-4`, `A-6`, `A-12`, `A-13`, `A-16` (from [docs/product/requirements.md](../../product/requirements.md))
 - **Target Milestone:** `M7` *(Post-v1 Enhancement)*
 - **Technical Plan:** [plan.md](plan.md)

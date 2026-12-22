@@ -70,6 +70,50 @@ const FEAS: S.FeasibilitySummary = {
 };
 const ok = <T,>(v: T) => vi.fn(async () => v);
 
+const DEFAULT_QA_STUBS = () => ({
+  listQaThreads: ok({
+    asSanta: {
+      threadId: 't-s-1',
+      role: 'SANTA' as const,
+      giftee: { uid: 'u-c', displayName: 'Carol', adminLabel: null, avatarUrl: null },
+      status: 'ACTIVE' as const,
+      lastMessageAt: TS,
+    },
+    asGiftee: {
+      threadId: 't-g-1',
+      role: 'GIFTEE' as const,
+      counterpartAliasKey: 'qa.yourSecretSanta' as const,
+      status: 'ACTIVE' as const,
+      lastMessageAt: TS,
+    },
+  }),
+  listQaMessages: vi.fn(async (_gid: string, tid: string) => ({
+    threadId: tid,
+    viewerRole: tid === 't-s-1' ? ('SANTA' as const) : ('GIFTEE' as const),
+    status: 'ACTIVE' as const,
+    messages:
+      tid === 't-g-1'
+        ? [
+            {
+              id: 'm-g1',
+              senderRole: 'SANTA' as const,
+              isOwnMessage: false,
+              body: 'Favorite tea?',
+              createdAt: TS,
+            },
+          ]
+        : [],
+    nextCursor: null,
+  })),
+  sendQaMessage: vi.fn(async (_gid: string, tid: string, input: S.SendQaMessageRequest) => ({
+    id: 'm-new',
+    senderRole: tid === 't-s-1' ? ('SANTA' as const) : ('GIFTEE' as const),
+    isOwnMessage: true,
+    body: input.body,
+    createdAt: TS,
+  })),
+});
+
 const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
   ({
     getGroupDetail: ok(grp()),
@@ -80,6 +124,13 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
       inviteCode: 'K9M4-X7P2',
     }),
     sendInviteEmails: ok({ sentCount: 1, inviteEmailCount: 1, inviteEmailCap: 100 }),
+    sendWishlistReminders: ok({
+      attemptedCount: 2,
+      sentCount: 2,
+      failedCount: 0,
+      lastSentAt: TS,
+      nextAvailableAt: '2026-12-15T18:00:00.000Z',
+    }),
     listExclusions: ok({ exclusions: [], feasibility: FEAS }),
     getMyAssignment: ok({
       drawId: 'd1',
@@ -125,47 +176,7 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
         updatedAt: TS,
       };
     }),
-    listQaThreads: ok({
-      asSanta: {
-        threadId: 't-s-1',
-        role: 'SANTA',
-        giftee: { uid: 'u-c', displayName: 'Carol', adminLabel: null, avatarUrl: null },
-        status: 'ACTIVE',
-        lastMessageAt: TS,
-      },
-      asGiftee: {
-        threadId: 't-g-1',
-        role: 'GIFTEE',
-        counterpartAliasKey: 'qa.yourSecretSanta',
-        status: 'ACTIVE',
-        lastMessageAt: TS,
-      },
-    }),
-    listQaMessages: vi.fn(async (_gid, tid: string) => ({
-      threadId: tid,
-      viewerRole: tid === 't-s-1' ? ('SANTA' as const) : ('GIFTEE' as const),
-      status: 'ACTIVE' as const,
-      messages:
-        tid === 't-g-1'
-          ? [
-              {
-                id: 'm-g1',
-                senderRole: 'SANTA' as const,
-                isOwnMessage: false,
-                body: 'Favorite tea?',
-                createdAt: TS,
-              },
-            ]
-          : [],
-      nextCursor: null,
-    })),
-    sendQaMessage: vi.fn(async (_gid, tid: string, input: S.SendQaMessageRequest) => ({
-      id: 'm-new',
-      senderRole: tid === 't-s-1' ? ('SANTA' as const) : ('GIFTEE' as const),
-      isOwnMessage: true,
-      body: input.body,
-      createdAt: TS,
-    })),
+    ...DEFAULT_QA_STUBS(),
     ...o,
   }) as unknown as GroupsApiClient;
 
@@ -400,5 +411,92 @@ describe('GroupDetailRoute Feature 009 wishlist & Q&A adminLabel rendering', () 
     expect(gifteePanel).toHaveTextContent(en.qa.yourSecretSanta);
     expect(gifteePanel).not.toHaveTextContent('Secret Santa Admin');
     expect(gifteePanel).not.toHaveTextContent('Alice');
+  });
+});
+
+describe('GroupDetailRoute Feature 010 live Admin wishlist status sync & reminder panel', () => {
+  it('updates Admin wishlist pill and reminder missing count live on add/remove last item with zero extra group refetches, and hides both for MEMBER', async () => {
+    const u = userEvent.setup();
+    const adminMembers: S.GroupMember[] = [
+      { ...mem('u-a', 'Alice', 'ADMIN', true), hasWishlist: false },
+      { ...mem('u-b', 'Bob'), hasWishlist: true },
+      { ...mem('u-c', 'Carol'), hasWishlist: false },
+    ];
+    const adminGroup = grp({
+      currentUser: { uid: 'u-a', role: 'ADMIN', isParticipating: true },
+      members: adminMembers,
+      participatingCount: 3,
+      invite: INV,
+      wishlistReminder: { lastSentAt: null, nextAvailableAt: null },
+    });
+    const cl = mk({
+      getGroupDetail: ok(adminGroup),
+      getGroupWishlists: ok({ ownWishlist: null, otherWishlists: [] }),
+    });
+    open(cl);
+
+    const membersCard = await screen.findByTestId('group-members-card');
+    const aliceRow = within(membersCard).getByText('Alice').closest('li')!;
+    const bobRow = within(membersCard).getByText('Bob').closest('li')!;
+    const carolRow = within(membersCard).getByText('Carol').closest('li')!;
+    expect(within(aliceRow).getByTestId('member-wishlist-missing')).toBeInTheDocument();
+    expect(within(bobRow).getByTestId('member-wishlist-ready')).toBeInTheDocument();
+    expect(within(carolRow).getByTestId('member-wishlist-missing')).toBeInTheDocument();
+
+    const reminderPanel = screen.getByTestId('wishlist-reminder-panel');
+    expect(
+      within(reminderPanel).getByText('2 participating members have not added a wishlist yet.'),
+    ).toBeInTheDocument();
+
+    const myCard = screen.getByTestId('my-wishlist-card');
+    await u.click(within(myCard).getByRole('button', { name: en.wishlists.addItemButton }));
+    await u.type(within(myCard).getByLabelText(en.wishlists.itemTitleLabel), 'Wool Socks');
+    await u.click(within(myCard).getByRole('button', { name: en.wishlists.addItemConfirm }));
+    expect(await within(myCard).findByText(en.wishlists.savedNotice)).toBeInTheDocument();
+
+    expect(within(aliceRow).getByTestId('member-wishlist-ready')).toBeInTheDocument();
+    expect(
+      within(reminderPanel).getByText(en.wishlists.reminderMissingSummaryOne),
+    ).toBeInTheDocument();
+
+    await u.click(within(myCard).getByRole('button', { name: en.wishlists.removeItemButton }));
+    expect(await within(myCard).findByText(en.wishlists.emptyOwnTitle)).toBeInTheDocument();
+    expect(within(aliceRow).getByTestId('member-wishlist-missing')).toBeInTheDocument();
+    expect(
+      within(reminderPanel).getByText('2 participating members have not added a wishlist yet.'),
+    ).toBeInTheDocument();
+
+    const putCountBeforeVis = vi.mocked(cl.putMyWishlist).mock.calls.length;
+    await u.click(within(myCard).getByLabelText(new RegExp(en.wishlists.visibilitySantaOnly)));
+    expect(vi.mocked(cl.putMyWishlist).mock.calls.length).toBe(putCountBeforeVis);
+    expect(cl.getGroupDetail).toHaveBeenCalledTimes(1);
+
+    await u.click(
+      within(reminderPanel).getByRole('button', { name: en.wishlists.reminderSendButton }),
+    );
+    expect(cl.sendWishlistReminders).toHaveBeenCalledWith('g1');
+    expect(await within(reminderPanel).findByRole('status')).toHaveTextContent(
+      'Wishlist reminders sent: 2.',
+    );
+
+    const memberCl = mk({
+      getGroupDetail: ok(
+        grp({
+          currentUser: { uid: 'u-b', role: 'MEMBER', isParticipating: true },
+          members: [
+            { ...mem('u-a', 'Alice', 'ADMIN', true), hasWishlist: null },
+            { ...mem('u-b', 'Bob'), hasWishlist: null },
+          ],
+          participatingCount: 2,
+          invite: null,
+          wishlistReminder: null,
+        }),
+      ),
+    });
+    open(memberCl);
+    await screen.findByTestId('group-members-card');
+    expect(screen.queryByTestId('wishlist-reminder-panel')).toBeNull();
+    expect(screen.queryByTestId('member-wishlist-ready')).toBeNull();
+    expect(screen.queryByTestId('member-wishlist-missing')).toBeNull();
   });
 });
