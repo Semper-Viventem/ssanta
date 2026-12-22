@@ -366,7 +366,9 @@
     "reminderSentSuccess": "Wishlist reminders sent: {{count}}.",
     "reminderSentPartial": "Sent {{sent}} of {{attempted}} wishlist reminders. Some emails could not be delivered.",
     "reminderSentNoneNeeded": "Everyone already has a wishlist — no reminders were sent.",
-    "reminderDisabledArchived": "This group is archived and cannot send wishlist reminders."
+    "reminderDisabledArchived": "This group is archived and cannot send wishlist reminders.",
+    "showAllButton": "Show all",
+    "showLessButton": "Show less"
   },
   "qa": {
     "sectionTitle": "Anonymous Q&A",

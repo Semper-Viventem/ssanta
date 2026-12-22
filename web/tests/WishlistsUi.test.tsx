@@ -639,13 +639,29 @@ describe('MyWishlistCard open-editor toggle, 0-item toggle & StrictMode (L-2)', 
   });
 });
 
+const mkOtherWishlist = (
+  uid: string,
+  displayName: string,
+  opts?: {
+    readonly visibility?: S.WishlistVisibility;
+    readonly isAssignedGiftee?: boolean;
+    readonly items?: readonly S.WishlistItem[];
+  },
+): S.OtherWishlist => ({
+  owner: { uid, displayName, adminLabel: null, avatarUrl: null },
+  visibility: opts?.visibility ?? 'EVERYONE',
+  isAssignedGiftee: opts?.isAssignedGiftee ?? false,
+  items: [...(opts?.items ?? [])],
+  updatedAt: TS,
+});
+
 describe('GroupWishlistsCard', () => {
   it('highlights assigned giftee wishlist first alongside EVERYONE wishlists and handles empty/error', async () => {
     const u = userEvent.setup();
     const reload = vi.fn();
     const otherWishlists: readonly S.OtherWishlist[] = [
-      {
-        owner: { uid: 'u2', displayName: 'Carol', adminLabel: null, avatarUrl: null },
+      mkOtherWishlist('u3', 'Dave', { visibility: 'EVERYONE', isAssignedGiftee: false }),
+      mkOtherWishlist('u2', 'Carol', {
         visibility: 'SANTA_ONLY',
         isAssignedGiftee: true,
         items: [
@@ -658,15 +674,7 @@ describe('GroupWishlistsCard', () => {
             currency: null,
           },
         ],
-        updatedAt: TS,
-      },
-      {
-        owner: { uid: 'u3', displayName: 'Dave', adminLabel: null, avatarUrl: null },
-        visibility: 'EVERYONE',
-        isAssignedGiftee: false,
-        items: [],
-        updatedAt: TS,
-      },
+      }),
     ];
 
     const { rerender } = render(
@@ -677,6 +685,9 @@ describe('GroupWishlistsCard', () => {
         t={tr}
       />,
     );
+    const articles = screen.getAllByRole('article');
+    expect(articles.map((el) => el.getAttribute('data-owner-uid'))).toEqual(['u2', 'u3']);
+
     const gifteeCard = screen.getByTestId('giftee-wishlist-card');
     expect(within(gifteeCard).getByText('Carol')).toBeInTheDocument();
     expect(within(gifteeCard).getByText(en.wishlists.assignedGifteeBadge)).toBeInTheDocument();
@@ -699,5 +710,349 @@ describe('GroupWishlistsCard', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(en.wishlists.loadError);
     await u.click(screen.getByRole('button', { name: en.common.retry }));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GroupWishlistsCard collapsible behavior', () => {
+  it('starts collapsed for multiple wishlists, expands and collapses cleanly, and resets on group switch', async () => {
+    const u = userEvent.setup();
+    const otherWishlists: readonly S.OtherWishlist[] = [
+      mkOtherWishlist('u2', 'Carol', { isAssignedGiftee: true, items: [mkItem('i1', 'Mug')] }),
+      mkOtherWishlist('u3', 'Dave', { items: [mkItem('i2', 'Scarf')] }),
+    ];
+    const { rerender } = render(
+      <GroupWishlistsCard
+        group={BASE_GROUP}
+        wishlistsState={mkState({ otherWishlists })}
+        locale="en"
+        t={tr}
+      />,
+    );
+
+    const container = screen.getByTestId('group-wishlists-list-container');
+    expect(container).toHaveClass('max-h-[32rem]', 'overflow-clip');
+    const fade = screen.getByTestId('group-wishlists-fade');
+    expect(fade).toHaveAttribute('aria-hidden', 'true');
+    expect(fade).toHaveClass('pointer-events-none');
+    const toggleBtn = screen.getByRole('button', { name: en.wishlists.showAllButton });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleBtn).toHaveAttribute('aria-controls', container.id);
+
+    await u.click(toggleBtn);
+    expect(container).not.toHaveClass('max-h-[32rem]');
+    expect(container).not.toHaveClass('overflow-clip');
+    expect(screen.queryByTestId('group-wishlists-fade')).toBeNull();
+    const showLessBtn = screen.getByRole('button', { name: en.wishlists.showLessButton });
+    expect(showLessBtn).toHaveAttribute('aria-expanded', 'true');
+
+    await u.click(showLessBtn);
+    expect(container).toHaveClass('max-h-[32rem]', 'overflow-clip');
+    expect(screen.getByTestId('group-wishlists-fade')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.wishlists.showAllButton })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    await u.click(screen.getByRole('button', { name: en.wishlists.showAllButton }));
+    expect(screen.getByRole('button', { name: en.wishlists.showLessButton })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+
+    const nextGroup: S.GroupDetail = { ...BASE_GROUP, id: 'g2', name: 'South Pole' };
+    rerender(
+      <GroupWishlistsCard
+        group={nextGroup}
+        wishlistsState={mkState({ otherWishlists })}
+        locale="en"
+        t={tr}
+      />,
+    );
+    expect(screen.getByTestId('group-wishlists-list-container')).toHaveClass(
+      'max-h-[32rem]',
+      'overflow-clip',
+    );
+    expect(screen.getByTestId('group-wishlists-fade')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.wishlists.showAllButton })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+});
+
+describe('GroupWishlistsCard StrictMode safety', () => {
+  it('toggles safely under React StrictMode double-mounts', async () => {
+    const u = userEvent.setup();
+    const otherWishlists: readonly S.OtherWishlist[] = [
+      mkOtherWishlist('u2', 'Carol', { isAssignedGiftee: true, items: [mkItem('i1', 'Mug')] }),
+      mkOtherWishlist('u3', 'Dave', { items: [mkItem('i2', 'Scarf')] }),
+    ];
+    render(
+      <GroupWishlistsCard
+        group={BASE_GROUP}
+        wishlistsState={mkState({ otherWishlists })}
+        locale="en"
+        t={tr}
+      />,
+      { wrapper: StrictMode },
+    );
+
+    const container = screen.getByTestId('group-wishlists-list-container');
+    expect(container).toHaveClass('max-h-[32rem]', 'overflow-clip');
+    expect(screen.getByTestId('group-wishlists-fade')).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: en.wishlists.showAllButton }));
+    expect(container).not.toHaveClass('max-h-[32rem]');
+    expect(screen.queryByTestId('group-wishlists-fade')).toBeNull();
+    expect(screen.getByRole('button', { name: en.wishlists.showLessButton })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+
+    await u.click(screen.getByRole('button', { name: en.wishlists.showLessButton }));
+    expect(container).toHaveClass('max-h-[32rem]', 'overflow-clip');
+    expect(screen.getByRole('button', { name: en.wishlists.showAllButton })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+});
+
+describe('GroupWishlistsCard collapse thresholds & boundary checks', () => {
+  it('keeps a single wishlist with exactly 4 items uncollapsed and collapses at 5 items', () => {
+    const fourItems = [
+      mkOtherWishlist('u2', 'Carol', {
+        isAssignedGiftee: true,
+        items: [
+          mkItem('i1', 'Item 1'),
+          mkItem('i2', 'Item 2'),
+          mkItem('i3', 'Item 3'),
+          mkItem('i4', 'Item 4'),
+        ],
+      }),
+    ];
+    const fiveItems = [
+      mkOtherWishlist('u2', 'Carol', {
+        isAssignedGiftee: true,
+        items: [
+          mkItem('i1', 'Item 1'),
+          mkItem('i2', 'Item 2'),
+          mkItem('i3', 'Item 3'),
+          mkItem('i4', 'Item 4'),
+          mkItem('i5', 'Item 5'),
+        ],
+      }),
+    ];
+
+    const { rerender } = render(
+      <GroupWishlistsCard
+        group={BASE_GROUP}
+        wishlistsState={mkState({ otherWishlists: fourItems })}
+        locale="en"
+        t={tr}
+      />,
+    );
+    const container = screen.getByTestId('group-wishlists-list-container');
+    expect(container).not.toHaveClass('max-h-[32rem]');
+    expect(container).not.toHaveClass('overflow-clip');
+    expect(screen.queryByTestId('group-wishlists-fade')).toBeNull();
+    expect(screen.queryByRole('button', { name: en.wishlists.showAllButton })).toBeNull();
+    expect(screen.queryByRole('button', { name: en.wishlists.showLessButton })).toBeNull();
+
+    rerender(
+      <GroupWishlistsCard
+        group={BASE_GROUP}
+        wishlistsState={mkState({ otherWishlists: fiveItems })}
+        locale="en"
+        t={tr}
+      />,
+    );
+    expect(container).toHaveClass('max-h-[32rem]', 'overflow-clip');
+    const fade = screen.getByTestId('group-wishlists-fade');
+    expect(fade).toHaveAttribute('aria-hidden', 'true');
+    expect(fade).toHaveClass('pointer-events-none');
+    expect(screen.getByRole('button', { name: en.wishlists.showAllButton })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+});
+
+interface ResizeObserverMockHarness {
+  readonly instances: Array<{
+    readonly observed: Element[];
+    readonly disconnect: ReturnType<typeof vi.fn>;
+    readonly trigger: () => void;
+  }>;
+  readonly restore: () => void;
+}
+
+function stubResizeObserver(): ResizeObserverMockHarness {
+  const instances: ResizeObserverMockHarness['instances'] = [];
+  class MockResizeObserver {
+    readonly observed: Element[] = [];
+    readonly disconnect = vi.fn();
+    readonly #cb: ResizeObserverCallback;
+    constructor(cb: ResizeObserverCallback) {
+      this.#cb = cb;
+      instances.push({
+        observed: this.observed,
+        disconnect: this.disconnect,
+        trigger: () => this.#cb([], this as unknown as ResizeObserver),
+      });
+    }
+    observe(target: Element): void {
+      this.observed.push(target);
+    }
+    unobserve(): void {
+      // no-op
+    }
+  }
+  vi.stubGlobal('ResizeObserver', MockResizeObserver);
+  return { instances, restore: () => vi.unstubAllGlobals() };
+}
+
+describe('GroupWishlistsCard DOM overflow & ResizeObserver behavior', () => {
+  it('suppresses fade and Show all when multi-wishlist DOM fits without overflowing', () => {
+    const scrollSpy = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300);
+    const clientSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    try {
+      const twoShortWishlists: readonly S.OtherWishlist[] = [
+        mkOtherWishlist('u2', 'Carol', { isAssignedGiftee: true, items: [mkItem('i1', 'Mug')] }),
+        mkOtherWishlist('u3', 'Dave', { items: [mkItem('i2', 'Scarf')] }),
+      ];
+      render(
+        <GroupWishlistsCard
+          group={BASE_GROUP}
+          wishlistsState={mkState({ otherWishlists: twoShortWishlists })}
+          locale="en"
+          t={tr}
+        />,
+      );
+      const container = screen.getByTestId('group-wishlists-list-container');
+      expect(container).not.toHaveClass('max-h-[32rem]');
+      expect(container).not.toHaveClass('overflow-clip');
+      expect(screen.queryByTestId('group-wishlists-fade')).toBeNull();
+      expect(screen.queryByRole('button', { name: en.wishlists.showAllButton })).toBeNull();
+      expect(screen.queryByRole('button', { name: en.wishlists.showLessButton })).toBeNull();
+    } finally {
+      scrollSpy.mockRestore();
+      clientSpy.mockRestore();
+    }
+  });
+});
+
+describe('GroupWishlistsCard ResizeObserver & cross-group isolation', () => {
+  it('observes container and inner wrapper, hides Show less when viewport widens while expanded, and disconnects on unmount', async () => {
+    const u = userEvent.setup();
+    let mockedScrollHeight = 680;
+    let mockedClientHeight = 512;
+    const scrollSpy = vi
+      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(() => mockedScrollHeight);
+    const clientSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockImplementation(() => mockedClientHeight);
+    const ro = stubResizeObserver();
+    try {
+      const single = [
+        mkOtherWishlist('u2', 'Carol', { isAssignedGiftee: true, items: [mkItem('i1', 'Long')] }),
+      ];
+      const { unmount } = render(
+        <GroupWishlistsCard
+          group={BASE_GROUP}
+          wishlistsState={mkState({ otherWishlists: single })}
+          locale="en"
+          t={tr}
+        />,
+      );
+      const container = screen.getByTestId('group-wishlists-list-container');
+      expect(container).toHaveClass('max-h-[32rem]', 'overflow-clip');
+      expect(screen.getByTestId('group-wishlists-fade')).toBeInTheDocument();
+      expect(ro.instances).toHaveLength(1);
+      expect(ro.instances[0]!.observed).toEqual([container, container.firstElementChild]);
+
+      mockedClientHeight = 680;
+      await u.click(screen.getByRole('button', { name: en.wishlists.showAllButton }));
+      expect(container).not.toHaveClass('max-h-[32rem]');
+      expect(screen.queryByTestId('group-wishlists-fade')).toBeNull();
+      expect(screen.getByRole('button', { name: en.wishlists.showLessButton })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      expect(ro.instances).toHaveLength(1);
+      expect(ro.instances[0]!.disconnect).not.toHaveBeenCalled();
+
+      mockedScrollHeight = 300;
+      mockedClientHeight = 300;
+      act(() => {
+        ro.instances[0]!.trigger();
+      });
+      expect(screen.queryByRole('button', { name: en.wishlists.showLessButton })).toBeNull();
+      expect(screen.queryByRole('button', { name: en.wishlists.showAllButton })).toBeNull();
+      expect(screen.queryByTestId('group-wishlists-fade')).toBeNull();
+
+      unmount();
+      expect(ro.instances[0]!.disconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      ro.restore();
+      scrollSpy.mockRestore();
+      clientSpy.mockRestore();
+    }
+  });
+});
+
+describe('GroupWishlistsCard cross-group DOM overflow isolation', () => {
+  it('clears stale DOM overflow state when switching from overflowing g1 to non-overflowing g2', () => {
+    let mockedScrollHeight = 680;
+    let mockedClientHeight = 512;
+    const scrollSpy = vi
+      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(() => mockedScrollHeight);
+    const clientSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockImplementation(() => mockedClientHeight);
+    try {
+      const single = [
+        mkOtherWishlist('u2', 'Carol', { isAssignedGiftee: true, items: [mkItem('i1', 'Long')] }),
+      ];
+      const { rerender } = render(
+        <GroupWishlistsCard
+          group={BASE_GROUP}
+          wishlistsState={mkState({ otherWishlists: single })}
+          locale="en"
+          t={tr}
+        />,
+      );
+      expect(screen.getByTestId('group-wishlists-list-container')).toHaveClass(
+        'max-h-[32rem]',
+        'overflow-clip',
+      );
+      expect(screen.getByRole('button', { name: en.wishlists.showAllButton })).toBeInTheDocument();
+
+      mockedScrollHeight = 300;
+      mockedClientHeight = 300;
+      const nextGroup: S.GroupDetail = { ...BASE_GROUP, id: 'g2', name: 'South Pole' };
+      const g2Wishlists = [
+        mkOtherWishlist('u2', 'Carol', { isAssignedGiftee: true, items: [mkItem('i1', 'Short')] }),
+        mkOtherWishlist('u3', 'Dave', { items: [mkItem('i2', 'Scarf')] }),
+      ];
+      rerender(
+        <GroupWishlistsCard
+          group={nextGroup}
+          wishlistsState={mkState({ otherWishlists: g2Wishlists })}
+          locale="en"
+          t={tr}
+        />,
+      );
+      const container = screen.getByTestId('group-wishlists-list-container');
+      expect(container).not.toHaveClass('max-h-[32rem]');
+      expect(container).not.toHaveClass('overflow-clip');
+      expect(screen.queryByTestId('group-wishlists-fade')).toBeNull();
+      expect(screen.queryByRole('button', { name: en.wishlists.showAllButton })).toBeNull();
+    } finally {
+      scrollSpy.mockRestore();
+      clientSpy.mockRestore();
+    }
   });
 });
