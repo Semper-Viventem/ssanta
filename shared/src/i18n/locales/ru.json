@@ -366,7 +366,9 @@
     "reminderSentSuccess": "Напоминания о вишлисте отправлены: {{count}}.",
     "reminderSentPartial": "Отправлено напоминаний: {{sent}} из {{attempted}}. Часть писем не удалось доставить.",
     "reminderSentNoneNeeded": "У всех уже есть вишлист — напоминания не отправлялись.",
-    "reminderDisabledArchived": "Эта группа находится в архиве и не может отправлять напоминания."
+    "reminderDisabledArchived": "Эта группа находится в архиве и не может отправлять напоминания.",
+    "showAllButton": "Показать все",
+    "showLessButton": "Свернуть"
   },
   "qa": {
     "sectionTitle": "Анонимные вопросы и ответы",

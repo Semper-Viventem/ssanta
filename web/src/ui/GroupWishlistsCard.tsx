@@ -4,7 +4,15 @@ import {
   type Locale,
   type OtherWishlist,
 } from '@ssanta/shared';
-import type { ReactElement } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject,
+} from 'react';
 import { formatIsoTimestamp } from '../state/formatters';
 import type { GroupWishlistsState } from '../state/use-group-wishlists';
 import type { TranslateFn } from './types';
@@ -17,6 +25,16 @@ export interface GroupWishlistsCardProps {
   readonly t: TranslateFn;
 }
 
+const COLLAPSE_THRESHOLD_WISHLISTS = 1;
+const COLLAPSE_THRESHOLD_ITEMS = 4;
+const COLLAPSED_MAX_HEIGHT_REM = 32;
+const DEFAULT_ROOT_FONT_SIZE_PX = 16;
+
+const COLLAPSED_CONTAINER_CLS = 'relative max-h-[32rem] overflow-clip';
+const EXPANDED_CONTAINER_CLS = 'relative';
+const FADE_OVERLAY_CLS =
+  'pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white via-white/85 to-transparent';
+
 const ERR = 'ui-msg border-rose-200 bg-rose-50 text-rose-900';
 const GIFTEE_BOX =
   'space-y-3 rounded-xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-50/90 via-amber-50/40 to-white p-4 shadow-xs';
@@ -27,6 +45,83 @@ const VIS_SANTA =
   'inline-flex items-center rounded-full border border-emerald-200 bg-emerald-100/80 px-2.5 py-0.5 text-xs font-semibold text-emerald-950';
 const VIS_EVERYONE =
   'inline-flex items-center rounded-full border border-stone-300 bg-white px-2.5 py-0.5 text-xs font-medium text-stone-700';
+
+export function orderWishlistsGifteeFirst(
+  list: readonly OtherWishlist[],
+): readonly OtherWishlist[] {
+  const giftees: OtherWishlist[] = [];
+  const others: OtherWishlist[] = [];
+  for (const entry of list) {
+    if (entry.isAssignedGiftee) giftees.push(entry);
+    else others.push(entry);
+  }
+  return [...giftees, ...others];
+}
+
+function resolveCollapsedMaxHeightPx(): number {
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return COLLAPSED_MAX_HEIGHT_REM * DEFAULT_ROOT_FONT_SIZE_PX;
+  }
+  const fontSize = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize);
+  const rootPx = Number.isFinite(fontSize) && fontSize > 0 ? fontSize : DEFAULT_ROOT_FONT_SIZE_PX;
+  return COLLAPSED_MAX_HEIGHT_REM * rootPx;
+}
+
+interface DomOverflowResult {
+  readonly measured: boolean;
+  readonly overflows: boolean;
+}
+
+interface OverflowState extends DomOverflowResult {
+  readonly groupId: string;
+}
+
+function measureElementOverflow(el: HTMLDivElement): DomOverflowResult {
+  const innerEl = el.firstElementChild;
+  const contentHeight = Math.max(el.scrollHeight, innerEl?.scrollHeight ?? 0);
+  const hasRealLayout = contentHeight > 0 || el.clientHeight > 0;
+  if (!hasRealLayout) return { measured: false, overflows: false };
+  const maxHeightPx = resolveCollapsedMaxHeightPx();
+  const overflows = el.scrollHeight > el.clientHeight || contentHeight > maxHeightPx;
+  return { measured: true, overflows };
+}
+
+function useListDomOverflow(
+  containerRef: RefObject<HTMLDivElement | null>,
+  groupId: string,
+  wishlists: readonly OtherWishlist[],
+): DomOverflowResult {
+  const [overflowState, setOverflowState] = useState<OverflowState | null>(null);
+  const activeState: DomOverflowResult =
+    overflowState !== null && overflowState.groupId === groupId
+      ? { measured: overflowState.measured, overflows: overflowState.overflows }
+      : { measured: false, overflows: false };
+
+  useEffect(() => {
+    if (wishlists.length === 0) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = (): void => {
+      const next = measureElementOverflow(el);
+      setOverflowState((prev) =>
+        prev !== null &&
+        prev.groupId === groupId &&
+        prev.measured === next.measured &&
+        prev.overflows === next.overflows
+          ? prev
+          : { groupId, ...next },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [containerRef, groupId, wishlists]);
+
+  return activeState;
+}
 
 function OtherWishlistEntry(p: {
   readonly wishlist: OtherWishlist;
@@ -80,13 +175,79 @@ function OtherWishlistEntry(p: {
   );
 }
 
+interface CollapsibleWishlistsListProps {
+  readonly group: GroupDetail;
+  readonly wishlists: readonly OtherWishlist[];
+  readonly locale: Locale;
+  readonly t: TranslateFn;
+}
+
+function CollapsibleWishlistsList({
+  group,
+  wishlists,
+  locale,
+  t,
+}: CollapsibleWishlistsListProps): ReactElement {
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const listId = useId();
+  const isExpanded = expandedGroupId === group.id;
+  const domOverflow = useListDomOverflow(listContainerRef, group.id, wishlists);
+  const totalItemCount = wishlists.reduce((sum, w) => sum + w.items.length, 0);
+  const exceedsCountThreshold =
+    wishlists.length > COLLAPSE_THRESHOLD_WISHLISTS || totalItemCount > COLLAPSE_THRESHOLD_ITEMS;
+  const isCollapsible = domOverflow.measured ? domOverflow.overflows : exceedsCountThreshold;
+  const isCollapsed = isCollapsible && !isExpanded;
+
+  return (
+    <>
+      <div
+        id={listId}
+        ref={listContainerRef}
+        data-testid="group-wishlists-list-container"
+        className={isCollapsed ? COLLAPSED_CONTAINER_CLS : EXPANDED_CONTAINER_CLS}
+      >
+        <div className="space-y-3">
+          {wishlists.map((w) => (
+            <OtherWishlistEntry
+              key={w.owner.uid}
+              wishlist={w}
+              groupBudgetCurrency={group.budgetCurrency}
+              locale={locale}
+              t={t}
+            />
+          ))}
+        </div>
+        {isCollapsed && (
+          <div aria-hidden="true" data-testid="group-wishlists-fade" className={FADE_OVERLAY_CLS} />
+        )}
+      </div>
+      {isCollapsible && (
+        <button
+          type="button"
+          aria-expanded={isExpanded}
+          aria-controls={listId}
+          onClick={() => setExpandedGroupId(isExpanded ? null : group.id)}
+          className="ui-b2 w-full"
+        >
+          {t(isExpanded ? 'wishlists.showLessButton' : 'wishlists.showAllButton')}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function GroupWishlistsCard({
   group,
   wishlistsState: ws,
   locale,
   t,
 }: GroupWishlistsCardProps): ReactElement {
-  const hasItems = ws.otherWishlists.length > 0;
+  const orderedWishlists = useMemo(
+    () => orderWishlistsGifteeFirst(ws.otherWishlists),
+    [ws.otherWishlists],
+  );
+  const hasItems = orderedWishlists.length > 0;
   return (
     <section
       id="group-wishlists-section"
@@ -113,17 +274,12 @@ export function GroupWishlistsCard({
         <p className="text-sm text-stone-600">{t('wishlists.emptyGroupBody')}</p>
       )}
       {hasItems && (
-        <div className="space-y-3">
-          {ws.otherWishlists.map((w) => (
-            <OtherWishlistEntry
-              key={w.owner.uid}
-              wishlist={w}
-              groupBudgetCurrency={group.budgetCurrency}
-              locale={locale}
-              t={t}
-            />
-          ))}
-        </div>
+        <CollapsibleWishlistsList
+          group={group}
+          wishlists={orderedWishlists}
+          locale={locale}
+          t={t}
+        />
       )}
     </section>
   );

@@ -207,6 +207,7 @@ Per [AGENTS.md](../../../AGENTS.md) §1.1 and [docs/workflow/development-workflo
     - Renders concise organizer-only note when `!group.currentUser.isParticipating` (`A-6`).
   - `GroupWishlistsCard.tsx`:
     - Displays `otherWishlists` with assigned giftee pinned first in a warm festive emerald/gold highlight card (`"Your assigned recipient"` + visibility badge), followed by any other members' `EVERYONE` wishlists, plus loading/error/empty states.
+    - Collapses tall lists to a fixed max height (`max-h-[32rem] overflow-clip` with a `pointer-events-none` `aria-hidden="true"` bottom fade overlay) with a `"Show all"` / `"Show less"` toggle button (`aria-expanded`, `aria-controls`) that resets per group (`expandedGroupId === group.id`). Real DOM layout measurement (`useListDomOverflow`, observing both outer container and inner wrapper via `ResizeObserver` in both collapsed and expanded states) is authoritative once measured (`measured === true`), while the count threshold (`> 1` wishlist or `> 4` total items) acts as the fallback before first measurement and in layoutless environments.
   - `QaThreadPanel.tsx`:
     - Renders role-context banner (Santa vs. Giftee), chronological message bubbles (`isOwnMessage` right-aligned `"You"` vs counterpart left-aligned `giftee.displayName` or `"Your Secret Santa"`), Load More & Refresh buttons, message composer with `N / 2000` counter, and read-only notice when `status !== 'ACTIVE'`.
   - `AnonymousQaCard.tsx`:
