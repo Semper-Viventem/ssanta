@@ -1,4 +1,4 @@
-import type { CreateGroupResponse, Locale } from '@ssanta/shared';
+import type { CreateGroupResponse, Locale, OwnWishlist } from '@ssanta/shared';
 import { useCallback, useMemo, type ReactElement } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import type { GroupsApiClient } from '../adapters/groups-client';
@@ -118,6 +118,10 @@ function useGroupDetailModules(
     activeDrawId,
     groupsApiClient,
   });
+  const onWishlistSaved = useCallback(
+    (wishlist: OwnWishlist) => detail.applyOwnWishlistSaved(wishlist.items.length > 0),
+    [detail.applyOwnWishlistSaved],
+  );
   const rawWishlistsState = useGroupWishlists({
     groupId: gid,
     groupStatus: g?.status ?? null,
@@ -126,6 +130,8 @@ function useGroupDetailModules(
     activeDrawId,
     memberSyncKey,
     groupsApiClient,
+    onWishlistSaved,
+    onOwnWishlistSynced: detail.applyOwnWishlistSaved,
   });
   const rawQaState = useGroupQa({
     groupId: gid,

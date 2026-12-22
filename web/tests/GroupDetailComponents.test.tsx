@@ -424,3 +424,55 @@ describe('GroupMemberList inline editor resets on collapse & group switch', () =
     expect(screen.queryByTestId('member-label-editor-u-1')).toBeNull();
   });
 });
+
+describe('GroupMemberList Admin-only MemberWishlistStatusPill (Feature 010)', () => {
+  it('renders ready/missing pills strictly for Admins on participating members and hides for non-Admins and non-participating organizers', () => {
+    const members: S.GroupMember[] = [
+      { ...ADM, uid: 'u-a', displayName: 'Alice Admin', isParticipating: false, hasWishlist: null },
+      { ...BOB, uid: 'u-b', displayName: 'Bob Ready', isParticipating: true, hasWishlist: true },
+      {
+        ...BOB,
+        uid: 'u-c',
+        displayName: 'Carol Missing',
+        isParticipating: true,
+        hasWishlist: false,
+      },
+    ];
+    const adminGroup = grp({
+      currentUser: { uid: 'u-a', role: 'ADMIN', isParticipating: false },
+      members,
+      participatingCount: 2,
+    });
+    const v = render(<GroupMemberList group={adminGroup} t={tr} />);
+
+    const adminRow = screen.getByText('Alice Admin').closest('li')!;
+    expect(within(adminRow).queryByTestId('member-wishlist-ready')).toBeNull();
+    expect(within(adminRow).queryByTestId('member-wishlist-missing')).toBeNull();
+    expect(within(adminRow).getByText(en.dashboard.nonParticipatingBadge)).toBeInTheDocument();
+
+    const bobRow = screen.getByText('Bob Ready').closest('li')!;
+    const readyPill = within(bobRow).getByTestId('member-wishlist-ready');
+    expect(readyPill).toHaveTextContent(en.wishlists.statusReady);
+    expect(readyPill.className).toContain('emerald');
+
+    const carolRow = screen.getByText('Carol Missing').closest('li')!;
+    const missingPill = within(carolRow).getByTestId('member-wishlist-missing');
+    expect(missingPill).toHaveTextContent(en.wishlists.statusMissing);
+    expect(missingPill.className).toContain('amber');
+
+    v.rerender(
+      <GroupMemberList
+        group={{
+          ...adminGroup,
+          currentUser: { uid: 'u-b', role: 'MEMBER', isParticipating: true },
+          invite: null,
+        }}
+        t={tr}
+      />,
+    );
+    expect(screen.queryByTestId('member-wishlist-ready')).toBeNull();
+    expect(screen.queryByTestId('member-wishlist-missing')).toBeNull();
+    expect(screen.queryByText(en.wishlists.statusReady)).toBeNull();
+    expect(screen.queryByText(en.wishlists.statusMissing)).toBeNull();
+  });
+});

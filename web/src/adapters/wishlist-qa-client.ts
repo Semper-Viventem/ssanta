@@ -21,6 +21,10 @@ export interface WishlistQaApiClient {
     input: S.PutMyWishlistRequestInput,
     signal?: AbortSignal,
   ): Promise<S.OwnWishlist>;
+  sendWishlistReminders(
+    groupId: string,
+    signal?: AbortSignal,
+  ): Promise<S.SendWishlistRemindersResponse>;
   listQaThreads(groupId: string, signal?: AbortSignal): Promise<S.ListQaThreadsResponse>;
   listQaMessages(
     groupId: string,
@@ -36,6 +40,7 @@ export interface WishlistQaApiClient {
   ): Promise<S.SendQaMessageResponse>;
 }
 
+const EMPTY_REQUEST_BODY: Readonly<Record<string, never>> = {};
 const groupPath = (groupId: string): string =>
   `${S.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(groupId)}`;
 
@@ -59,6 +64,14 @@ export function createWishlistQaClientMethods(json: JsonRequestFn): WishlistQaAp
       json('GET', `${groupPath(groupId)}/wishlists`, S.GetGroupWishlistsResponseSchema, signal),
     putMyWishlist: (groupId, input, signal) =>
       json('PUT', `${groupPath(groupId)}/wishlists/me`, S.OwnWishlistSchema, signal, input),
+    sendWishlistReminders: (groupId, signal) =>
+      json(
+        'POST',
+        `${groupPath(groupId)}/wishlists/reminders`,
+        S.SendWishlistRemindersResponseSchema,
+        signal,
+        EMPTY_REQUEST_BODY,
+      ),
     listQaThreads: (groupId, signal) =>
       json('GET', `${groupPath(groupId)}/qa/threads`, S.ListQaThreadsResponseSchema, signal),
     listQaMessages: (groupId, threadId, query, signal) =>

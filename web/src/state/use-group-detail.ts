@@ -33,6 +33,15 @@ export type SendInviteEmailsActionResult =
       readonly code?: S.ApiErrorCode;
       readonly retryAfterSeconds?: number;
     };
+export type WishlistReminderActionResult =
+  | { readonly ok: true; readonly result: S.SendWishlistRemindersResponse }
+  | {
+      readonly ok: false;
+      readonly errorKey: S.I18nMessageKey;
+      readonly code?: S.ApiErrorCode;
+      readonly retryAfterSeconds?: number;
+      readonly nextAvailableAt?: string;
+    };
 export interface UseGroupDetailOptions {
   readonly groupId: string;
   readonly groupsApiClient: GroupsApiClient;
@@ -63,6 +72,7 @@ interface LiveRefs {
   groupGen: number;
   busy: boolean;
   sendingInviteEmails: boolean;
+  sendingWishlistReminders: boolean;
   updatingMemberLabel: boolean;
   inviteUrl: string | null;
   ctrl: AbortController | null;
@@ -285,6 +295,112 @@ function useMemberLabelAction(
   return { updatingMemberLabelUid, updateMemberLabel };
 }
 
+function patchOwnWishlistStatus(prev: Snap, hasWishlist: boolean): Snap {
+  const g = prev.group;
+  if (!g || g.currentUser.role !== 'ADMIN' || !g.currentUser.isParticipating) return prev;
+  const uid = g.currentUser.uid;
+  let changed = false;
+  const members = g.members.map((m) => {
+    if (m.uid !== uid) return m;
+    const nextHasWishlist = m.isParticipating ? hasWishlist : null;
+    if (m.hasWishlist === nextHasWishlist) return m;
+    changed = true;
+    return { ...m, hasWishlist: nextHasWishlist };
+  });
+  return changed ? { ...prev, group: { ...g, members } } : prev;
+}
+
+function patchWishlistReminderMeta(prev: Snap, res: S.SendWishlistRemindersResponse): Snap {
+  if (!prev.group) return prev;
+  return {
+    ...prev,
+    group: {
+      ...prev.group,
+      wishlistReminder: { lastSentAt: res.lastSentAt, nextAvailableAt: res.nextAvailableAt },
+    },
+  };
+}
+
+function patchWishlistReminderCooldown(prev: Snap, nextAvailableAt: string): Snap {
+  if (!prev.group) return prev;
+  return {
+    ...prev,
+    group: {
+      ...prev.group,
+      wishlistReminder: {
+        lastSentAt: prev.group.wishlistReminder?.lastSentAt ?? null,
+        nextAvailableAt,
+      },
+    },
+  };
+}
+
+function extractValidNextAvailableAt(
+  details?: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const raw = details?.['nextAvailableAt'];
+  return typeof raw === 'string' && Number.isFinite(Date.parse(raw)) ? raw : undefined;
+}
+
+function useWishlistReminderAction(
+  id: string,
+  c: GroupsApiClient,
+  liveRef: { current: LiveRefs },
+  setSnap: Dispatch<SetStateAction<Snap>>,
+) {
+  const [trackedId, setTrackedId] = useState(id);
+  const [isSendingWishlistReminders, setIsSendingWishlistReminders] = useState(false);
+  if (trackedId !== id) {
+    setTrackedId(id);
+    setIsSendingWishlistReminders(false);
+  }
+  const sendWishlistReminders = useCallback(async (): Promise<WishlistReminderActionResult> => {
+    if (liveRef.current.sendingWishlistReminders || liveRef.current.busy) {
+      return { ok: false, errorKey: 'errors.conflict' };
+    }
+    const [actionGroupId, actionGen] = [id, liveRef.current.groupGen];
+    const isCurrent = () =>
+      liveRef.current.mounted &&
+      liveRef.current.activeGroupId === actionGroupId &&
+      liveRef.current.groupGen === actionGen;
+    liveRef.current.sendingWishlistReminders = true;
+    setIsSendingWishlistReminders(true);
+    try {
+      const res = await c.sendWishlistReminders(id);
+      if (!isCurrent()) return { ok: false, errorKey: 'common.unexpectedError' };
+      setSnap((prev) => patchWishlistReminderMeta(prev, res));
+      return { ok: true, result: res };
+    } catch (e: unknown) {
+      if (e instanceof ApiClientError) {
+        const nextAvailableAt =
+          e.code === 'WISHLIST_REMINDER_COOLDOWN'
+            ? extractValidNextAvailableAt(e.details)
+            : undefined;
+        if (nextAvailableAt !== undefined && isCurrent()) {
+          setSnap((prev) => patchWishlistReminderCooldown(prev, nextAvailableAt));
+        }
+        return {
+          ok: false,
+          errorKey: e.messageKey,
+          code: e.code,
+          ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
+          ...(nextAvailableAt !== undefined ? { nextAvailableAt } : {}),
+        };
+      }
+      return {
+        ok: false,
+        errorKey: resolveAuthErrorMessageKey(e, 'errors.wishlistReminderDeliveryFailed'),
+      };
+    } finally {
+      if (isCurrent()) {
+        liveRef.current.sendingWishlistReminders = false;
+        setIsSendingWishlistReminders(false);
+      }
+    }
+  }, [c, id, liveRef, setSnap]);
+  return { isSendingWishlistReminders, sendWishlistReminders };
+}
+
 type RunFn = (task: () => Promise<TaskOutcome | Updater | void>) => Promise<GroupActionResult>;
 function buildActions(
   id: string,
@@ -348,7 +464,13 @@ function buildActions(
         return setRos(r, (g) => ({
           currentUser: { ...g.currentUser, isParticipating: p },
           members: g.members.map((m) =>
-            m.uid === g.currentUser.uid ? { ...m, isParticipating: p } : m,
+            m.uid === g.currentUser.uid
+              ? {
+                  ...m,
+                  isParticipating: p,
+                  hasWishlist: p && m.isParticipating ? m.hasWishlist : null,
+                }
+              : m,
           ),
         }));
       }),
@@ -419,15 +541,24 @@ function useDetailActions(
     },
     [setSnap],
   );
+  const applyOwnWishlistSaved = useCallback(
+    (hasWishlist: boolean): void => {
+      setSnap((prev) => patchOwnWishlistStatus(prev, hasWishlist));
+    },
+    [setSnap],
+  );
   const inviteEmail = useInviteEmailAction(id, c, liveRef, setSnap);
+  const wishlistReminder = useWishlistReminderAction(id, c, liveRef, setSnap);
   const memberLabel = useMemberLabelAction(id, c, liveRef, setSnap);
   return {
     isBusy,
     actionErrorKey,
     clearActionError,
     applyDrawCompleted,
+    applyOwnWishlistSaved,
     ...actions,
     ...inviteEmail,
+    ...wishlistReminder,
     ...memberLabel,
   };
 }
@@ -457,6 +588,7 @@ function createLiveRefs(
     groupGen: 0,
     busy: false,
     sendingInviteEmails: false,
+    sendingWishlistReminders: false,
     updatingMemberLabel: false,
     inviteUrl: null,
     ctrl: null,
@@ -477,6 +609,7 @@ export function useGroupDetail(o: UseGroupDetailOptions): GroupDetailState {
     refs.current.groupGen += 1;
     refs.current.busy = false;
     refs.current.sendingInviteEmails = false;
+    refs.current.sendingWishlistReminders = false;
     refs.current.updatingMemberLabel = false;
     refs.current.inviteUrl = null;
   }
