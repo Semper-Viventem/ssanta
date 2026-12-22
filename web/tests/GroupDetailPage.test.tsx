@@ -139,6 +139,13 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient => {
       return { groupId: 'g1', inviteEnabled: false, hasActiveToken: false };
     }),
     sendInviteEmails: ok({ sentCount: 1, inviteEmailCount: 1, inviteEmailCap: 100 }),
+    sendWishlistReminders: ok({
+      attemptedCount: 1,
+      sentCount: 1,
+      failedCount: 0,
+      lastSentAt: TS,
+      nextAvailableAt: '2026-12-11T18:30:00.000Z',
+    }),
     archiveGroup: ok(ARCH),
     unarchiveGroup: ok({ id: 'g1', status: 'OPEN', preArchiveStatus: null, updatedAt: TS }),
     ...M3_STUBS(),
@@ -428,6 +435,7 @@ describe('GroupDetailPage adaptive layout, merged invite & recovery', () => {
     expect(within(adminControls).getByText(g.adminControlsBadge)).toBeInTheDocument();
     expect(within(adminControls).getByTestId('group-draw-card')).toBeInTheDocument();
     expect(within(adminControls).getByTestId('group-exclusions-card')).toBeInTheDocument();
+    expect(within(adminControls).getByTestId('wishlist-reminder-panel')).toBeInTheDocument();
     expect(within(adminControls).getByText(g.settingsHeading)).toBeInTheDocument();
     expect(within(adminControls).getByText(g.dangerZoneHeading)).toBeInTheDocument();
 
@@ -446,6 +454,9 @@ describe('GroupDetailPage adaptive layout, merged invite & recovery', () => {
     expectDomOrder([memAssignment, memGroupWishlists, memMyWishlist, memQa, memMembers]);
     expect(within(memMembers).queryByTestId('group-invite-section')).toBeNull();
     expect(screen.queryByTestId('admin-controls-section')).toBeNull();
+    expect(screen.queryByTestId('wishlist-reminder-panel')).toBeNull();
+    expect(within(memMembers).queryByTestId('member-wishlist-ready')).toBeNull();
+    expect(within(memMembers).queryByTestId('member-wishlist-missing')).toBeNull();
   });
 });
 

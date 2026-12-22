@@ -25,6 +25,10 @@ import { GroupExclusionsCard } from './GroupExclusionsCard';
 import { GroupHeaderCard } from './GroupHeaderCard';
 import { GroupInviteCard, type GroupInviteCardProps, type InviteAction } from './GroupInviteCard';
 import { GroupMemberList, type GroupMemberListProps } from './GroupMemberList';
+import {
+  GroupWishlistReminderPanel,
+  type GroupWishlistReminderPanelProps,
+} from './GroupWishlistReminderPanel';
 import { GroupWishlistsCard } from './GroupWishlistsCard';
 import { MyAssignmentCard } from './MyAssignmentCard';
 import { MyWishlistCard } from './MyWishlistCard';
@@ -217,6 +221,7 @@ interface GroupAdminControlsSectionProps {
   readonly isBusy: boolean;
   readonly exclusionsState: GroupExclusionsState;
   readonly drawProps: GroupDrawCardProps;
+  readonly reminderProps: GroupWishlistReminderPanelProps;
   readonly settingsProps: GroupAdminSettingsPanelProps;
   readonly onDangerAction: (action: DangerZoneAction) => void;
   readonly t: TranslateFn;
@@ -227,6 +232,7 @@ function GroupAdminControlsSection({
   isBusy,
   exclusionsState,
   drawProps,
+  reminderProps,
   settingsProps,
   onDangerAction,
   t,
@@ -249,6 +255,7 @@ function GroupAdminControlsSection({
       <div className="grid grid-cols-1 items-stretch gap-6 expanded:grid-cols-2">
         <GroupDrawCard {...drawProps} />
         <GroupExclusionsCard group={g} exclusionsState={exclusionsState} t={t} />
+        <GroupWishlistReminderPanel {...reminderProps} />
         <GroupAdminSettingsPanel {...settingsProps} />
         <GroupDangerZoneCard isBusy={isBusy} status={g.status} onAction={onDangerAction} t={t} />
       </div>
@@ -292,6 +299,22 @@ function buildDrawCardProps(
     onRequestRunDraw: () => ask('run-draw'),
     onRequestRunRedraw: () => ask('run-redraw'),
     onRequestDiscloseMatchGraph: () => ask('disclose-match-graph'),
+    t,
+  };
+}
+
+function buildReminderPanelProps(
+  group: GroupDetail,
+  state: GroupDetailState,
+  locale: Locale,
+  t: TranslateFn,
+): GroupWishlistReminderPanelProps {
+  return {
+    group,
+    isBusy: state.isBusy,
+    isSending: state.isSendingWishlistReminders,
+    onSendReminders: state.sendWishlistReminders,
+    locale,
     t,
   };
 }
@@ -349,6 +372,7 @@ export function GroupDetailPage({
     variant,
   };
   const drawP = buildDrawCardProps(g, locale, exclusionsState, drawState, isBusy, ask, t);
+  const remP = buildReminderPanelProps(g, s, locale, t);
   return (
     <div className="space-y-6">
       <Link to="/" className={BACK}>
@@ -376,6 +400,7 @@ export function GroupDetailPage({
           isBusy={isBusy}
           exclusionsState={exclusionsState}
           drawProps={drawP}
+          reminderProps={remP}
           settingsProps={setP}
           onDangerAction={ask}
           t={t}
