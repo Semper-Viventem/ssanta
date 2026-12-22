@@ -19,6 +19,7 @@ export interface UseGroupWishlistsOptions {
   readonly memberSyncKey: string;
   readonly groupsApiClient: WishlistApiClient;
   readonly onWishlistSaved?: (wishlist: S.OwnWishlist) => void;
+  readonly onOwnWishlistSynced?: (hasWishlist: boolean) => void;
 }
 
 export interface GroupWishlistsState {
@@ -46,9 +47,14 @@ interface Refs {
   req: number;
   ctrl: AbortController | null;
   onSaved: ((wishlist: S.OwnWishlist) => void) | undefined;
+  onSynced: ((hasWishlist: boolean) => void) | undefined;
 }
 
 const IDLE: Snap = { status: 'idle', ownWishlist: null, otherWishlists: [], errorKey: null };
+
+function normalizeOwnWishlist(w: S.OwnWishlist | null): S.OwnWishlist | null {
+  return w !== null && w.items.length > 0 ? w : null;
+}
 
 function restoreAbortedLoadSnap(prev: Snap, hasLoaded: boolean): Snap {
   if (prev.status !== 'loading') return prev;
@@ -92,7 +98,13 @@ function useWishlistSaveAction(
       try {
         const wishlist = await client.putMyWishlist(gid, input);
         if (!live()) return { ok: false, errorKey: 'common.unexpectedError' };
-        setSnap((prev) => ({ ...prev, status: 'ready', ownWishlist: wishlist, errorKey: null }));
+        const normalized = normalizeOwnWishlist(wishlist);
+        setSnap((prev) => ({
+          ...prev,
+          status: 'ready',
+          ownWishlist: normalized,
+          errorKey: null,
+        }));
         refs.current.onSaved?.(wishlist);
         return { ok: true, wishlist };
       } catch (e: unknown) {
@@ -126,6 +138,7 @@ function createInitialWishlistRefs(
   gid: string | null,
   isParticipating: boolean,
   onSaved: ((wishlist: S.OwnWishlist) => void) | undefined,
+  onSynced: ((hasWishlist: boolean) => void) | undefined,
 ): Refs {
   return {
     mounted: true,
@@ -139,6 +152,7 @@ function createInitialWishlistRefs(
     req: 0,
     ctrl: null,
     onSaved,
+    onSynced,
   };
 }
 
@@ -180,13 +194,15 @@ function useWishlistFetcher(
         .getGroupWishlists(gid, ctrl.signal)
         .then((res) => {
           if (!live()) return;
+          const normalized = normalizeOwnWishlist(res.ownWishlist);
           refs.current.hasLoaded = true;
           setSnap({
             status: 'ready',
-            ownWishlist: res.ownWishlist,
+            ownWishlist: normalized,
             otherWishlists: res.otherWishlists,
             errorKey: null,
           });
+          refs.current.onSynced?.(normalized !== null);
         })
         .catch((e: unknown) => {
           if (!live()) return;
@@ -214,10 +230,14 @@ export function useGroupWishlists(o: UseGroupWishlistsOptions): GroupWishlistsSt
     memberSyncKey,
     groupsApiClient: client,
     onWishlistSaved,
+    onOwnWishlistSynced,
   } = o;
   const [snap, setSnap] = useState<Snap>(IDLE);
-  const refs = useRef<Refs>(createInitialWishlistRefs(gid, isParticipating, onWishlistSaved));
+  const refs = useRef<Refs>(
+    createInitialWishlistRefs(gid, isParticipating, onWishlistSaved, onOwnWishlistSynced),
+  );
   refs.current.onSaved = onWishlistSaved;
+  refs.current.onSynced = onOwnWishlistSynced;
   if (refs.current.gid !== gid || refs.current.isParticipating !== isParticipating) {
     Object.assign(refs.current, {
       gid,

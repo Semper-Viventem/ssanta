@@ -140,6 +140,35 @@ describe('GroupsApiClient M4 wishlist & Q&A endpoints', () => {
       messageKey: 'common.unexpectedError',
     });
   });
+
+  it('calls POST /groups/:groupId/wishlists/reminders with empty JSON body, AbortSignal, and strict schema validation', async () => {
+    const ctrl = new AbortController();
+    ctrl.abort();
+    const okRes: S.SendWishlistRemindersResponse = {
+      attemptedCount: 3,
+      sentCount: 2,
+      failedCount: 1,
+      lastSentAt: TS,
+      nextAvailableAt: '2026-12-15T12:00:00.000Z',
+    };
+    const badRes = { ...okRes, extraLeakedField: 'nope' };
+    const { fetcher, calls } = makeRecorder([jsonRes(okRes), jsonRes(badRes)]);
+    const api = createGroupsApiClient(TOKEN, fetcher);
+    const gid = 'grp/rem 1';
+    const expectedUrl = `${S.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(gid)}/wishlists/reminders`;
+
+    expect(await api.sendWishlistReminders(gid, ctrl.signal)).toEqual(okRes);
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.url).toBe(expectedUrl);
+    expect(calls[0]?.init?.body).toBe('{}');
+    expect(calls[0]?.init?.headers).toHaveProperty('Content-Type', 'application/json');
+    expect(calls[0]?.init?.signal?.aborted).toBe(true);
+
+    await expect(api.sendWishlistReminders(gid)).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      messageKey: 'common.unexpectedError',
+    });
+  });
 });
 
 describe('formatWishlistPrice', () => {

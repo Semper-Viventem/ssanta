@@ -86,6 +86,13 @@ const mk = (o?: Partial<GroupsApiClient>): GroupsApiClient =>
     }),
     revokeGroupInvite: ok({ groupId: 'g1', inviteEnabled: false, hasActiveToken: false }),
     sendInviteEmails: ok({ sentCount: 2, inviteEmailCount: 2, inviteEmailCap: 100 }),
+    sendWishlistReminders: ok({
+      attemptedCount: 1,
+      sentCount: 1,
+      failedCount: 0,
+      lastSentAt: TS,
+      nextAvailableAt: '2026-12-11T18:30:00.000Z',
+    }),
     updateMemberLabel: ok({ member: { ...BOB, adminLabel: 'Bob (Design)' } }),
     leaveGroup: ok(undefined),
     ...o,
@@ -476,6 +483,253 @@ describe('useGroupDetail updateMemberLabel action', () => {
     expect(await pBlocked).toEqual({ ok: false, errorKey: 'errors.conflict' });
     await act(async () => {
       resolveArchive?.({ id: 'g2', status: 'ARCHIVED', preArchiveStatus: 'OPEN', updatedAt: TS });
+      await pArch;
+    });
+  });
+});
+
+describe('useGroupDetail Feature 010 own wishlist sync & admin participation', () => {
+  it('patches only participating Admin hasWishlist, no-ops for non-Admin/non-participating, and clears hasWishlist on participation toggle', async () => {
+    const partAdmin: S.GroupDetail = grp({
+      currentUser: { uid: 'u-a', role: 'ADMIN', isParticipating: true },
+      members: [
+        { ...ADM, isParticipating: true, hasWishlist: false },
+        { ...BOB, hasWishlist: true },
+      ],
+      participatingCount: 2,
+    });
+    const toggleMock = vi
+      .fn<GroupsApiClient['updateAdminParticipation']>()
+      .mockResolvedValueOnce({
+        groupId: 'g1',
+        status: 'OPEN',
+        isParticipating: false,
+        participatingCount: 1,
+        removedExclusionsCount: 0,
+      })
+      .mockResolvedValueOnce({
+        groupId: 'g1',
+        status: 'OPEN',
+        isParticipating: true,
+        participatingCount: 2,
+        removedExclusionsCount: 0,
+      });
+    const cAdm = mk({
+      getGroupDetail: ok(partAdmin),
+      updateAdminParticipation: toggleMock,
+    });
+    const hAdm = mount({ groupsApiClient: cAdm });
+    await waitFor(() => expect(hAdm.result.current.inviteStatus).toBe('ready'));
+
+    act(() => hAdm.result.current.applyOwnWishlistSaved(true));
+    expect(hAdm.result.current.group?.members.find((m) => m.uid === 'u-a')?.hasWishlist).toBe(true);
+    expect(hAdm.result.current.group?.members.find((m) => m.uid === 'u-b')?.hasWishlist).toBe(true);
+
+    const sameRef = hAdm.result.current.group;
+    act(() => hAdm.result.current.applyOwnWishlistSaved(true));
+    expect(hAdm.result.current.group).toBe(sameRef);
+
+    await act(() => hAdm.result.current.updateAdminParticipation({ isParticipating: false }));
+    expect(hAdm.result.current.group?.members.find((m) => m.uid === 'u-a')).toMatchObject({
+      isParticipating: false,
+      hasWishlist: null,
+    });
+
+    const nonPartRef = hAdm.result.current.group;
+    act(() => hAdm.result.current.applyOwnWishlistSaved(true));
+    expect(hAdm.result.current.group).toBe(nonPartRef);
+
+    await act(() => hAdm.result.current.updateAdminParticipation({ isParticipating: true }));
+    expect(hAdm.result.current.group?.members.find((m) => m.uid === 'u-a')).toMatchObject({
+      isParticipating: true,
+      hasWishlist: null,
+    });
+
+    act(() => hAdm.result.current.applyOwnWishlistSaved(true));
+    expect(hAdm.result.current.group?.members.find((m) => m.uid === 'u-a')?.hasWishlist).toBe(true);
+
+    const hMem = mount({ groupsApiClient: mk({ getGroupDetail: ok(MEM) }) });
+    await waitFor(() => expect(hMem.result.current.status).toBe('ready'));
+    const memRef = hMem.result.current.group;
+    act(() => hMem.result.current.applyOwnWishlistSaved(true));
+    expect(hMem.result.current.group).toBe(memRef);
+    expect(hMem.result.current.group?.members.every((m) => m.hasWishlist === null)).toBe(true);
+  });
+});
+
+describe('useGroupDetail Feature 010 sendWishlistReminders success & errors', () => {
+  it('patches wishlistReminder on 200 OK and valid 429 cooldown, ignores invalid timestamp, and maps network errors', async () => {
+    const nextIso = '2026-12-11T18:30:00.000Z';
+    const cooldownIso = '2026-12-12T06:00:00.000Z';
+    const sendMock = vi
+      .fn<GroupsApiClient['sendWishlistReminders']>()
+      .mockResolvedValueOnce({
+        attemptedCount: 2,
+        sentCount: 2,
+        failedCount: 0,
+        lastSentAt: TS,
+        nextAvailableAt: nextIso,
+      })
+      .mockRejectedValueOnce(
+        new ApiClientError(
+          429,
+          'WISHLIST_REMINDER_COOLDOWN',
+          'errors.wishlistReminderCooldown',
+          { nextAvailableAt: cooldownIso },
+          3600,
+        ),
+      )
+      .mockRejectedValueOnce(
+        new ApiClientError(
+          429,
+          'WISHLIST_REMINDER_COOLDOWN',
+          'errors.wishlistReminderCooldown',
+          { nextAvailableAt: 'not-a-timestamp' },
+          120,
+        ),
+      )
+      .mockRejectedValueOnce(new Error('network-down'));
+    const h = mount({ groupsApiClient: mk({ sendWishlistReminders: sendMock }) });
+    await waitFor(() => expect(h.result.current.inviteStatus).toBe('ready'));
+
+    const resOk = await act(() => h.result.current.sendWishlistReminders());
+    expect(resOk).toEqual({
+      ok: true,
+      result: {
+        attemptedCount: 2,
+        sentCount: 2,
+        failedCount: 0,
+        lastSentAt: TS,
+        nextAvailableAt: nextIso,
+      },
+    });
+    expect(h.result.current.group?.wishlistReminder).toEqual({
+      lastSentAt: TS,
+      nextAvailableAt: nextIso,
+    });
+
+    const resCooldown = await act(() => h.result.current.sendWishlistReminders());
+    expect(resCooldown).toEqual({
+      ok: false,
+      errorKey: 'errors.wishlistReminderCooldown',
+      code: 'WISHLIST_REMINDER_COOLDOWN',
+      retryAfterSeconds: 3600,
+      nextAvailableAt: cooldownIso,
+    });
+    expect(h.result.current.group?.wishlistReminder).toEqual({
+      lastSentAt: TS,
+      nextAvailableAt: cooldownIso,
+    });
+    expect(h.result.current.actionErrorKey).toBeNull();
+
+    const resInvalidTs = await act(() => h.result.current.sendWishlistReminders());
+    expect(resInvalidTs).toEqual({
+      ok: false,
+      errorKey: 'errors.wishlistReminderCooldown',
+      code: 'WISHLIST_REMINDER_COOLDOWN',
+      retryAfterSeconds: 120,
+    });
+    expect(h.result.current.group?.wishlistReminder?.nextAvailableAt).toBe(cooldownIso);
+
+    const resNet = await act(() => h.result.current.sendWishlistReminders());
+    expect(resNet).toEqual({ ok: false, errorKey: 'errors.wishlistReminderDeliveryFailed' });
+  });
+});
+
+describe('useGroupDetail Feature 010 sendWishlistReminders concurrency & group-switch guards', () => {
+  it('blocks double-submit and discards stale 200 OK and stale 429 cooldown patches after group switch', async () => {
+    const nextIso = '2026-12-11T18:30:00.000Z';
+    const staleCooldownIso = '2026-12-13T00:00:00.000Z';
+    let resolveSlow: ((v: S.SendWishlistRemindersResponse) => void) | undefined;
+    let rejectStale429: ((e: unknown) => void) | undefined;
+    const sendMock = vi
+      .fn<GroupsApiClient['sendWishlistReminders']>()
+      .mockImplementationOnce(
+        () => new Promise<S.SendWishlistRemindersResponse>((r) => (resolveSlow = r)),
+      )
+      .mockImplementationOnce(
+        () => new Promise<S.SendWishlistRemindersResponse>((_r, rej) => (rejectStale429 = rej)),
+      );
+    const emptyMeta = { lastSentAt: null, nextAvailableAt: null };
+    const g2 = grp({ id: 'g2', name: 'Second Group', wishlistReminder: emptyMeta });
+    const g3 = grp({ id: 'g3', name: 'Third Group', wishlistReminder: emptyMeta });
+    const c = mk({
+      getGroupDetail: vi.fn(async (id: string) => (id === 'g2' ? g2 : id === 'g3' ? g3 : BASE)),
+      sendWishlistReminders: sendMock,
+    });
+    const h = renderHook(
+      (p: { gid: string }) => H.useGroupDetail({ groupId: p.gid, groupsApiClient: c }),
+      { initialProps: { gid: 'g1' } },
+    );
+    await waitFor(() => expect(h.result.current.inviteStatus).toBe('ready'));
+
+    let p1: Promise<H.WishlistReminderActionResult> | undefined;
+    let p2: Promise<H.WishlistReminderActionResult> | undefined;
+    act(() => {
+      p1 = h.result.current.sendWishlistReminders();
+      p2 = h.result.current.sendWishlistReminders();
+    });
+    expect(h.result.current.isSendingWishlistReminders).toBe(true);
+    expect(await p2).toEqual({ ok: false, errorKey: 'errors.conflict' });
+
+    h.rerender({ gid: 'g2' });
+    expect(h.result.current.isSendingWishlistReminders).toBe(false);
+    await waitFor(() => expect(h.result.current.group?.id).toBe('g2'));
+    await act(async () => {
+      resolveSlow?.({
+        attemptedCount: 1,
+        sentCount: 1,
+        failedCount: 0,
+        lastSentAt: TS,
+        nextAvailableAt: nextIso,
+      });
+      expect(await p1).toEqual({ ok: false, errorKey: 'common.unexpectedError' });
+    });
+    expect(h.result.current.group?.wishlistReminder).toEqual(emptyMeta);
+
+    let pStale429: Promise<H.WishlistReminderActionResult> | undefined;
+    act(() => {
+      pStale429 = h.result.current.sendWishlistReminders();
+    });
+    h.rerender({ gid: 'g3' });
+    await waitFor(() => expect(h.result.current.group?.id).toBe('g3'));
+    await act(async () => {
+      rejectStale429?.(
+        new ApiClientError(
+          429,
+          'WISHLIST_REMINDER_COOLDOWN',
+          'errors.wishlistReminderCooldown',
+          { nextAvailableAt: staleCooldownIso },
+          1800,
+        ),
+      );
+      await pStale429;
+    });
+    expect(h.result.current.group?.wishlistReminder).toEqual(emptyMeta);
+  });
+
+  it('blocks sendWishlistReminders while a group mutation is in flight', async () => {
+    let resolveArchive: ((v: S.ArchiveGroupResponse) => void) | undefined;
+    const sendMock = vi.fn<GroupsApiClient['sendWishlistReminders']>();
+    const c = mk({
+      archiveGroup: vi.fn(() => new Promise<S.ArchiveGroupResponse>((r) => (resolveArchive = r))),
+      sendWishlistReminders: sendMock,
+    });
+    const h = mount({ groupsApiClient: c });
+    await waitFor(() => expect(h.result.current.inviteStatus).toBe('ready'));
+
+    let pArch: Promise<H.GroupActionResult> | undefined;
+    let pBlocked: Promise<H.WishlistReminderActionResult> | undefined;
+    act(() => {
+      pArch = h.result.current.archiveGroup();
+      pBlocked = h.result.current.sendWishlistReminders();
+    });
+    expect(h.result.current.isBusy).toBe(true);
+    expect(await pBlocked).toEqual({ ok: false, errorKey: 'errors.conflict' });
+    expect(sendMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveArchive?.({ id: 'g1', status: 'ARCHIVED', preArchiveStatus: 'OPEN', updatedAt: TS });
       await pArch;
     });
   });

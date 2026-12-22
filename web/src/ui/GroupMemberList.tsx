@@ -16,6 +16,8 @@ export const INITIAL_VISIBLE_MEMBERS = 5;
 
 const PILL = 'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold';
 const ORG = `${PILL} border border-amber-200 bg-amber-50 text-amber-900`;
+const WL_READY = `${PILL} border border-emerald-200 bg-emerald-50 text-emerald-900`;
+const WL_MISSING = `${PILL} border border-amber-200 bg-amber-50 text-amber-900`;
 const EDIT_ICON_BTN =
   'inline-flex h-12 w-12 medium:h-9 medium:w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent text-stone-500 transition-colors hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800';
 const REMOVE_ICON_BTN =
@@ -94,6 +96,64 @@ function RemoveMemberIcon(): ReactElement {
       <circle cx="9" cy="7" r="4" />
       <line x1="22" y1="11" x2="16" y2="11" />
     </svg>
+  );
+}
+
+function MemberWishlistStatusPill({
+  hasWishlist,
+  t,
+}: {
+  readonly hasWishlist: boolean;
+  readonly t: TranslateFn;
+}): ReactElement {
+  return (
+    <span
+      data-testid={hasWishlist ? 'member-wishlist-ready' : 'member-wishlist-missing'}
+      className={hasWishlist ? WL_READY : WL_MISSING}
+    >
+      {t(hasWishlist ? 'wishlists.statusReady' : 'wishlists.statusMissing')}
+    </span>
+  );
+}
+
+function MemberIdentity({
+  member: m,
+  adminViewer,
+  t,
+}: {
+  readonly member: GroupMember;
+  readonly adminViewer: boolean;
+  readonly t: TranslateFn;
+}): ReactElement {
+  const isAdm = m.role === 'ADMIN';
+  const rCls = isAdm ? 'bg-indigo-100 text-indigo-900' : 'bg-slate-100 text-slate-800';
+  const nameParts = resolveMemberNameParts(m.displayName, m.adminLabel);
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <MemberAvatar member={m} />
+      <div className="min-w-0 space-y-1">
+        <p className="break-words text-sm font-semibold text-slate-900">
+          {nameParts.primary}
+          {nameParts.secondary !== null && (
+            <>
+              {' '}
+              <span className="text-xs font-normal text-slate-500">({nameParts.secondary})</span>
+            </>
+          )}
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={`${PILL} ${rCls}`}>
+            {t(isAdm ? 'dashboard.roleAdmin' : 'dashboard.roleMember')}
+          </span>
+          {!m.isParticipating && (
+            <span className={ORG}>{t('dashboard.nonParticipatingBadge')}</span>
+          )}
+          {adminViewer && m.isParticipating && m.hasWishlist !== null && (
+            <MemberWishlistStatusPill hasWishlist={m.hasWishlist} t={t} />
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -190,13 +250,11 @@ function MemberListRow({
   const adminV = g.currentUser.role === 'ADMIN';
   const postDraw = g.status === 'DRAWN' || g.status === 'REDRAW_REQUIRED';
   const [self, isAdm] = [m.uid === g.currentUser.uid, m.role === 'ADMIN'];
-  const rCls = isAdm ? 'bg-indigo-100 text-indigo-900' : 'bg-slate-100 text-slate-800';
   const tone = self ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-white';
   const canEdit = adminV && g.status !== 'ARCHIVED';
   const rm = canEdit && !isAdm;
   const lv = !adminV && self && g.status === 'OPEN';
   const actionDisabled = isBusy || isAnyLabelSaving;
-  const nameParts = resolveMemberNameParts(m.displayName, m.adminLabel);
   const formattedName = formatMemberDisplayName(m.displayName, m.adminLabel);
   return (
     <li
@@ -206,30 +264,7 @@ function MemberListRow({
       className={`${ROW} ${tone}`}
     >
       <div className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-3">
-          <MemberAvatar member={m} />
-          <div className="min-w-0 space-y-1">
-            <p className="break-words text-sm font-semibold text-slate-900">
-              {nameParts.primary}
-              {nameParts.secondary !== null && (
-                <>
-                  {' '}
-                  <span className="text-xs font-normal text-slate-500">
-                    ({nameParts.secondary})
-                  </span>
-                </>
-              )}
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`${PILL} ${rCls}`}>
-                {t(isAdm ? 'dashboard.roleAdmin' : 'dashboard.roleMember')}
-              </span>
-              {!m.isParticipating && (
-                <span className={ORG}>{t('dashboard.nonParticipatingBadge')}</span>
-              )}
-            </div>
-          </div>
-        </div>
+        <MemberIdentity member={m} adminViewer={adminV} t={t} />
         <MemberRowActions
           member={m}
           canEdit={canEdit}

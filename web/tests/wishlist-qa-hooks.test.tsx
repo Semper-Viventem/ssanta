@@ -394,6 +394,64 @@ describe('useGroupWishlists hard reset during in-flight save', () => {
   });
 });
 
+describe('useGroupWishlists empty-wishlist normalization & onOwnWishlistSynced (Feature 010)', () => {
+  it('normalizes 0-item ownWishlist to null on both getGroupWishlists and putMyWishlist and fires callbacks', async () => {
+    const emptyOwn: S.OwnWishlist = {
+      ownerUid: 'u1',
+      visibility: 'SANTA_ONLY',
+      items: [],
+      updatedAt: TS2,
+    };
+    const onSaved = vi.fn();
+    const onSynced = vi.fn();
+    const getGroupWishlists = vi
+      .fn<WishlistApiClient['getGroupWishlists']>()
+      .mockResolvedValueOnce({ ownWishlist: emptyOwn, otherWishlists: [] })
+      .mockResolvedValueOnce({ ownWishlist: OWN1, otherWishlists: [] });
+    const putMyWishlist = vi
+      .fn<WishlistApiClient['putMyWishlist']>()
+      .mockResolvedValueOnce(OWN1)
+      .mockResolvedValueOnce(emptyOwn);
+    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist };
+
+    const h = renderHook(() =>
+      useGroupWishlists({
+        groupId: 'g1',
+        groupStatus: 'OPEN',
+        preArchiveStatus: null,
+        isParticipating: true,
+        activeDrawId: null,
+        memberSyncKey: '2:2',
+        groupsApiClient: client,
+        onWishlistSaved: onSaved,
+        onOwnWishlistSynced: onSynced,
+      }),
+    );
+
+    await waitFor(() => expect(h.result.current.status).toBe('ready'));
+    expect(h.result.current.ownWishlist).toBeNull();
+    expect(onSynced).toHaveBeenCalledWith(false);
+
+    const addRes = await act(() =>
+      h.result.current.saveWishlist({ visibility: 'SANTA_ONLY', items: [{ title: 'Book' }] }),
+    );
+    expect(addRes).toEqual({ ok: true, wishlist: OWN1 });
+    expect(h.result.current.ownWishlist).toEqual(OWN1);
+    expect(onSaved).toHaveBeenLastCalledWith(OWN1);
+
+    const clearRes = await act(() =>
+      h.result.current.saveWishlist({ visibility: 'SANTA_ONLY', items: [] }),
+    );
+    expect(clearRes).toEqual({ ok: true, wishlist: emptyOwn });
+    expect(h.result.current.ownWishlist).toBeNull();
+    expect(onSaved).toHaveBeenLastCalledWith(emptyOwn);
+
+    act(() => h.result.current.reload());
+    await waitFor(() => expect(h.result.current.ownWishlist).toEqual(OWN1));
+    expect(onSynced).toHaveBeenLastCalledWith(true);
+  });
+});
+
 describe('useQaThreadMessages chronological merge (M-4)', () => {
   it('preserves nextCursor on sendMessage and merges loadMore pages deterministically without duplicates', async () => {
     const [m1, m2, m3, m4] = [msg('m1', TS1), msg('m2', TS2), msg('m3', TS3), msg('m4', TS4)];
