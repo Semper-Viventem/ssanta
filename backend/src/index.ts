@@ -13,6 +13,7 @@ import { FirestoreNotificationTargetRepository } from './adapters/firestore-noti
 import { FirestoreQaRepository } from './adapters/firestore-qa-repository.js';
 import { FirestoreUserProfileRepository } from './adapters/firestore-user-profile-repository.js';
 import { FirestoreWishlistDigestRepository } from './adapters/firestore-wishlist-digest-repository.js';
+import { FirestoreWishlistReminderRepository } from './adapters/firestore-wishlist-reminder-repository.js';
 import { FirestoreWishlistRepository } from './adapters/firestore-wishlist-repository.js';
 import { GcsAvatarStorage } from './adapters/gcs-avatar-storage.js';
 import { GoogleOidcTokenVerifier } from './adapters/google-oidc-token-verifier.js';
@@ -112,6 +113,7 @@ async function startServer(): Promise<void> {
     inviteEmailRepository: new FirestoreInviteEmailRepository(firestore),
     notificationTargetRepository: new FirestoreNotificationTargetRepository(firestore),
     wishlistDigestSweeperRepository: new FirestoreWishlistDigestRepository(firestore),
+    wishlistReminderRepository: new FirestoreWishlistReminderRepository(firestore),
     internalJobOidcVerifier: new GoogleOidcTokenVerifier(),
     inviteTokenCipher: new AesGcmInviteTokenCipher(config.inviteTokenEncryptionKey),
     rateLimiter: new InMemoryRateLimiter(clock),
