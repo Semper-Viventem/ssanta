@@ -80,6 +80,7 @@ describe('Pino log redaction', () => {
     expect(SENSITIVE_LOG_FIELDS).toContain('to');
     expect(SENSITIVE_LOG_FIELDS).toContain('recipient');
     expect(SENSITIVE_LOG_FIELDS).toContain('recipients');
+    expect(SENSITIVE_LOG_FIELDS).toContain('missingUids');
     expect(SENSITIVE_LOG_FIELDS).toContain('html');
     expect(SENSITIVE_LOG_FIELDS).toContain('text');
     expect(SENSITIVE_LOG_FIELDS).toContain('subject');
@@ -129,6 +130,7 @@ describe('Pino nested log redaction', () => {
       'v1.nested.code.ciphertext',
       'Alexey Petrov (Secret Dept)',
       'Giftee Secret Label',
+      'uid-missing-wishlist-secret',
     ];
 
     logger.info(
@@ -137,6 +139,7 @@ describe('Pino nested log redaction', () => {
         group: {
           draw: { assignments: [{ giverUid: secrets[1], receiverUid: secrets[2] }] },
           member: { adminLabel: secrets[10], gifteeAdminLabel: secrets[11] },
+          reminder: { missingUids: [secrets[12]] },
         },
         body: {
           nested: {

@@ -76,6 +76,7 @@ export const SENSITIVE_LOG_FIELDS = [
   'to',
   'recipient',
   'recipients',
+  'missingUids',
   'html',
   'text',
   'subject',
