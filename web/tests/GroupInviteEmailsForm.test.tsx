@@ -86,6 +86,7 @@ function mkDetailState(o?: Partial<GroupDetailState>): GroupDetailState {
         inviteEmailCount: 3,
         inviteEmailCap: 100,
       },
+      wishlistReminder: null,
     },
     errorKey: null,
     inviteStatus: 'ready',

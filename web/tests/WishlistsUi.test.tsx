@@ -33,6 +33,7 @@ const BASE_GROUP: S.GroupDetail = {
   participatingCount: 4,
   activeDrawRound: { drawId: 'd1', roundNumber: 1, drawnAt: TS },
   invite: null,
+  wishlistReminder: null,
 };
 
 function parseSavedWishlist(input: S.PutMyWishlistRequestInput): S.OwnWishlist {

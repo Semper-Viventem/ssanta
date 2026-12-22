@@ -27,6 +27,7 @@ const mkMember = (
   avatarUrl: null,
   role: 'MEMBER',
   isParticipating: true,
+  hasWishlist: null,
   joinedAt: TS,
 });
 

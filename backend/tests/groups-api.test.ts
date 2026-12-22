@@ -197,6 +197,7 @@ describe('GET & PATCH /api/v1/groups/:groupId', () => {
       avatarUrl: null,
       role: 'MEMBER',
       isParticipating: true,
+      hasWishlist: null,
       joinedAt: T2,
     });
     groupRepo.seedDrawRound(group.id, { drawId: 'drw-1', roundNumber: 1, drawnAt: T2 });

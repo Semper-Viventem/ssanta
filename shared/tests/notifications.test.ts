@@ -21,10 +21,27 @@ describe('Notification constants, enums and i18n keys', () => {
       S.MAX_EMAIL_LENGTH,
       S.INVITE_EMAILS_RATE_LIMIT_MAX,
       S.INVITE_EMAILS_RATE_LIMIT_WINDOW_MS,
+      S.WISHLIST_REMINDER_COOLDOWN_HOURS,
+      S.WISHLIST_REMINDER_COOLDOWN_MS,
+      S.WISHLIST_REMINDER_RATE_LIMIT_MAX,
+      S.WISHLIST_REMINDER_RATE_LIMIT_WINDOW_MS,
       S.MAX_WISHLIST_DIGEST_SWEEP_BATCH,
       S.EMAIL_DISPATCH_CONCURRENCY,
       S.INTERNAL_FLUSH_WISHLIST_DIGESTS_PATH,
-    ]).toEqual([254, 5, 600_000, 50, 5, '/internal/jobs/flush-wishlist-digests']);
+    ]).toEqual([
+      254,
+      5,
+      600_000,
+      24,
+      86_400_000,
+      5,
+      600_000,
+      50,
+      5,
+      '/internal/jobs/flush-wishlist-digests',
+    ]);
+    expect(S.NOTIFICATION_KINDS).toHaveLength(6);
+    expect(S.NOTIFICATION_KINDS).toContain('WISHLIST_REMINDER');
     for (const kind of S.NOTIFICATION_KINDS)
       expect(S.NotificationKindSchema.safeParse(kind).success).toBe(true);
     expect(S.NotificationKindSchema.safeParse('UNKNOWN').success).toBe(false);
@@ -35,6 +52,22 @@ describe('Notification constants, enums and i18n keys', () => {
       'invites.emailSentSuccess',
       'invites.emailSentPartial',
       'invites.emailClientQuotaExceeded',
+      'wishlists.statusReady',
+      'wishlists.statusMissing',
+      'wishlists.reminderSectionTitle',
+      'wishlists.reminderSubtitle',
+      'wishlists.reminderMissingSummary',
+      'wishlists.reminderMissingSummaryOne',
+      'wishlists.reminderAllReady',
+      'wishlists.reminderNoParticipants',
+      'wishlists.reminderCooldownNotice',
+      'wishlists.reminderLastSentNotice',
+      'wishlists.reminderSendButton',
+      'wishlists.reminderSendingButton',
+      'wishlists.reminderSentSuccess',
+      'wishlists.reminderSentPartial',
+      'wishlists.reminderSentNoneNeeded',
+      'wishlists.reminderDisabledArchived',
       'errors.inviteEmailInvalid',
       'errors.inviteEmailsEmpty',
       'errors.inviteEmailsTooMany',
@@ -42,11 +75,18 @@ describe('Notification constants, enums and i18n keys', () => {
       'errors.inviteRotateRequired',
       'errors.emailDeliveryFailed',
       'errors.internalJobAuthNotConfigured',
+      'errors.wishlistEmptyNotAllowed',
+      'errors.wishlistReminderCooldown',
+      'errors.wishlistReminderDeliveryFailed',
       'emails.brandName',
       'emails.groupInvite.subject',
       'emails.drawReady.subject',
       'emails.redrawReady.subject',
       'emails.wishlistUpdated.bodyMultiple',
+      'emails.wishlistReminder.subject',
+      'emails.wishlistReminder.heading',
+      'emails.wishlistReminder.body',
+      'emails.wishlistReminder.ctaLabel',
       'emails.qaMessage.subjectForGiftee',
       'emails.qaMessage.subjectForSanta',
     ] as const;
@@ -104,6 +144,34 @@ describe('Notification request and response schemas', () => {
     ).toBe(false);
     expect(
       S.FlushWishlistDigestsResponseSchema.safeParse({ ...okFlush, extra: true }).success,
+    ).toBe(false);
+
+    const okReminder = {
+      attemptedCount: 3,
+      sentCount: 2,
+      failedCount: 1,
+      lastSentAt: '2026-12-10T20:00:00.000Z',
+      nextAvailableAt: '2026-12-11T20:00:00.000Z',
+    };
+    expect(S.SendWishlistRemindersResponseSchema.safeParse(okReminder).success).toBe(true);
+    expect(
+      S.SendWishlistRemindersResponseSchema.safeParse({
+        attemptedCount: 0,
+        sentCount: 0,
+        failedCount: 0,
+        lastSentAt: null,
+        nextAvailableAt: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      S.SendWishlistRemindersResponseSchema.safeParse({ ...okReminder, sentCount: -1 }).success,
+    ).toBe(false);
+    expect(
+      S.SendWishlistRemindersResponseSchema.safeParse({ ...okReminder, lastSentAt: 'not-a-date' })
+        .success,
+    ).toBe(false);
+    expect(
+      S.SendWishlistRemindersResponseSchema.safeParse({ ...okReminder, extra: true }).success,
     ).toBe(false);
   });
 });
@@ -240,6 +308,53 @@ describe('Draw, wishlist digest, anonymous Q&A and security email renderers', ()
     for (const badUrl of ['javascript:alert(1)', 'data:text/html,hi', 'https://a.test/\r\nx']) {
       expect(() =>
         S.renderDrawReadyEmail({ locale: 'en', groupName: 'Office', groupUrl: badUrl }),
+      ).toThrow(RangeError);
+    }
+  });
+});
+
+describe('Wishlist reminder email renderer', () => {
+  it('renders localized wishlist reminder emails in en and ru with escaping, URL validation, and zero assignment leakage', () => {
+    const enReminder = S.renderWishlistReminderEmail({
+      locale: 'en',
+      groupName: 'Winter Team',
+      groupUrl: GROUP_URL,
+    });
+    const ruReminder = S.renderWishlistReminderEmail({
+      locale: 'ru',
+      groupName: 'Winter Team',
+      groupUrl: GROUP_URL,
+    });
+    for (const rendered of [enReminder, ruReminder]) {
+      assertTrackingFree(rendered);
+      expect(rendered.subject).toContain('Winter Team');
+      expect(rendered.html).toContain(GROUP_URL);
+      expect(rendered.text).toContain(GROUP_URL);
+    }
+    expect(enReminder.subject).not.toBe(ruReminder.subject);
+    expect(enReminder.text).toContain('Add my wishlist');
+    expect(ruReminder.text).toContain('Заполнить вишлист');
+
+    const sanitized = S.renderWishlistReminderEmail({
+      locale: 'en',
+      groupName: ADVERSARIAL,
+      groupUrl: GROUP_URL,
+      ...({ gifteeDisplayName: 'SecretGiftee', santaUid: 'secret-santa' } as object),
+    });
+    assertTrackingFree(sanitized);
+    expect(sanitized.subject).toContain('$50 $& {{groupName}} <script> Injected');
+    expect(sanitized.html).toContain('$50 $&amp; {{groupName}} &lt;script&gt; Injected');
+    expect(sanitized.html).not.toContain('<script>');
+    expect(sanitized.html).not.toContain('&amp;amp;');
+    expect(`${sanitized.subject}\n${sanitized.html}\n${sanitized.text}`).not.toContain(
+      'SecretGiftee',
+    );
+    expect(`${sanitized.subject}\n${sanitized.html}\n${sanitized.text}`).not.toContain(
+      'secret-santa',
+    );
+    for (const badUrl of ['javascript:alert(1)', 'data:text/html,hi', 'https://a.test/\r\nx']) {
+      expect(() =>
+        S.renderWishlistReminderEmail({ locale: 'en', groupName: 'Office', groupUrl: badUrl }),
       ).toThrow(RangeError);
     }
   });

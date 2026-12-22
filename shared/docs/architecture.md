@@ -11,23 +11,23 @@ shared/
 ├── src/
 │   ├── domain/
 │   │   ├── enums.ts            # GroupStatus, DrawStatus, FeasibilityDiagnosticKind, AuditEventType, MemberRole, Locale, etc.
-│   │   ├── constants.ts        # Domain limits (incl. MAX_MEMBER_ADMIN_LABEL_LENGTH), matcher bounds, validation regexes, rate-limit bounds, API paths, collections
+│   │   ├── constants.ts        # Domain limits (incl. MAX_MEMBER_ADMIN_LABEL_LENGTH, wishlist reminder cooldown), matcher bounds, validation regexes, rate-limit bounds, API paths, collections
 │   │   ├── member-name.ts      # Pure resolveMemberNameParts & formatMemberDisplayName helpers
 │   │   ├── draw-matcher.ts     # Pure Hopcroft-Karp feasibility, Hall conflict diagnostics & randomized derangement solver
-│   │   └── email-templates.ts  # Pure HTML-escaped, control-char-stripped en/ru transactional email renderers (Santa-only gifteeAdminLabel)
+│   │   └── email-templates.ts  # Pure HTML-escaped, control-char-stripped en/ru transactional email renderers (incl. renderWishlistReminderEmail)
 │   ├── contracts/
-│   │   ├── common.ts           # 16 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
+│   │   ├── common.ts           # 17 canonical ApiErrorCode values & strict ApiErrorEnvelopeSchema
 │   │   ├── health.ts           # Strict HealthResponseSchema for GET /api/v1/health
 │   │   ├── profile.ts          # NotificationPrefs, UserProfile, UpdateProfileRequest, HttpsUrl, AvatarUrl & AvatarIdParam schemas
 │   │   ├── group-validation.ts # Calendar date, budget pair, description & FirestoreDocId validators
-│   │   ├── group.ts            # GroupIdParams, GroupSummary, GroupDetail, Create/Update/Archive/Delete schemas
+│   │   ├── group.ts            # GroupIdParams, GroupSummary, GroupWishlistReminderMeta, GroupDetail, Create/Update/Archive/Delete schemas
 │   │   ├── invite.ts           # InviteTokenParams, InvitePreview, InviteCredentials, Rotate/Revoke/Toggle schemas
 │   │   ├── invite-code.ts      # normalizeInviteCode, formatInviteCode, InviteCodeSchema & InviteCodeRequestSchema
-│   │   ├── member.ts           # GroupMemberParams, MemberAdminLabel, GroupMember, UpdateMemberLabel, RemoveMember & AdminParticipation schemas
+│   │   ├── member.ts           # GroupMemberParams, MemberAdminLabel, GroupMember (with hasWishlist), UpdateMemberLabel, RemoveMember & AdminParticipation schemas
 │   │   ├── draw.ts             # Exclusions, FeasibilitySummary, Draw/Redraw, MyAssignment & MatchGraph schemas
 │   │   ├── wishlist.ts         # isValidHttpOrHttpsUrl, PutMyWishlistRequest, Own/Other wishlist & response schemas
 │   │   ├── qa.ts               # GroupQaThreadParams, ListQaMessagesQuery, dual-thread summaries & message schemas
-│   │   └── notifications.ts    # NotificationKind, NormalizedEmailAddress, invite emails & digest flush schemas
+│   │   └── notifications.ts    # NotificationKind, NormalizedEmailAddress, invite emails, wishlist reminders & digest flush schemas
 │   ├── i18n/
 │   │   ├── locales/            # en.json & ru.json source bundles (1:1 key parity enforced by tests)
 │   │   └── keys.ts             # Recursive I18nMessageKey type, I18nMessageKeySchema, locale resolvers

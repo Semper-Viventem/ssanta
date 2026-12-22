@@ -24,6 +24,7 @@ export const AUDIT_EVENT_TYPES = [
   'GROUP_ARCHIVED',
   'GROUP_UNARCHIVED',
   'MEMBER_LABEL_UPDATED',
+  'WISHLIST_REMINDER_SENT',
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 export const AuditEventTypeSchema = z.enum(AUDIT_EVENT_TYPES);

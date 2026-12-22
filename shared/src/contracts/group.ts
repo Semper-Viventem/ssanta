@@ -45,6 +45,12 @@ export const GroupAdminMetaSchema = z
     inviteEmailCap: V.PositiveInt,
   })
   .strict();
+export const GroupWishlistReminderMetaSchema = z
+  .object({
+    lastSentAt: V.IsoTimestamp.nullable(),
+    nextAvailableAt: V.IsoTimestamp.nullable(),
+  })
+  .strict();
 export const GroupDetailSchema = z
   .object({
     id: V.NonEmptyId,
@@ -60,6 +66,7 @@ export const GroupDetailSchema = z
     participatingCount: V.NonNegativeInt,
     activeDrawRound: ActiveDrawRoundSchema.nullable(),
     invite: GroupAdminMetaSchema.nullable(),
+    wishlistReminder: GroupWishlistReminderMetaSchema.nullable(),
   })
   .strict();
 export const CreateGroupRequestSchema = z
@@ -124,6 +131,7 @@ export type GroupSummary = z.infer<typeof GroupSummarySchema>;
 export type ListGroupsResponse = z.infer<typeof ListGroupsResponseSchema>;
 export type GroupCurrentUser = z.infer<typeof GroupCurrentUserSchema>;
 export type GroupAdminMeta = z.infer<typeof GroupAdminMetaSchema>;
+export type GroupWishlistReminderMeta = z.infer<typeof GroupWishlistReminderMetaSchema>;
 export type GroupDetail = z.infer<typeof GroupDetailSchema>;
 export type CreateGroupRequestInput = z.input<typeof CreateGroupRequestSchema>;
 export type CreateGroupRequest = z.output<typeof CreateGroupRequestSchema>;

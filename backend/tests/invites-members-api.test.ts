@@ -311,6 +311,7 @@ describe('Invite preview, join, and rate limiting', () => {
       avatarUrl: null,
       role: 'MEMBER' as const,
       isParticipating: true,
+      hasWishlist: null,
       joinedAt: T1,
     };
     for (let i = 0; i < S.MAX_GROUP_MEMBERS - 2; i += 1)
@@ -414,6 +415,7 @@ describe('Invite code preview, join, validation, and conflicts', () => {
       avatarUrl: null,
       role: 'MEMBER' as const,
       isParticipating: true,
+      hasWishlist: null,
       joinedAt: T1,
     };
     for (let i = 0; i < S.MAX_GROUP_MEMBERS - 2; i += 1)

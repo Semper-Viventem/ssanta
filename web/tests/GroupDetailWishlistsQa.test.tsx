@@ -31,6 +31,7 @@ const mem = (
     avatarUrl: null,
     role,
     isParticipating,
+    hasWishlist: null,
     joinedAt: TS,
   }) satisfies S.GroupMember;
 
@@ -56,6 +57,7 @@ const grp = (o?: Partial<S.GroupDetail>): S.GroupDetail => ({
   participatingCount: 4,
   activeDrawRound: RND1,
   invite: null,
+  wishlistReminder: null,
   ...o,
 });
 

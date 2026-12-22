@@ -27,6 +27,7 @@ const ADM: S.GroupMember = {
   avatarUrl: 'https://cdn.example/a.png',
   role: 'ADMIN',
   isParticipating: false,
+  hasWishlist: null,
   joinedAt: TS,
 };
 const BOB: S.GroupMember = {
@@ -53,6 +54,7 @@ const BASE: S.GroupDetail = {
   participatingCount: 1,
   activeDrawRound: null,
   invite: META,
+  wishlistReminder: null,
 };
 const grp = (o?: Partial<S.GroupDetail>): S.GroupDetail => ({ ...BASE, ...o });
 const DRAWN = grp({

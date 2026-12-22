@@ -150,6 +150,7 @@ export function toGroupMember(m: StoredMemberDocument): Shared.GroupMember {
     avatarUrl: m.avatarUrlSnapshot,
     role: m.role,
     isParticipating: m.isParticipating,
+    hasWishlist: null,
     joinedAt: m.joinedAt,
   };
 }
@@ -187,7 +188,14 @@ export function toGroupDetail(
   const participatingCount = sorted.filter((m) => m.isParticipating).length;
   const d = { description: g.description, preArchiveStatus: g.preArchiveStatus };
   const t = { createdAt: g.createdAt, updatedAt: g.updatedAt };
-  const rest = { currentUser, members: sorted, participatingCount, activeDrawRound, invite };
+  const rest = {
+    currentUser,
+    members: sorted,
+    participatingCount,
+    activeDrawRound,
+    invite,
+    wishlistReminder: null,
+  };
   return { ...pickSharedGroupFields(g), ...d, ...t, ...rest };
 }
 

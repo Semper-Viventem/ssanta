@@ -93,6 +93,7 @@ describe('NotificationPrefsSchema and UserProfileSchema', () => {
           avatarUrl,
           role: 'MEMBER',
           isParticipating: true,
+          hasWishlist: null,
           joinedAt: '2026-12-10T10:00:00.000Z',
         }).avatarUrl,
       ).toBe(avatarUrl);

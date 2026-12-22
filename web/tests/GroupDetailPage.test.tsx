@@ -17,7 +17,7 @@ const tr: TranslateFn = (k, p) => (p ? i18n.t(k, p) : i18n.t(k));
 const [TS, U] = ['2026-12-10T18:30:00.000Z', 'https://ssanta.example/invite/'] as const;
 const INV = { inviteEnabled: true, hasActiveToken: true, inviteEmailCount: 0, inviteEmailCap: 100 };
 const ARCH = { id: 'g1', status: 'ARCHIVED', preArchiveStatus: 'OPEN', updatedAt: TS } as const;
-const MB = { adminLabel: null, avatarUrl: null, joinedAt: TS } as const;
+const MB = { adminLabel: null, avatarUrl: null, hasWishlist: null, joinedAt: TS } as const;
 const grp = (o?: Partial<S.GroupDetail>): S.GroupDetail => ({
   id: 'g1',
   name: 'Office Santa',
@@ -33,6 +33,7 @@ const grp = (o?: Partial<S.GroupDetail>): S.GroupDetail => ({
   participatingCount: 1,
   activeDrawRound: null,
   invite: INV,
+  wishlistReminder: null,
   members: [
     { ...MB, uid: 'u-a', displayName: 'Alice', role: 'ADMIN', isParticipating: false },
     { ...MB, uid: 'u-b', displayName: 'Bob', role: 'MEMBER', isParticipating: true },

@@ -350,7 +350,23 @@
     "savingButton": "Saving...",
     "savedNotice": "Wishlist saved.",
     "limitReachedNotice": "Maximum of {{max}} wishlist items reached.",
-    "updatedAtLabel": "Updated {{date}}"
+    "updatedAtLabel": "Updated {{date}}",
+    "statusReady": "Wishlist ready",
+    "statusMissing": "No wishlist",
+    "reminderSectionTitle": "Wishlist reminders",
+    "reminderSubtitle": "Nudge participating members who have not added any gift ideas yet. Available once every 24 hours.",
+    "reminderMissingSummary": "{{count}} participating members have not added a wishlist yet.",
+    "reminderMissingSummaryOne": "1 participating member has not added a wishlist yet.",
+    "reminderAllReady": "Every participating member already has a wishlist.",
+    "reminderNoParticipants": "There are no participating members in this group yet.",
+    "reminderCooldownNotice": "Next reminder available after {{time}}.",
+    "reminderLastSentNotice": "Last reminder sent {{time}}.",
+    "reminderSendButton": "Send wishlist reminder",
+    "reminderSendingButton": "Sending...",
+    "reminderSentSuccess": "Wishlist reminders sent: {{count}}.",
+    "reminderSentPartial": "Sent {{sent}} of {{attempted}} wishlist reminders. Some emails could not be delivered.",
+    "reminderSentNoneNeeded": "Everyone already has a wishlist — no reminders were sent.",
+    "reminderDisabledArchived": "This group is archived and cannot send wishlist reminders."
   },
   "qa": {
     "sectionTitle": "Anonymous Q&A",
@@ -422,6 +438,9 @@
     "wishlistItemCurrencyInvalid": "Enter a valid 3-letter uppercase ISO currency code (e.g. USD, EUR, RUB).",
     "wishlistItemPriceCurrencyInvalid": "Enter an approximate price when specifying a currency.",
     "wishlistDuplicateItemId": "Duplicate wishlist item identifiers are not allowed.",
+    "wishlistEmptyNotAllowed": "Add at least one gift idea before saving your wishlist.",
+    "wishlistReminderCooldown": "A wishlist reminder was already sent recently. You can send another one every 24 hours.",
+    "wishlistReminderDeliveryFailed": "We could not send the wishlist reminder emails right now. Please try again shortly.",
     "qaMessageBodyInvalid": "Message is required and must be 2,000 characters or fewer.",
     "qaThreadPaused": "Anonymous Q&A is paused until the Admin runs a re-draw.",
     "invalidPaginationCursor": "The pagination cursor is invalid or expired. Please refresh.",
@@ -472,6 +491,12 @@
       "bodySingle": "{{gifteeName}} updated their wishlist in {{groupName}}. Sign in to view their latest gift ideas.",
       "bodyMultiple": "{{gifteeName}} made {{count}} updates to their wishlist in {{groupName}}. Sign in to view their latest gift ideas.",
       "ctaLabel": "View wishlist in app"
+    },
+    "wishlistReminder": {
+      "subject": "Reminder: add your wishlist for {{groupName}}",
+      "heading": "Add your gift ideas for {{groupName}}",
+      "body": "The organizer of {{groupName}} sent a friendly reminder to add your wishlist. Even a few gift ideas make shopping much easier for your Secret Santa.",
+      "ctaLabel": "Add my wishlist"
     },
     "qaMessage": {
       "subjectForGiftee": "New message from Your Secret Santa in {{groupName}}",

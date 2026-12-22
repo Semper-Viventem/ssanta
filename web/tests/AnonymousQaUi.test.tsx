@@ -30,6 +30,7 @@ const BASE_GROUP: S.GroupDetail = {
   participatingCount: 4,
   activeDrawRound: { drawId: 'd1', roundNumber: 1, drawnAt: TS },
   invite: null,
+  wishlistReminder: null,
 };
 
 const mkMessages = (o?: Partial<QaThreadMessagesState>): QaThreadMessagesState => ({
@@ -347,6 +348,7 @@ describe('AnonymousQaCard Feature 009 adminLabel & Santa anonymity', () => {
           avatarUrl: null,
           role: 'ADMIN',
           isParticipating: true,
+          hasWishlist: null,
           joinedAt: TS,
         },
         {
@@ -356,6 +358,7 @@ describe('AnonymousQaCard Feature 009 adminLabel & Santa anonymity', () => {
           avatarUrl: null,
           role: 'MEMBER',
           isParticipating: true,
+          hasWishlist: null,
           joinedAt: TS,
         },
       ],

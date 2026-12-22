@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as C from '../domain/constants.js';
-import { NonNegativeInt } from './group-validation.js';
+import { IsoTimestamp, NonNegativeInt } from './group-validation.js';
 
 const EMAIL_ERR = 'errors.inviteEmailInvalid';
 const EMPTY_ERR = 'errors.inviteEmailsEmpty';
@@ -11,6 +11,7 @@ export const NOTIFICATION_KINDS = [
   'DRAW_READY',
   'REDRAW_READY',
   'WISHLIST_UPDATED',
+  'WISHLIST_REMINDER',
   'ANONYMOUS_QA_MESSAGE',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -64,7 +65,18 @@ export const FlushWishlistDigestsResponseSchema = z
   })
   .strict();
 
+export const SendWishlistRemindersResponseSchema = z
+  .object({
+    attemptedCount: NonNegativeInt,
+    sentCount: NonNegativeInt,
+    failedCount: NonNegativeInt,
+    lastSentAt: IsoTimestamp.nullable(),
+    nextAvailableAt: IsoTimestamp.nullable(),
+  })
+  .strict();
+
 export type SendInviteEmailsRequestInput = z.input<typeof SendInviteEmailsRequestSchema>;
 export type SendInviteEmailsRequest = z.output<typeof SendInviteEmailsRequestSchema>;
 export type SendInviteEmailsResponse = z.infer<typeof SendInviteEmailsResponseSchema>;
 export type FlushWishlistDigestsResponse = z.infer<typeof FlushWishlistDigestsResponseSchema>;
+export type SendWishlistRemindersResponse = z.infer<typeof SendWishlistRemindersResponseSchema>;

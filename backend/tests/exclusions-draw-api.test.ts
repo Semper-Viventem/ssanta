@@ -84,7 +84,7 @@ function ctx(logStream?: DestinationStream) {
         avatarUrl: null,
         role: 'MEMBER' as const,
       };
-      groupRepo.seedMember(gid, { ...b, isParticipating: true, joinedAt: T1 });
+      groupRepo.seedMember(gid, { ...b, isParticipating: true, hasWishlist: null, joinedAt: T1 });
     }
     return gid;
   };

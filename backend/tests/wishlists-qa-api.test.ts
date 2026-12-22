@@ -96,6 +96,7 @@ function setupServer(logStream?: DestinationStream) {
         avatarUrl: null,
         role: 'MEMBER',
         isParticipating: true,
+        hasWishlist: null,
         joinedAt: T1,
       });
     }
