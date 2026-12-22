@@ -397,3 +397,95 @@ describe('FirestoreWishlistRepository — live PENDING digest cancellation', () 
     );
   });
 });
+
+describe('FirestoreWishlistRepository — empty-wishlist invariant & legacy 0-item filtering', () => {
+  it('blocks empty publish, deletes doc + cancels PENDING digest on last-item removal, and hides legacy 0-item docs', async () => {
+    const { fake, groupRepo, drawRepo, wishlistRepo } = createRepos();
+    await seedGroup(groupRepo);
+    const bobPath = `${C.groups}/grp-1/${C.wishlists}/uid-bob`;
+    const carolPath = `${C.groups}/grp-1/${C.wishlists}/uid-carol`;
+
+    await errOf(
+      wishlistRepo.putMyWishlist('grp-1', 'uid-bob', { visibility: 'SANTA_ONLY', items: [] }, T1),
+      {
+        statusCode: 400,
+        code: 'VALIDATION_ERROR',
+        messageKey: 'errors.wishlistEmptyNotAllowed',
+        details: { fields: [{ path: 'items', messageKey: 'errors.wishlistEmptyNotAllowed' }] },
+      },
+    );
+    expect(fake.docs.has(bobPath)).toBe(false);
+
+    fake.docs.set(bobPath, {
+      uid: 'uid-bob',
+      groupId: 'grp-1',
+      visibility: 'EVERYONE',
+      items: [],
+      updatedAt: Timestamp.fromDate(T1),
+    });
+    await errOf(
+      wishlistRepo.putMyWishlist('grp-1', 'uid-bob', { visibility: 'EVERYONE', items: [] }, T2),
+      { statusCode: 400, code: 'VALIDATION_ERROR', messageKey: 'errors.wishlistEmptyNotAllowed' },
+    );
+
+    const r1 = await drawRepo.executeDraw('grp-1', 'uid-alice', makeRnd(19), T2);
+    const bobSantaUid = [...fake.docs.entries()]
+      .filter(([p]) => p.startsWith(`${C.groups}/grp-1/${C.qaThreads}/`))
+      .map(([, d]) => d)
+      .find((t) => t['drawId'] === r1.drawId && t['gifteeUid'] === 'uid-bob')![
+      'santaUid'
+    ] as string;
+    const legacyBobView = await wishlistRepo.listWishlists('grp-1', 'uid-bob');
+    expect(legacyBobView.ownWishlist).toBeNull();
+    const legacySantaView = await wishlistRepo.listWishlists('grp-1', bobSantaUid);
+    expect(legacySantaView.otherWishlists.some((w) => w.owner.uid === 'uid-bob')).toBe(false);
+
+    await wishlistRepo.putMyWishlist(
+      'grp-1',
+      'uid-bob',
+      { visibility: 'SANTA_ONLY', items: [mkItem({ title: 'Only Gift' })] },
+      T2,
+    );
+    const bobDigestPath = `${C.groups}/grp-1/${C.wishlistDigests}/${r1.drawId}_uid-bob`;
+    expect(fake.docs.get(bobDigestPath)?.['status']).toBe('PENDING');
+
+    const cleared = await wishlistRepo.putMyWishlist(
+      'grp-1',
+      'uid-bob',
+      { visibility: 'SANTA_ONLY', items: [] },
+      T3,
+    );
+    expect(cleared).toEqual({
+      ownerUid: 'uid-bob',
+      visibility: 'SANTA_ONLY',
+      items: [],
+      updatedAt: T3.toISOString(),
+    });
+    expect(fake.docs.has(bobPath)).toBe(false);
+    expect(fake.docs.get(bobDigestPath)?.['status']).toBe('CANCELLED');
+    expect((fake.docs.get(bobDigestPath)?.['updatedAt'] as Timestamp).toDate().toISOString()).toBe(
+      T3.toISOString(),
+    );
+
+    await wishlistRepo.putMyWishlist(
+      'grp-1',
+      'uid-carol',
+      { visibility: 'EVERYONE', items: [mkItem({ title: 'Carol Gift' })] },
+      T2,
+    );
+    const carolDigestPath = `${C.groups}/grp-1/${C.wishlistDigests}/${r1.drawId}_uid-carol`;
+    fake.docs.set(carolDigestPath, {
+      ...fake.docs.get(carolDigestPath),
+      status: 'SENT',
+      sentAt: Timestamp.fromDate(T3),
+    });
+    await wishlistRepo.putMyWishlist(
+      'grp-1',
+      'uid-carol',
+      { visibility: 'EVERYONE', items: [] },
+      T4,
+    );
+    expect(fake.docs.has(carolPath)).toBe(false);
+    expect(fake.docs.get(carolDigestPath)?.['status']).toBe('SENT');
+  });
+});

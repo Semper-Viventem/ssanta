@@ -204,12 +204,32 @@ describe('GET & PATCH /api/v1/groups/:groupId', () => {
 
     const adminGet = await req('GET', url, 'admin');
     expect([adminGet.statusCode, adminGet.headers['cache-control']]).toEqual([200, NO_CACHE]);
-    expect(Shared.GroupDetailSchema.parse(adminGet.json())).toMatchObject({
+    const parsedAdmin = Shared.GroupDetailSchema.parse(adminGet.json());
+    expect(parsedAdmin).toMatchObject({
       activeDrawRound: { drawId: 'drw-1' },
       invite: { inviteEnabled: false, hasActiveToken: true },
+      wishlistReminder: { lastSentAt: null, nextAvailableAt: null },
     });
+    expect(parsedAdmin.members.map((m) => [m.uid, m.hasWishlist])).toEqual([
+      [ADMIN.uid, false],
+      [MEMBER.uid, false],
+    ]);
+
+    groupRepo.seedWishlistReady(group.id, MEMBER.uid, true);
+    groupRepo.seedWishlistReminderLastSentAt(group.id, T1);
+    const adminWithMeta = Shared.GroupDetailSchema.parse((await req('GET', url, 'admin')).json());
+    expect(adminWithMeta.members.find((m) => m.uid === MEMBER.uid)?.hasWishlist).toBe(true);
+    expect(adminWithMeta.wishlistReminder).toEqual({
+      lastSentAt: T1,
+      nextAvailableAt: new Date(
+        Date.parse(T1) + Shared.WISHLIST_REMINDER_COOLDOWN_MS,
+      ).toISOString(),
+    });
+
     const memberDetail = Shared.GroupDetailSchema.parse((await req('GET', url, 'member')).json());
     expect(memberDetail.invite).toBeNull();
+    expect(memberDetail.wishlistReminder).toBeNull();
+    expect(memberDetail.members.every((m) => m.hasWishlist === null)).toBe(true);
     const outsiderGet = await req('GET', url, 'outsider');
     expect(outsiderGet.statusCode).toBe(403);
     expect(outsiderGet.body).not.toContain('Team');
@@ -218,12 +238,15 @@ describe('GET & PATCH /api/v1/groups/:groupId', () => {
     nowIso = T3;
     const patched = await req('PATCH', url, 'admin', { budgetAmount: 60, description: '   ' });
     expect(patched.statusCode).toBe(200);
-    expect(Shared.GroupDetailSchema.parse(patched.json())).toMatchObject({
+    const parsedPatched = Shared.GroupDetailSchema.parse(patched.json());
+    expect(parsedPatched).toMatchObject({
       budgetAmount: 60,
       budgetCurrency: 'USD',
       description: null,
       activeDrawRound: { drawId: 'drw-1' },
     });
+    expect(parsedPatched.members.find((m) => m.uid === MEMBER.uid)?.hasWishlist).toBe(true);
+    expect(parsedPatched.wishlistReminder?.lastSentAt).toBe(T1);
     const half = await req('PATCH', url, 'admin', { budgetCurrency: null });
     expect([half.statusCode, err(half).messageKey]).toEqual([400, 'errors.budgetPairInvalid']);
     expect((await req('PATCH', url, 'member', { name: 'Denied' })).statusCode).toBe(403);

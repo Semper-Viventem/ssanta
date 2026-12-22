@@ -106,8 +106,10 @@ export async function createGroup(p: CreateGroupParams): Promise<Shared.CreateGr
   return assertResponseSchema(Shared.CreateGroupResponseSchema, payload, 'create group');
 }
 
-export async function getGroupDetail(p: GroupItemParams): Promise<Shared.GroupDetail> {
-  const result = await p.groupRepository.findGroupDetail(p.groupId, p.authUser.uid);
+export async function getGroupDetail(
+  p: GroupItemParams & { readonly clock: Clock },
+): Promise<Shared.GroupDetail> {
+  const result = await p.groupRepository.findGroupDetail(p.groupId, p.authUser.uid, p.clock.now());
   if (result.kind === 'not-found') throw notFoundError();
   if (result.kind === 'forbidden') throw forbiddenError();
   return assertResponseSchema(Shared.GroupDetailSchema, result.detail, 'group detail');

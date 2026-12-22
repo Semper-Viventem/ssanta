@@ -100,6 +100,8 @@ function seedDrawGroup(groupRepo: InMemoryGroupRepository, adminParticipating: b
     inviteCodeHash: null,
     inviteCodeCiphertext: null,
     inviteEmailCount: 0,
+    wishlistReminderLastSentAt: null,
+    wishlistReadyUids: new Set(),
     activeDrawRound: null,
     members,
     exclusions: [],

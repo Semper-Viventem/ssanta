@@ -74,6 +74,7 @@ const StoredGroupSchema = z.object({
   inviteEmailCount: NonNeg,
   activeDrawId: Str.nullable(),
   drawCount: NonNeg,
+  wishlistReminderLastSentAt: OptTs,
   createdAt: Ts,
   updatedAt: Ts,
 });
@@ -142,7 +143,23 @@ export function toGroupSummary(
     hasActiveAssignment,
   };
 }
-export function toGroupMember(m: StoredMemberDocument): Shared.GroupMember {
+export function hasPublishedWishlistDoc(raw: Record<string, unknown> | undefined): boolean {
+  return raw !== undefined && Array.isArray(raw['items']) && raw['items'].length > 0;
+}
+export function computeWishlistReminderMeta(
+  lastSentAt: string | null,
+  now: Date,
+): Shared.GroupWishlistReminderMeta {
+  if (lastSentAt === null) return { lastSentAt: null, nextAvailableAt: null };
+  const nextMs = Date.parse(lastSentAt) + Shared.WISHLIST_REMINDER_COOLDOWN_MS;
+  const nextAvailableAt =
+    Number.isFinite(nextMs) && now.getTime() < nextMs ? new Date(nextMs).toISOString() : null;
+  return { lastSentAt, nextAvailableAt };
+}
+export function toGroupMember(
+  m: StoredMemberDocument,
+  hasWishlist: boolean | null = null,
+): Shared.GroupMember {
   return {
     uid: m.uid,
     displayName: m.displayNameSnapshot,
@@ -150,40 +167,61 @@ export function toGroupMember(m: StoredMemberDocument): Shared.GroupMember {
     avatarUrl: m.avatarUrlSnapshot,
     role: m.role,
     isParticipating: m.isParticipating,
-    hasWishlist: null,
+    hasWishlist,
     joinedAt: m.joinedAt,
   };
 }
-export function sortGroupMembers(members: readonly StoredMemberDocument[]): Shared.GroupMember[] {
+export function sortGroupMembers(
+  members: readonly StoredMemberDocument[],
+  wishlistReadyUids: ReadonlySet<string> | null = null,
+): Shared.GroupMember[] {
   const cmp = (a: StoredMemberDocument, b: StoredMemberDocument) =>
     a.role !== b.role
       ? a.role === 'ADMIN'
         ? ORDER_BEFORE
         : ORDER_AFTER
       : compareLex(a.joinedAt, b.joinedAt) || compareLex(a.uid, b.uid);
-  return [...members].sort(cmp).map(toGroupMember);
+  return [...members]
+    .sort(cmp)
+    .map((m) =>
+      toGroupMember(
+        m,
+        wishlistReadyUids === null || !m.isParticipating ? null : wishlistReadyUids.has(m.uid),
+      ),
+    );
+}
+export interface ToGroupDetailOptions {
+  readonly wishlistReadyUids?: ReadonlySet<string> | null;
+  readonly now?: Date;
 }
 export function toGroupDetail(
   g: StoredGroupDocument,
   cur: StoredMemberDocument,
   members: readonly StoredMemberDocument[],
   draw: StoredDrawRoundDocument | null,
+  options?: ToGroupDetailOptions,
 ): Shared.GroupDetail {
-  const sorted = sortGroupMembers(members);
+  const isAdmin = cur.role === 'ADMIN';
+  const sorted = sortGroupMembers(
+    members,
+    isAdmin ? (options?.wishlistReadyUids ?? new Set<string>()) : null,
+  );
   const activeDrawRound =
     isEffectivelyDrawn(g) && g.activeDrawId !== null && draw !== null
       ? { drawId: draw.id, roundNumber: draw.roundNumber, drawnAt: draw.createdAt }
       : null;
   const cap = Shared.MAX_INVITE_EMAILS_PER_GROUP;
-  const invite =
-    cur.role === 'ADMIN'
-      ? {
-          inviteEnabled: g.inviteEnabled,
-          hasActiveToken: g.inviteTokenHash !== null,
-          inviteEmailCount: g.inviteEmailCount,
-          inviteEmailCap: cap,
-        }
-      : null;
+  const invite = isAdmin
+    ? {
+        inviteEnabled: g.inviteEnabled,
+        hasActiveToken: g.inviteTokenHash !== null,
+        inviteEmailCount: g.inviteEmailCount,
+        inviteEmailCap: cap,
+      }
+    : null;
+  const wishlistReminder = isAdmin
+    ? computeWishlistReminderMeta(g.wishlistReminderLastSentAt, options?.now ?? new Date())
+    : null;
   const currentUser = { uid: cur.uid, role: cur.role, isParticipating: cur.isParticipating };
   const participatingCount = sorted.filter((m) => m.isParticipating).length;
   const d = { description: g.description, preArchiveStatus: g.preArchiveStatus };
@@ -194,7 +232,7 @@ export function toGroupDetail(
     participatingCount,
     activeDrawRound,
     invite,
-    wishlistReminder: null,
+    wishlistReminder,
   };
   return { ...pickSharedGroupFields(g), ...d, ...t, ...rest };
 }

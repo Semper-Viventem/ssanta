@@ -13,12 +13,15 @@ const INITIAL_FLAGS = {
   preArchiveStatus: null,
   inviteEnabled: true,
   activeDrawId: null,
+  wishlistReminderLastSentAt: null,
 };
 export interface PurgeErrorLogger {
   error(payload: Record<string, unknown>, message: string): void;
 }
 const parseOptDraw = <D>(s: M.DocSnap<D> | null) =>
   s?.exists && s.data() !== undefined ? M.parseStoredDrawRound(s.data()) : null;
+const collectPublishedWishlistUids = <D>(snap: M.QuerySnap<D>): ReadonlySet<string> =>
+  new Set(snap.docs.filter((d) => M.hasPublishedWishlistDoc(d.data())).map((d) => d.id));
 const pickDefinedPatch = (p: Repo.UpdateGroupRecordPatch): Partial<M.StoredGroupDocument> =>
   Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));
 
@@ -113,12 +116,19 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
         tx.set(tokRef, { groupId: id, active: true, createdAt: ts });
         tx.set(codeRef, { groupId: id, createdAt: ts });
         M.queueAuditEvent(tx, ref, id, 'GROUP_CREATED', admin.uid, meta, i.now);
-        return M.toGroupDetail(group, admin, [admin], null);
+        return M.toGroupDetail(group, admin, [admin], null, {
+          wishlistReadyUids: new Set(),
+          now: i.now,
+        });
       }),
     );
   }
 
-  public async findGroupDetail(groupId: string, uid: string): Promise<Repo.FindGroupDetailResult> {
+  public async findGroupDetail(
+    groupId: string,
+    uid: string,
+    now: Date = new Date(),
+  ): Promise<Repo.FindGroupDetailResult> {
     const ref = this.groupRef(groupId);
     const [gSnap, mSnap] = await Promise.all([ref.get(), ref.collection(C.members).doc(uid).get()]);
     if (!gSnap.exists || gSnap.data() === undefined) return { kind: 'not-found' };
@@ -126,20 +136,33 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
 
     const [group, caller] = [M.parseStoredGroup(gSnap.data()), M.parseStoredMember(mSnap.data())];
     const drawId = M.isEffectivelyDrawn(group) ? group.activeDrawId : null;
-    const [allSnap, drawSnap] = await Promise.all([
+    const isAdmin = caller.role === 'ADMIN';
+    const [allSnap, drawSnap, wishlistsSnap] = await Promise.all([
       ref.collection(C.members).get(),
       drawId !== null ? ref.collection(C.draws).doc(drawId).get() : Promise.resolve(null),
+      isAdmin ? ref.collection(C.wishlists).get() : Promise.resolve(null),
     ]);
     const members = allSnap.docs.map((doc) => M.parseStoredMember(doc.data()));
-    return { kind: 'ok', detail: M.toGroupDetail(group, caller, members, parseOptDraw(drawSnap)) };
+    const wishlistReadyUids =
+      wishlistsSnap !== null ? collectPublishedWishlistUids(wishlistsSnap) : null;
+    return {
+      kind: 'ok',
+      detail: M.toGroupDetail(group, caller, members, parseOptDraw(drawSnap), {
+        wishlistReadyUids,
+        now,
+      }),
+    };
   }
 
   public updateGroup(id: string, actorUid: string, patch: Repo.UpdateGroupRecordPatch, now: Date) {
     return this.runAdminTx(id, actorUid, async (tx, ref, group) => {
       if (group.status === 'ARCHIVED') throw Errors.groupArchivedError();
-      const allSnap = await tx.get(ref.collection(C.members));
       const drawId = M.isEffectivelyDrawn(group) ? group.activeDrawId : null;
-      const drawSnap = drawId !== null ? await tx.get(ref.collection(C.draws).doc(drawId)) : null;
+      const [allSnap, wishlistsSnap, drawSnap] = await Promise.all([
+        tx.get(ref.collection(C.members)),
+        tx.get(ref.collection(C.wishlists)),
+        drawId !== null ? tx.get(ref.collection(C.draws).doc(drawId)) : Promise.resolve(null),
+      ]);
       const members = allSnap.docs.map((doc) => M.parseStoredMember(doc.data()));
       const actor = members.find((m) => m.uid === actorUid);
       if (actor === undefined) throw Errors.forbiddenError();
@@ -151,7 +174,10 @@ export class FirestoreGroupRepository<D extends M.DocRefLike<D, Q>, Q extends M.
         throw Errors.validationError('errors.budgetPairInvalid', { fields });
       }
       tx.update(ref, { ...defined, updatedAt: Timestamp.fromDate(now) });
-      return M.toGroupDetail(next, actor, members, parseOptDraw(drawSnap));
+      return M.toGroupDetail(next, actor, members, parseOptDraw(drawSnap), {
+        wishlistReadyUids: collectPublishedWishlistUids(wishlistsSnap),
+        now,
+      });
     });
   }
 

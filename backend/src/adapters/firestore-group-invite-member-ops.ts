@@ -449,19 +449,27 @@ export function updateMemberLabel<D extends Ref<D, Q>, Q extends Qry<D, Q>>(
 ): Promise<Shared.GroupMember> {
   return runActiveAdminTx(ctx, input.groupId, input.actorUid, async (tx, ref, g) => {
     const mRef = ref.collection(C.members).doc(input.targetUid);
-    const mRaw = snapData(await tx.get(mRef));
+    const wRef = ref.collection(C.wishlists).doc(input.targetUid);
+    const [mSnap, wSnap] = await Promise.all([tx.get(mRef), tx.get(wRef)]);
+    const mRaw = snapData(mSnap);
     if (mRaw === undefined) throw Errors.notFoundError();
     const existing = M.parseStoredMember(mRaw);
-    if (existing.adminLabel === input.adminLabel) return M.toGroupMember(existing);
+    const hasWishlist = existing.isParticipating
+      ? M.hasPublishedWishlistDoc(snapData(wSnap))
+      : null;
+    if (existing.adminLabel === input.adminLabel) return M.toGroupMember(existing, hasWishlist);
 
     const ts = Timestamp.fromDate(input.now);
     tx.update(mRef, { adminLabel: input.adminLabel, updatedAt: ts });
     const meta = { hasLabel: input.adminLabel !== null };
     M.queueAuditEvent(tx, ref, g.id, 'MEMBER_LABEL_UPDATED', input.actorUid, meta, input.now);
-    return M.toGroupMember({
-      ...existing,
-      adminLabel: input.adminLabel,
-      updatedAt: input.now.toISOString(),
-    });
+    return M.toGroupMember(
+      {
+        ...existing,
+        adminLabel: input.adminLabel,
+        updatedAt: input.now.toISOString(),
+      },
+      hasWishlist,
+    );
   });
 }
