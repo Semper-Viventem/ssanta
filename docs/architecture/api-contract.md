@@ -31,14 +31,14 @@ The backend verifies the token on every request via `firebase-admin` (`verifyIdT
 | --- | --- | --- | --- |
 | **Public** | None | — | `GET /api/v1/health`, `GET /api/v1/avatars/:avatarId` *(public by unguessable lowercase UUIDv4 so native `<img src>` and Firebase Hosting CDN caching work without auth headers)* |
 | **Authenticated (Unverified Allowed)** | Valid Firebase ID token | `401 UNAUTHENTICATED` | `GET /api/v1/me`, `PATCH /api/v1/me`, `PUT /api/v1/me/avatar`, `DELETE /api/v1/me/avatar` (lets unverified Email/Password users view verification state and update locale/profile/avatar per `PR-1`, `A-12`) |
-| **Authenticated + Email-Verified** | Valid Firebase ID token **and** `email_verified === true` | `401 UNAUTHENTICATED` if missing/invalid/expired; `403 EMAIL_NOT_VERIFIED` if unverified | All group, invite, member, exclusion, draw, wishlist, and anonymous Q&A endpoints (`PR-1`, `A-12`, `A-17`) |
+| **Authenticated + Email-Verified** | Valid Firebase ID token **and** `email_verified === true` | `401 UNAUTHENTICATED` if missing/invalid/expired; `403 EMAIL_NOT_VERIFIED` if unverified | All group, invite, member, exclusion, draw, wishlist (including strictly private wishlist item photo upload/delete/read endpoints — NEVER public), and anonymous Q&A endpoints (`PR-1`, `A-12`, `A-17`) |
 
 Role checks (`ADMIN` vs `MEMBER`, `isParticipating`, and Q&A thread participation) are resolved server-side from persisted Firestore state using the verified `uid`:
 - Authenticated, verified callers lacking required role/permission receive `403 FORBIDDEN`.
 - Callers requesting a non-existent resource (or an opaque Q&A `threadId` they do not belong to) receive `404 NOT_FOUND` so resource existence cannot be enumerated.
 
 ### 1.3 Content-Type, Encoding & Data Formats
-- **Content-Type:** `application/json; charset=utf-8` for all JSON request and response bodies (`204 No Content` responses carry no body). `DELETE` endpoints that accept a confirmation payload (`DELETE /groups/:groupId`, `DELETE /groups/:groupId/members/:memberUid`) require `Content-Type: application/json` when a body is sent. Binary avatar endpoints use raw image media types: `PUT /api/v1/me/avatar` accepts strictly `image/jpeg`, `image/png`, or `image/webp` request bodies (`<= 5 MiB`) and returns JSON; `GET /api/v1/avatars/:avatarId` returns raw `image/webp` bytes on `200 OK` (and JSON error envelopes on `404`/`5xx`).
+- **Content-Type:** `application/json; charset=utf-8` for all JSON request and response bodies (`204 No Content` responses carry no body). `DELETE` endpoints that accept a confirmation payload (`DELETE /groups/:groupId`, `DELETE /groups/:groupId/members/:memberUid`) require `Content-Type: application/json` when a body is sent. Binary media endpoints use raw image media types: `PUT /api/v1/me/avatar` (`<= 5 MiB`) and `POST /api/v1/groups/:groupId/wishlists/me/items/:itemId/photos` (`<= 10 MiB`) accept strictly `image/jpeg`, `image/png`, or `image/webp` request bodies and return JSON; `GET /api/v1/avatars/:avatarId` and `GET /api/v1/groups/:groupId/wishlists/:ownerUid/photos/:photoId` return raw `image/webp` bytes on `200 OK` (and JSON error envelopes on `4xx`/`5xx`).
 - **Encoding:** Full UTF-8 Unicode across all strings (`en`, `ru`, and future locales).
 - **Timestamps:** ISO 8601 UTC strings (`YYYY-MM-DDTHH:mm:ss.sssZ`, e.g., `2026-12-10T20:54:36.000Z`).
 - **Calendar Dates:** ISO 8601 date strings (`YYYY-MM-DD`, e.g., `2026-12-25`).
@@ -78,8 +78,8 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
 | `UNAUTHENTICATED` | `401` | Missing, malformed, expired, or invalid Firebase ID token (including unauthenticated `GET /invites/:token` and `POST /invites/code/*` per `A-17`). |
 | `EMAIL_NOT_VERIFIED` | `403` | Valid Firebase ID token, but `email_verified !== true` on an endpoint requiring email verification (`PR-1`, `A-12`). |
 | `FORBIDDEN` | `403` | Verified caller lacks required group membership, `ADMIN` role, participation eligibility, or thread/wishlist ownership. |
-| `NOT_FOUND` | `404` | Group, member, exclusion, invite token, invite code, uploaded avatar (`GET /api/v1/avatars/:avatarId`), active assignment (e.g., non-participating Admin), or authorized Q&A thread not found. |
-| `VALIDATION_ERROR` | `400` | Request body, path, or query failed Zod schema validation (invalid URL scheme, missing `confirmDelete`/`confirmRedraw`, self-exclusion, non-participating member in exclusion, etc.). |
+| `NOT_FOUND` | `404` | Group, member, exclusion, invite token, invite code, uploaded avatar (`GET /api/v1/avatars/:avatarId`), wishlist item or photo (including unauthorized private wishlist photo reads to prevent existence probing), active assignment (e.g., non-participating Admin), or authorized Q&A thread not found. |
+| `VALIDATION_ERROR` | `400` | Request body, path, or query failed Zod schema validation (invalid URL scheme, missing `confirmDelete`/`confirmRedraw`, self-exclusion, non-participating member in exclusion, unknown `photoIds` (`errors.wishlistPhotoNotFound`), duplicate `photoIds` within an item (`errors.wishlistPhotoDuplicateId`), item photo limit reached (`errors.wishlistPhotoLimitReached`), or invalid/corrupt image bytes (`errors.avatarInvalidImage` / `errors.wishlistPhotoInvalidImage`)). |
 | `CONFLICT` | `409` | Lifecycle state or uniqueness conflict (e.g., `/draw` on `DRAWN` group, `/redraw` on `OPEN` group, `/leave` post-draw or by Admin, duplicate exclusion, missing `confirmRedrawRequired: true` on post-draw adjustment, `GET /my-assignment` when not `DRAWN`/`ARCHIVED`-from-`DRAWN`, or `POST /qa/threads/:threadId/messages` when `group.status === "REDRAW_REQUIRED"`). |
 | `DRAW_INFEASIBLE` | `422` | Participating roster size meets minimum, but configured exclusion rules leave zero valid derangements (`PR-4`, `PR-5`). |
 | `MIN_PARTICIPANTS_NOT_MET` | `422` | Fewer than `MIN_PARTICIPANTS_FOR_DRAW` (`3`) participating members exist when running draw or re-draw (`A-1`). |
@@ -87,11 +87,11 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
 | `INVITE_DISABLED` | `409` | Invite link/code joining or invite email sending attempted while `inviteEnabled === false` or group is `DRAWN` (`A-3`). |
 | `INVITE_EMAIL_LIMIT_REACHED` | `409` | Requested Admin invite email batch would exceed `MAX_INVITE_EMAILS_PER_GROUP` (`A-18`). Includes `details: { cap, sentCount, requestedCount }`. |
 | `GROUP_ARCHIVED` | `409` | Mutation attempted on a group in read-only `ARCHIVED` state (`A-16`). |
-| `PAYLOAD_TOO_LARGE` | `413` | Request body exceeds the route's size limit (e.g., `PUT /api/v1/me/avatar` upload exceeding `MAX_AVATAR_UPLOAD_BYTES` = `5 MiB`, returning `errors.avatarTooLarge`). |
-| `UNSUPPORTED_MEDIA_TYPE` | `415` | Missing or unsupported `Content-Type` header (e.g., `PUT /api/v1/me/avatar` sent with anything other than `image/jpeg`, `image/png`, or `image/webp`, returning `errors.avatarUnsupportedType`). |
-| `RATE_LIMITED` | `429` | Caller exceeded sliding-window rate limit (avatar uploads, invite emails, wishlist reminders, invite token/code lookup or join, Q&A messaging, or API burst). Includes `Retry-After` header. |
+| `PAYLOAD_TOO_LARGE` | `413` | Request body exceeds the route's size limit (e.g., `PUT /api/v1/me/avatar` exceeding `MAX_AVATAR_UPLOAD_BYTES` = `5 MiB` returning `errors.avatarTooLarge`, or `POST /wishlists/me/items/:itemId/photos` exceeding `MAX_WISHLIST_PHOTO_UPLOAD_BYTES` = `10 MiB` returning `errors.wishlistPhotoTooLarge`). |
+| `UNSUPPORTED_MEDIA_TYPE` | `415` | Missing or unsupported `Content-Type` header (e.g., avatar or wishlist photo upload sent with anything other than `image/jpeg`, `image/png`, or `image/webp`, returning `errors.avatarUnsupportedType` or `errors.wishlistPhotoUnsupportedType`). |
+| `RATE_LIMITED` | `429` | Caller exceeded sliding-window rate limit (avatar uploads, wishlist item photo uploads, invite emails, wishlist reminders, invite token/code lookup or join, Q&A messaging, or API burst). Includes `Retry-After` header. |
 | `WISHLIST_REMINDER_COOLDOWN` | `429` | Admin attempted `POST /api/v1/groups/:groupId/wishlists/reminders` before the group's 24-hour (`WISHLIST_REMINDER_COOLDOWN_MS`) cooldown elapsed (Feature `010`). Includes `Retry-After` header and `details: { nextAvailableAt }`. |
-| `INTERNAL_ERROR` | `500 / 503` | Unexpected server failure (`500`, sanitized; zero internal details or PII), or `503` for fail-closed unconfigured internal job authentication (`POST /internal/jobs/flush-wishlist-digests`) or unconfigured avatar storage bucket (`PUT /api/v1/me/avatar` when `FIREBASE_STORAGE_BUCKET` is unset, `errors.avatarStorageNotConfigured`). |
+| `INTERNAL_ERROR` | `500 / 503` | Unexpected server failure (`500`, sanitized; zero internal details or PII), or `503` for fail-closed unconfigured internal job authentication (`POST /internal/jobs/flush-wishlist-digests`) or unconfigured storage bucket (`PUT /api/v1/me/avatar` returning `errors.avatarStorageNotConfigured`, or `POST /wishlists/me/items/:itemId/photos` returning `errors.wishlistPhotoStorageNotConfigured`). |
 
 ### 1.6 Caching & Security Headers
 - **Default on all authenticated responses:** `Cache-Control: private, no-cache` (including `GET/PATCH /api/v1/me`, `PUT/DELETE /api/v1/me/avatar`).
@@ -106,18 +106,22 @@ All `4xx` and `5xx` responses return a uniform JSON envelope:
   - `GET /api/v1/invites/:token`
   - `POST /api/v1/invites/code/preview`
   - `PATCH /api/v1/groups/:groupId/invite` *(emitted unconditionally for defense-in-depth, and mandatory when regenerating a previously revoked token and code)*
+  - **Mandatory `Cache-Control: private, no-store` on all wishlist item photo endpoints (Feature `011`, NEVER public or CDN-cached):**
+    - `POST /api/v1/groups/:groupId/wishlists/me/items/:itemId/photos`
+    - `DELETE /api/v1/groups/:groupId/wishlists/me/items/:itemId/photos/:photoId`
+    - `GET /api/v1/groups/:groupId/wishlists/:ownerUid/photos/:photoId` *(also emits `Content-Security-Policy: default-src 'none'; sandbox` on `200 OK` `image/webp`)*
   - *(Defense-in-depth)* `Cache-Control: no-store` is also emitted on `GET /api/v1/groups/:groupId/exclusions`, `GET /api/v1/groups/:groupId/wishlists`, `PUT /api/v1/groups/:groupId/wishlists/me`, `POST /api/v1/groups/:groupId/wishlists/reminders`, `POST /api/v1/groups`, `POST /api/v1/groups/:groupId/invite/rotate`, `POST /api/v1/groups/:groupId/invite/emails`, `PATCH /api/v1/groups/:groupId/members/:memberUid/label`, and `POST /internal/jobs/flush-wishlist-digests`.
 - **Security Headers on all responses:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
 
 ### 1.7 Rate Limiting & Named Bounds
 All numeric bounds are defined as named constants in `@ssanta/shared` or backend config (never magic numbers):
 - `MIN_PARTICIPANTS_FOR_DRAW = 3` (`A-1`), `MAX_GROUP_MEMBERS = 100`, `MAX_MEMBER_ADMIN_LABEL_LENGTH = 60` (Feature `009`), `MAX_EXCLUSIONS_PER_GROUP = 250`, `MAX_BUDGET_AMOUNT = 1_000_000_000`
-- `MAX_WISHLIST_ITEMS = 50`, `MAX_WISHLIST_ITEM_TITLE_LENGTH = 160`, `MAX_WISHLIST_ITEM_URL_LENGTH = 2048`, `MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000`
+- `MAX_WISHLIST_ITEMS = 50`, `MAX_WISHLIST_ITEM_TITLE_LENGTH = 160`, `MAX_WISHLIST_ITEM_URL_LENGTH = 2048`, `MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000`, `MAX_WISHLIST_ITEM_PHOTOS = 10`, `MAX_WISHLIST_PHOTO_UPLOAD_BYTES = 10_485_760` (`10 * 1024 * 1024` bytes / 10 MiB), `WISHLIST_PHOTO_MAX_DIMENSION_PX = 1600`, `WISHLIST_PHOTO_OUTPUT_WEBP_QUALITY = 80`, `WISHLIST_PHOTO_MAX_INPUT_PIXELS = 25_000_000`, `WISHLIST_PHOTO_ALLOWED_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp']`
 - `MAX_QA_MESSAGE_LENGTH = 2000`, `DEFAULT_QA_PAGE_SIZE = 50`, `MAX_QA_PAGE_SIZE = 100`, `MAX_QA_CURSOR_LENGTH = 256`
 - `INVITE_CODE_LENGTH = 8`, `INVITE_CODE_SEGMENT_LENGTH = 4`, `INVITE_CODE_SEPARATOR = '-'`, `INVITE_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ'`, `MAX_INVITE_CODE_INPUT_LENGTH = 32`, `MAX_INVITE_CODE_GENERATION_ATTEMPTS = 5`
 - `MAX_INVITE_EMAILS_PER_GROUP = 100` (per-group lifetime cap, `A-18`), `MAX_INVITE_EMAILS_PER_REQUEST = 20` (per-request batch cap, checked before deduplication), `MAX_EMAIL_LENGTH = 254`, `MAX_WISHLIST_DIGEST_SWEEP_BATCH = 50`, `WISHLIST_REMINDER_COOLDOWN_HOURS = 24`, `WISHLIST_REMINDER_COOLDOWN_MS = 86_400_000` (24-hour per-group reminder cooldown, Feature `010`), and `EMAIL_DISPATCH_CONCURRENCY = 5`
 - `MAX_AVATAR_UPLOAD_BYTES = 5_242_880` (`5 * 1024 * 1024` bytes / 5 MiB), `AVATAR_OUTPUT_SIZE_PX = 256`, `AVATAR_OUTPUT_WEBP_QUALITY = 82`, `AVATAR_MAX_INPUT_PIXELS = 16_777_216` (`4096 * 4096`), `AVATAR_CACHE_MAX_AGE_SECONDS = 31_536_000` (1 year, immutable), `AVATAR_ALLOWED_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp']`
-- Sliding-window rate limits enforced on `PUT /api/v1/me/avatar` (`AVATAR_UPLOAD_RATE_LIMIT_MAX = 10` per `AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /groups/:groupId/invite/emails` (`INVITE_EMAILS_RATE_LIMIT_MAX = 5` per `INVITE_EMAILS_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per Admin/group), `POST /groups/:groupId/wishlists/reminders` (`WISHLIST_REMINDER_RATE_LIMIT_MAX = 5` per `WISHLIST_REMINDER_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per Admin/group), `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages` (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), returning `429 RATE_LIMITED` with `Retry-After`.
+- Sliding-window rate limits enforced on `PUT /api/v1/me/avatar` (`AVATAR_UPLOAD_RATE_LIMIT_MAX = 10` per `AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /api/v1/groups/:groupId/wishlists/me/items/:itemId/photos` (`WISHLIST_PHOTO_UPLOAD_RATE_LIMIT_MAX = 60` per `WISHLIST_PHOTO_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /groups/:groupId/invite/emails` (`INVITE_EMAILS_RATE_LIMIT_MAX = 5` per `INVITE_EMAILS_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per Admin/group), `POST /groups/:groupId/wishlists/reminders` (`WISHLIST_REMINDER_RATE_LIMIT_MAX = 5` per `WISHLIST_REMINDER_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per Admin/group), `GET/POST /invites/:token*`, `POST /invites/code/preview` (`INVITE_CODE_PREVIEW_RATE_LIMIT_MAX = 10` per `INVITE_CODE_PREVIEW_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), `POST /invites/code/join` (`INVITE_CODE_JOIN_RATE_LIMIT_MAX = 5` per `INVITE_CODE_JOIN_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), and `POST /groups/:groupId/qa/threads/:threadId/messages` (`QA_MESSAGE_RATE_LIMIT_MAX = 30` per `QA_MESSAGE_RATE_LIMIT_WINDOW_MS = 600_000` ms / 10 min per UID), returning `429 RATE_LIMITED` with `Retry-After`.
 
 ---
 
@@ -150,6 +154,12 @@ interface FeasibilitySummary {
   diagnostic?: DrawFeasibilityDiagnostic | null;
 }
 
+interface WishlistItemPhoto {
+  id: string;                 // lowercase UUIDv4 (storagePath is strictly server-only)
+  width: number;              // integer 1..WISHLIST_PHOTO_MAX_DIMENSION_PX (1600)
+  height: number;             // integer 1..WISHLIST_PHOTO_MAX_DIMENSION_PX (1600)
+}
+
 interface WishlistItem {
   id: string;
   title: string;              // trimmed 1..160 chars
@@ -157,6 +167,7 @@ interface WishlistItem {
   notes: string | null;       // trimmed 1..MAX_WISHLIST_ITEM_NOTES_LENGTH (1000) chars, or null (empty/whitespace-only normalized to null)
   approxPrice: number | null; // strictly positive (> 0), <= MAX_BUDGET_AMOUNT, max 2 decimal places, or null
   currency: string | null;    // ISO 4217 uppercase 3-letter code (/^[A-Z]{3}$/), or null
+  photos: WishlistItemPhoto[]; // 0..MAX_WISHLIST_ITEM_PHOTOS (10); legacy items default to []
 }
 ```
 
@@ -499,7 +510,7 @@ Permanently and irreversibly delete the group and all associated data (membershi
   *(Omitting `confirmDelete` or passing `false` returns `400 VALIDATION_ERROR`.)*
 - **Response (`204 No Content`):** Empty body.
 - **Status Codes:** `204`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
-- **Secrecy Notes:** Deletes all sensitive subcollections atomically/completely so no orphaned assignments or Q&A messages remain.
+- **Secrecy Notes:** Deletes all sensitive subcollections atomically/completely so no orphaned assignments or Q&A messages remain, and best-effort deletes GCS prefix `wishlist-photos/{groupId}/` post-commit (Feature `011`).
 
 ---
 
@@ -738,7 +749,7 @@ Participating non-Admin member leaves a group strictly prior to the draw (`A-9`)
 - **Request Body:** None (or `{}`).
 - **Behavior:**
   - Allowed strictly when `status === "OPEN"`. Returns `409 GROUP_ARCHIVED` if `ARCHIVED`, or `409 CONFLICT` if `DRAWN` / `REDRAW_REQUIRED` (instructing the user to contact the Admin).
-  - Atomically deletes the membership, all exclusion rules referencing the caller (`PR-4`, `A-9`), and the caller's per-group wishlist.
+  - Atomically deletes the membership, all exclusion rules referencing the caller (`PR-4`, `A-9`), and the caller's per-group wishlist, then best-effort deletes GCS prefix `wishlist-photos/{groupId}/{callerUid}/` post-commit (Feature `011`).
 - **Response (`204 No Content`):** Empty body.
 - **Status Codes:** `204`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `409 GROUP_ARCHIVED`.
 
@@ -755,7 +766,7 @@ Admin removes a member from the group (`PR-3`, `PR-4`, `A-9`).
   - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`.
   - Rejects self-removal (`memberUid === caller.uid`) with `400 VALIDATION_ERROR`.
   - When `status === "DRAWN"`: requires `confirmRedrawRequired === true` (otherwise `409 CONFLICT` with `errors.redrawConfirmationRequired`), transitions `status` to `"REDRAW_REQUIRED"`, marks `draws/{activeDrawId}` `"INVALIDATED"`, cancels **all** `PENDING` `wishlistDigests` for `activeDrawId`, appends `DRAW_INVALIDATED`, and pauses active Q&A threads.
-  - Atomically removes `memberUid`, decrements `memberCount`, deletes all exclusions referencing `memberUid` (`PR-4`), and deletes their per-group wishlist.
+  - Atomically removes `memberUid`, decrements `memberCount`, deletes all exclusions referencing `memberUid` (`PR-4`), and deletes their per-group wishlist, then best-effort deletes GCS prefix `wishlist-photos/{groupId}/{memberUid}/` post-commit (Feature `011`).
 - **Response (`200 OK`):**
   ```json
   {
@@ -820,7 +831,7 @@ Toggle whether the group Admin participates in the Secret Santa draw (`PR-3`, `A
   - Rejects `ARCHIVED` with `409 GROUP_ARCHIVED`.
   - Idempotent `200 OK` if `isParticipating` already equals the current setting.
   - If changing on a `DRAWN` group: atomically transitions `status` to `"REDRAW_REQUIRED"`, marks `draws/{activeDrawId}` `"INVALIDATED"`, cancels **all** `PENDING` `wishlistDigests` for `activeDrawId`, appends `DRAW_INVALIDATED`, and pauses active Q&A threads.
-  - Switching `true -> false`: atomically deletes all exclusion rules referencing the Admin (`PR-4`) and hides the Admin's draft wishlist from all group visibility while preserving it privately if they toggle back to `true` (`A-6`).
+  - Switching `true -> false`: atomically deletes all exclusion rules referencing the Admin (`PR-4`) and hides the Admin's draft wishlist and attached photos from all group visibility while preserving them privately if they toggle back to `true` (`A-6`).
 - **Response (`200 OK`):**
   ```json
   {
@@ -1078,7 +1089,14 @@ Fetch the caller's own per-group wishlist (if participating) and all other membe
           "url": "https://example.com/kettle",
           "notes": "Matte black preferred",
           "approxPrice": 45,
-          "currency": "USD"
+          "currency": "USD",
+          "photos": [
+            {
+              "id": "550e8400-e29b-41d4-a716-446655440000",
+              "width": 1200,
+              "height": 900
+            }
+          ]
         }
       ],
       "updatedAt": "2026-12-03T14:20:00.000Z"
@@ -1100,7 +1118,8 @@ Fetch the caller's own per-group wishlist (if participating) and all other membe
             "url": null,
             "notes": "Forest green or navy",
             "approxPrice": 35,
-            "currency": "USD"
+            "currency": "USD",
+            "photos": []
           }
         ],
         "updatedAt": "2026-12-04T09:15:00.000Z"
@@ -1127,7 +1146,8 @@ Create or replace the caller's own per-group wishlist (`PR-6`, `A-2`).
         "url": "https://example.com/kettle",
         "notes": "Matte black preferred",
         "approxPrice": 45,
-        "currency": "USD"
+        "currency": "USD",
+        "photoIds": ["550e8400-e29b-41d4-a716-446655440000"]
       }
     ]
   }
@@ -1139,17 +1159,91 @@ Create or replace the caller's own per-group wishlist (`PR-6`, `A-2`).
     - `notes`: optional trimmed string (`1..MAX_WISHLIST_ITEM_NOTES_LENGTH` = `1000` chars) or `null` (empty or whitespace-only input is normalized to `null`).
     - `approxPrice`: optional strictly positive finite decimal (`> 0`, `<= MAX_BUDGET_AMOUNT`, max 2 decimal places) or `null`.
     - `currency`: optional ISO 4217 uppercase 3-letter code (`/^[A-Z]{3}$/`) or `null` (empty or whitespace-only input is trimmed and normalized to `null`; non-empty invalid strings are rejected with `400 VALIDATION_ERROR` and `errors.wishlistItemCurrencyInvalid`). `approxPrice !== null && currency === null` is valid (inherits `group.budgetCurrency` or renders as plain decimal); `approxPrice === null && currency !== null` is rejected with `400 VALIDATION_ERROR`.
+    - `photoIds`: optional array of `0..MAX_WISHLIST_ITEM_PHOTOS` (`10`) unique lowercase UUIDv4 strings (`WishlistPhotoIdSchema`, Feature `011`):
+      - Duplicate `photoId` values within the same item -> fails Zod validation with `400 VALIDATION_ERROR` (`errors.wishlistPhotoDuplicateId`).
+      - Existing item + omitted `photoIds` -> preserves existing `photos` unchanged.
+      - Existing item + provided `photoIds` -> retains strictly matching existing photos in the requested order; any unknown `photoId` (not already attached to that item) fails with `400 VALIDATION_ERROR` (`errors.wishlistPhotoNotFound`); dropped photos are best-effort deleted from GCS post-commit.
+      - New item + non-empty `photoIds` -> fails with `400 VALIDATION_ERROR` (`errors.wishlistPhotoNotFound`).
     - `id` & Timestamp Preservation: whenever an incoming `item.id` matches an existing item in `wishlists/{uid}.items`, the backend preserves that item's existing `createdAt` and updates its `updatedAt` when the item's fields changed; for newly added items (omitted `id` or unrecognized entry), the backend generates a fresh opaque UUIDv4 `id` and fresh `createdAt`/`updatedAt` timestamps.
 - **Behavior:**
   - Rejected with `409 GROUP_ARCHIVED` if `status === "ARCHIVED"`.
   - Allowed in `OPEN`, `DRAWN`, and `REDRAW_REQUIRED`.
   - **Empty-Wishlist Blocking & Unpublish Invariant (Feature `010`):**
     - Submitting `items: []` when the caller has **no existing wishlist items** (no wishlist document or only a legacy 0-item document) is rejected with `400 VALIDATION_ERROR` (`messageKey: "errors.wishlistEmptyNotAllowed"`, `details: { fields: [{ path: "items", messageKey: "errors.wishlistEmptyNotAllowed" }] }`).
-    - Submitting `items: []` when the caller has an existing non-empty wishlist (removing the last item) **atomically deletes** `groups/{groupId}/wishlists/{uid}` and cancels any `PENDING` `wishlistDigests/{drawId}_{uid}` document (returning `200 OK` with `items: []`, which subsequent `GET /wishlists` reads as `ownWishlist: null` and `GET /groups/:groupId` reflects as `hasWishlist: false` for the Admin).
-  - When `status === "DRAWN"`, `items.length > 0`, and the normalized `items` list actually changed (added, edited, removed, or reordered items; visibility-only toggles do not queue redundant alerts), atomically schedules or extends a debounced `PENDING` `wishlistDigests/{drawId}_{gifteeUid}` record (`A-7`) for the caller's assigned Secret Santa (honoring the Santa's `notificationPrefs.wishlistUpdates`).
-- **Response (`200 OK`):** Updated `ownWishlist` DTO (`items: []` when removing the last item deleted the document).
+    - Submitting `items: []` when the caller has an existing non-empty wishlist (removing the last item) **atomically deletes** `groups/{groupId}/wishlists/{uid}` and cancels any `PENDING` `wishlistDigests/{drawId}_{uid}` document (returning `200 OK` with `items: []`, which subsequent `GET /wishlists` reads as `ownWishlist: null` and `GET /groups/:groupId` reflects as `hasWishlist: false` for the Admin), then best-effort deletes all attached GCS photo objects post-commit.
+  - Any photo objects dropped via `photoIds` or belonging to removed items are best-effort deleted from GCS post-commit without failing `200 OK`.
+  - When `status === "DRAWN"`, `items.length > 0`, and the normalized `items` list actually changed (added, edited, removed, reordered items, or photo changes; visibility-only toggles do not queue redundant alerts), atomically schedules or extends a debounced `PENDING` `wishlistDigests/{drawId}_{gifteeUid}` record (`A-7`) for the caller's assigned Secret Santa (honoring the Santa's `notificationPrefs.wishlistUpdates`).
+- **Response (`200 OK`):** Updated `ownWishlist` DTO (`items[].photos: { id, width, height }[]`, or `items: []` when removing the last item deleted the document).
 - **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
-- **Secrecy Notes:** Response never indicates who the caller's Secret Santa is or whether an email digest was scheduled.
+- **Secrecy Notes:** Response never indicates who the caller's Secret Santa is or whether an email digest was scheduled, and never exposes internal `storagePath`.
+
+#### `POST /api/v1/groups/:groupId/wishlists/me/items/:itemId/photos`
+Upload and attach a normalized WebP photo to an existing item in the caller's own per-group wishlist (Feature `011`, `PR-6`).
+- **Auth / Role:** Authenticated + Email-Verified + Participating Group Member (`403 FORBIDDEN` for non-members or non-participating Admin per `A-6`).
+- **Cache-Control:** **`Cache-Control: private, no-store`** (mandatory).
+- **Pre-Buffering Gate Order & Rate Limit:** Enforced before buffering the `10 MiB` body so rejected requests do not allocate memory or burn quota unnecessarily:
+  1. `onRequest` Firebase Auth + email verification (`401 UNAUTHENTICATED` / `403 EMAIL_NOT_VERIFIED`).
+  2. `preParsing` storage availability (`503` `INTERNAL_ERROR` / `errors.wishlistPhotoStorageNotConfigured` if `FIREBASE_STORAGE_BUCKET` is unset).
+  3. `preParsing` explicit `Content-Type` allowlist (`image/jpeg`, `image/png`, or `image/webp`, stripping optional `; parameters`; any other/missing MIME returns `415 UNSUPPORTED_MEDIA_TYPE` / `errors.wishlistPhotoUnsupportedType`).
+  4. `preParsing` explicit `Content-Length` check (`> MAX_WISHLIST_PHOTO_UPLOAD_BYTES` = `10 MiB` returns `413 PAYLOAD_TOO_LARGE` / `errors.wishlistPhotoTooLarge`; chunked bodies remain bounded by the route-scoped `10 MiB` parser limit).
+  5. `preParsing` per-UID sliding-window rate limit of **`60` uploads / `10` minutes** (`WISHLIST_PHOTO_UPLOAD_RATE_LIMIT_MAX = 60` per `WISHLIST_PHOTO_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000` ms); exceeding returns `429 RATE_LIMITED` with `Retry-After` and `details.retryAfterSeconds`.
+- **Request Headers & Body:**
+  - `Content-Type`: strictly `image/jpeg`, `image/png`, or `image/webp`.
+  - Raw binary image bytes `<= 10 MiB`.
+- **Behavior:**
+  - Runs a lightweight pre-check **before** empty-buffer validation, `sharp` decoding, and GCS upload — verifying group existence (`404 NOT_FOUND`), caller membership and participation (`403 FORBIDDEN`), non-`ARCHIVED` group status (`409 GROUP_ARCHIVED`), target `:itemId` ownership/existence (`404 NOT_FOUND`), and `item.photos.length < 10` (`400 VALIDATION_ERROR` / `errors.wishlistPhotoLimitReached`) — so invalid callers/states fail fast without spending CPU or GCS writes, then re-checks every invariant atomically inside the Firestore transaction below.
+  - Decodes and validates real image bytes server-side via `sharp` (`sharp.cache(false)`, `sharp.concurrency(1)`): rejects empty buffers, non-allowlisted real formats (`jpeg | png | webp`), and input pixels `> 25_000_000` with `400 VALIDATION_ERROR` (`errors.wishlistPhotoInvalidImage`), applies EXIF auto-orientation, resizes preserving aspect ratio (`fit: "inside"`, `withoutEnlargement: true`, max `WISHLIST_PHOTO_MAX_DIMENSION_PX = 1600px` long edge), encodes static WebP (`quality: 80`), and strips all EXIF/GPS/camera metadata.
+  - Mints a lowercase UUIDv4 `photoId`, uploads `wishlist-photos/{groupId}/{ownerUid}/{photoId}.webp` to private GCS **first**, then runs an atomic Firestore transaction re-verifying group not `ARCHIVED` (`409 GROUP_ARCHIVED`), caller is participating member (`403 FORBIDDEN`), target `:itemId` exists (`404 NOT_FOUND`), and `item.photos.length < 10` (`400 VALIDATION_ERROR` / `errors.wishlistPhotoLimitReached`), appending the photo record and scheduling/extending the 15-min `wishlistDigests` debounce when `group.status === "DRAWN"`.
+  - If the Firestore transaction fails, best-effort deletes the newly uploaded orphaned GCS object before returning the error.
+- **Response (`201 Created`):**
+  ```json
+  {
+    "photo": {
+      "id": "550e8400-e29b-41d4-a716-446655440000",
+      "width": 1200,
+      "height": 900
+    },
+    "wishlist": { "...OwnWishlist..." }
+  }
+  ```
+- **Status Codes:** `201`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`, `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`, `429 RATE_LIMITED`, `503` (storage unconfigured).
+- **Secrecy Notes:** Strips all EXIF/GPS metadata; internal `storagePath` and raw image bytes are never returned or logged.
+
+#### `DELETE /api/v1/groups/:groupId/wishlists/me/items/:itemId/photos/:photoId`
+Remove a single attached photo from an item in the caller's own per-group wishlist (Feature `011`, `PR-6`).
+- **Auth / Role:** Authenticated + Email-Verified + Participating Group Member (`403 FORBIDDEN` for non-members or non-participating Admin).
+- **Cache-Control:** **`Cache-Control: private, no-store`** (mandatory).
+- **Request Body:** None.
+- **Behavior:**
+  - Atomically verifies group not `ARCHIVED` (`409 GROUP_ARCHIVED`), caller is participating member (`403 FORBIDDEN`), and target `:itemId` and `:photoId` exist (`404 NOT_FOUND` if either is missing), removes the photo record from the item, and queues/extends the 15-min `wishlistDigests` debounce when `group.status === "DRAWN"`.
+  - Best-effort deletes the removed GCS object post-commit without failing `200 OK`.
+- **Response (`200 OK`):** `{ "wishlist": OwnWishlist }`.
+- **Status Codes:** `200`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 GROUP_ARCHIVED`.
+- **Secrecy Notes:** Never returns internal `storagePath` or discloses Secret Santa identity.
+
+#### `GET /api/v1/groups/:groupId/wishlists/:ownerUid/photos/:photoId`
+Stream a private normalized WebP wishlist item photo after enforcing full wishlist visibility authorization (Feature `011`, `PR-6`, `A-6`).
+- **Path-Parameter Validation:**
+  - Invalid `:groupId` or `:ownerUid` (failing `FirestoreDocIdSchema`) returns `400 VALIDATION_ERROR`.
+  - Invalid `:photoId` (failing untrimmed `WishlistPhotoIdSchema`) immediately returns `404 NOT_FOUND` (`Cache-Control: no-store`) without touching Firestore or GCS.
+- **Auth / Role:** **Authenticated + Email-Verified + Authorized Group Member** (strictly private — **NEVER** public or CDN-cached).
+  - Non-members of `:groupId` receive `403 FORBIDDEN`.
+  - Enforces the **exact same authorization matrix** as `GET /api/v1/groups/:groupId/wishlists`:
+    - Owner (`callerUid === ownerUid`) while `owner.isParticipating === true`: allowed.
+    - Non-participating owner (`owner.isParticipating === false`): denied (`404 NOT_FOUND`) to all readers (including the non-participating Admin's preserved draft).
+    - `visibility === "EVERYONE"` (owner participating): allowed for all group members.
+    - `visibility === "SANTA_ONLY"` (owner participating): allowed **strictly** for the owner OR their active assigned Secret Santa (`group.status === "DRAWN"` or `ARCHIVED` from `DRAWN` with active `assignments/{callerUid}.receiverUid === ownerUid`). **Zero Admin bypass** — even after `POST /draw/disclose`.
+  - Unauthorized group members, invalid `:photoId` (`WishlistPhotoIdSchema`), unconfigured storage, or missing wishlist/photo all uniformly return **`404 NOT_FOUND`** (`Cache-Control: no-store`) to prevent photo existence probing.
+- **Response (`200 OK`):** Raw `image/webp` bytes with mandatory headers:
+  - `Content-Type: image/webp`
+  - `Cache-Control: private, no-store`
+  - `Content-Security-Policy: default-src 'none'; sandbox`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+- **Status Codes:** `200`, `400 VALIDATION_ERROR` *(invalid `:groupId` or `:ownerUid`)*, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN` *(non-member)*, `404 NOT_FOUND` *(invalid `:photoId`, unauthorized, missing, or unconfigured storage)*.
+- **Secrecy Notes:** Strictly private (`Cache-Control: private, no-store`); never leaks `SANTA_ONLY` photo existence or internal `storagePath`.
+
+> **Wishlist Photo i18n Error Keys (`@ssanta/shared`):** `errors.wishlistPhotoNotFound`, `errors.wishlistPhotoDuplicateId`, `errors.wishlistPhotoLimitReached`, `errors.wishlistPhotoTooLarge`, `errors.wishlistPhotoUnsupportedType`, `errors.wishlistPhotoInvalidImage`, `errors.wishlistPhotoStorageNotConfigured`.
 
 #### `POST /api/v1/groups/:groupId/wishlists/reminders`
 Send a localized email reminder (`WISHLIST_REMINDER`) to all participating group members who do not currently have a non-empty wishlist, subject to a strict 24-hour per-group cooldown (Feature `010`, `PR-6`, `PR-8`).
@@ -1350,9 +1444,10 @@ Every endpoint implementation in Milestones `M2`–`M7` **MUST** ship with autom
 | **T-11** | M4 | `GET /groups/:groupId/wishlists`, `PUT /groups/:groupId/wishlists/me` | (a) Other member or non-Santa Admin (even post-`disclose`) querying `SANTA_ONLY` wishlist; (b) Non-owner pre-draw or in `REDRAW_REQUIRED`; (c) Assigned Santa in `DRAWN`; (d) Non-participating Admin editing or viewing hidden draft | `SANTA_ONLY` omitted for (a)/(b); returned only for (c); `403 FORBIDDEN` on `PUT` for non-participating Admin | Server strips unauthorized `SANTA_ONLY` wishlists completely; Re-Draw atomically transfers `SANTA_ONLY` access and cancels prior pending debounced digests (`PR-6`, `A-6`, `A-7`). |
 | **T-12** | M4 | `GET /qa/threads`, `GET/POST /qa/threads/:threadId/messages` | (a) Giftee reading `asGiftee` thread & messages; (b) Giftee replying; (c) Third-party member, non-pair group `ADMIN`, or post-draw opted-out `ADMIN`; (d) `GET` or `POST` on prior-round thread after Re-Draw; (e) `GET /qa/threads` in `REDRAW_REQUIRED` / `POST` in `REDRAW_REQUIRED` or `ARCHIVED` | (a)/(b) `200`/`201`; (c)/(d) strictly `404 NOT_FOUND`; (e) `200` `{ asSanta: null, asGiftee: null }` on `GET /qa/threads`, `409 CONFLICT` / `409 GROUP_ARCHIVED` on `POST` | All Q&A responses set **`Cache-Control: no-store`**; zero `santaUid`/`email`/`displayName`/`avatarUrl` in Giftee DTOs or outbound email payloads; `threadId` & message `id` are opaque (`PR-7`, `A-4`, `A-6`). |
 | **T-13** | M2–M7 | All mutating endpoints when `status === "ARCHIVED"` | Group `ADMIN` and `MEMBER` | `409 GROUP_ARCHIVED` (except `POST /unarchive` & confirmed `DELETE /groups/:groupId`) | Archival enforces strict read-only state reversibly (`A-16`). |
-| **T-14** | M2–M7 | All `4xx` / `5xx` responses & backend logger spy | Invalid payloads, auth failures, simulated internal error | Standardized `{ error: { code, messageKey, details? } }` (`Cache-Control: no-store`) | Zero stack traces, zero hardcoded user-facing prose, zero PII/emails/tokens/assignments/Q&A bodies/`avatarStoragePath`/`adminLabel`/`gifteeAdminLabel`/`missingUids`/raw image bytes/unredacted `/api/v1/avatars/:id` URLs in responses or logs (`architecture-guidelines.md` §5.3). |
+| **T-14** | M2–M7 | All `4xx` / `5xx` responses & backend logger spy | Invalid payloads, auth failures, simulated internal error | Standardized `{ error: { code, messageKey, details? } }` (`Cache-Control: no-store`) | Zero stack traces, zero hardcoded user-facing prose, zero PII/emails/tokens/assignments/Q&A bodies/`avatarStoragePath`/`storagePath`/`adminLabel`/`gifteeAdminLabel`/`missingUids`/raw image bytes/unredacted `/api/v1/avatars/:id` or wishlist photo URLs in responses or logs (`architecture-guidelines.md` §5.3). |
 | **T-15** | M5 | `POST /groups/:groupId/invite/emails`, `POST /groups/:groupId/draw`, `POST /groups/:groupId/redraw`, `POST /groups/:groupId/qa/threads/:threadId/messages` | Admin sending invite emails (including undecryptable ciphertext, cap/rate-limit, partial delivery & total transport failure); Admin running draw/redraw with opted-out users & non-participating Admin; Santa/Giftee sending Q&A messages with `anonymousQa` enabled vs. disabled | `200` / `201` (even if `NotificationSender` fails on draw/redraw/Q&A); `409 INVITE_DISABLED` / `INVITE_EMAIL_LIMIT_REACHED`; `429 RATE_LIMITED`; `500` on total invite-email transport failure (with compensating quota refund) | Draw/Re-Draw emails are mandatory (`A-15`), omit non-participating Admin (`A-6`), and contain **ZERO** giftee names/UIDs; Q&A emails honor `anonymousQa`, contain **ZERO** raw message body, and omit **ALL** Santa identity fields when notifying Giftee (`PR-7`); invite emails use Admin locale, refund `inviteEmailCount` on `deliveredCount === 0` (`500`), retain conservative `inviteEmailCount` on partial delivery (`200`), and record only `{ recipientCount }` in audit logs; Pino logs contain zero recipient emails, subjects, HTML/text bodies, or invite credentials. |
 | **T-16** | M5 | `POST /internal/jobs/flush-wishlist-digests` | (a) Unconfigured internal auth; (b) Missing/invalid secret or OIDC token; (c) Authorized sweep (both empty-body/no-`Content-Type` `POST` and `Content-Type: application/json` `{}`) with due `PENDING`, future `PENDING`, stale (`REDRAW_REQUIRED`/`ARCHIVED`/superseded `drawId`), opted-out (`wishlistUpdates: false`), and overlapping second sweep | (a) `503`; (b) `401 UNAUTHENTICATED`; (c) `200 OK` (`Cache-Control: no-store`) with exact counts | Fail-closed auth enforced; both empty-body and JSON `{}` requests accepted; stale/opted-out digests atomically `CANCELLED`; due digests atomically claimed `SENT` before send (zero duplicate emails on overlapping sweeps); digest emails contain **ZERO** private wishlist item titles, URLs, notes, or prices; hashed idempotency keys & Pino logs contain zero `gifteeUid`/`digestId`/emails (`A-7`, `PR-6`, `PR-8`). |
 | **T-17** | M6 | `PUT /api/v1/me/avatar`, `DELETE /api/v1/me/avatar`, `GET /api/v1/avatars/:avatarId`, `PATCH /api/v1/me` | (a) Unauthenticated upload; (b) Unverified Email/Password user uploading JPEG/PNG/WebP; (c) Unsupported `Content-Type` (`image/svg+xml`, `image/gif`, `application/json`), payload `> 5 MiB`, spoofed/corrupt/pixel-bomb image, rate-limit exhaustion, or unconfigured bucket; (d) Replacing/removing avatar & Firestore failure rollback; (e) Public `GET /avatars/:avatarId` valid UUIDv4 vs. invalid/traversal/missing | (a) `401`; (b) `200 OK` (`Cache-Control: private, no-cache`); (c) `415 UNSUPPORTED_MEDIA_TYPE`, `413 PAYLOAD_TOO_LARGE`, `400 VALIDATION_ERROR`, `429 RATE_LIMITED` (`Retry-After`), `503`; (d) `200 OK` / orphan deleted; (e) `200 OK` `image/webp` (`Cache-Control: public, max-age=31536000, immutable`, `CSP: default-src 'none'; sandbox`) vs. `404 NOT_FOUND` (`Cache-Control: no-store`) | Output is strictly `256×256` WebP with zero EXIF/GPS metadata; zero user UID in object path or URL; internal `avatarStoragePath` is NEVER returned in any API response or written to `members` snapshots or Pino logs; replacement/removal/`PATCH` cleans up prior Storage object; Firestore failure cleans up newly uploaded orphan (`PR-1`, Feature `008`). |
 | **T-18** | M6 | `PATCH /api/v1/groups/:groupId/members/:memberUid/label`, `GET /groups/:groupId`, `GET /my-assignment`, `POST /draw/disclose`, `GET /wishlists`, `GET /qa/threads`, `POST /qa/threads/:threadId/messages`, `POST /internal/jobs/flush-wishlist-digests` | (a) Unauthenticated / unverified caller, non-Admin `MEMBER`, or non-member; (b) Group `ADMIN` targeting unknown group/member, `ARCHIVED` group, or invalid `adminLabel` (`> 60` chars, control chars, omitted key, extra `.strict()` key); (c) Group `ADMIN` setting, editing, clearing (`null` / `""` / `"   "`), or self-labeling (participating or non-participating) in `OPEN`, `DRAWN`, and `REDRAW_REQUIRED`; (d) Member updating global `displayName` via `PATCH /me`; (e) Giftee reading `asGiftee` Q&A & receiving Santa Q&A email | (a) `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`; (b) `404 NOT_FOUND`, `409 GROUP_ARCHIVED`, `400 VALIDATION_ERROR` (`errors.memberAdminLabelInvalid` / `errors.validationFailed`); (c) `200 OK` (`Cache-Control: no-store`); (d) `200 OK`; (e) `200` / `201` | Mutates strictly `members/{memberUid}` without changing `group.status`, `activeDrawId`, `drawCount`, exclusions, wishlists, Q&A, or digests and sends zero emails; idempotent no-op writes zero redundant audit events; `MEMBER_LABEL_UPDATED` audit metadata records strictly `{ hasLabel: boolean }` (zero label text); global profile fan-out preserves `adminLabel`; `adminLabel` propagates to `GroupMember`, `GifteeSummary`, `MatchGraphMember`, `WishlistOwnerSummary`, and Santa-recipient wishlist/Q&A emails while `asGiftee` DTOs, Giftee Q&A emails, draw/redraw emails, invite previews, and Pino logs contain **ZERO** Santa `adminLabel` or unredacted `adminLabel`/`gifteeAdminLabel` (`PR-2`–`PR-8`, `A-6`, `A-12`, `A-16`, Feature `009`). |
 | **T-19** | M7 | `GET /groups/:groupId`, `GET /wishlists`, `GET /my-assignment`, `PUT /wishlists/me`, `POST /groups/:groupId/wishlists/reminders` | (a) Non-Admin `MEMBER` vs. `ADMIN` fetching `GET /groups/:groupId`; (b) Participating member publishing `items: []` with no existing items vs. removing last item from existing wishlist (with active `PENDING` digest); (c) Legacy 0-item wishlist document read via `GET /wishlists`, `GET /my-assignment`, `GET /groups/:groupId`; (d) Non-Admin calling `POST /wishlists/reminders`; (e) Admin sending reminders in `ARCHIVED`, with `0` missing wishlists, within 24h cooldown, exceeding `5/10m` rate limit, or experiencing `0` delivered transport failure | (a) `200 OK` (`hasWishlist: null` and `wishlistReminder: null` for `MEMBER`; boolean `hasWishlist` on participating members and `wishlistReminder` for `ADMIN`); (b) `400 VALIDATION_ERROR` (`errors.wishlistEmptyNotAllowed`) vs. `200 OK` (deletes doc + cancels `PENDING` digest); (c) treated uniformly as no wishlist (`null` / `hasWishlist: false`); (d) `403 FORBIDDEN`; (e) `409 GROUP_ARCHIVED`, `200 OK` no-op (cooldown untouched), `429 WISHLIST_REMINDER_COOLDOWN` (`Retry-After` + `details.nextAvailableAt`), `429 RATE_LIMITED`, `500 INTERNAL_ERROR` (`errors.wishlistReminderDeliveryFailed`, rollback restores cooldown) | `hasWishlist` never leaks `SANTA_ONLY` vs. `EVERYONE`, item count, or contents and stays `null` for non-Admins and non-participating members; reminder dispatch uses `Cache-Control: no-store`, records strictly `{ recipientCount }` in `WISHLIST_REMINDER_SENT` audit metadata, and logs zero recipient emails or UIDs (Feature `010`). |
+| **T-20** | M7 | `POST /wishlists/me/items/:itemId/photos`, `DELETE /wishlists/me/items/:itemId/photos/:photoId`, `GET /wishlists/:ownerUid/photos/:photoId`, `PUT /wishlists/me`, `POST /leave`, `DELETE /members/:memberUid`, `DELETE /groups/:groupId` | (a) Unauthenticated/unverified caller or non-member; (b) Unsupported MIME, `> 10 MiB`, corrupt/pixel-bomb image, `> 10` photos on item, unknown `photoIds` (`errors.wishlistPhotoNotFound`) or duplicate `photoIds` (`errors.wishlistPhotoDuplicateId`) on `PUT`, invalid `groupId`/`ownerUid` on `GET`, rate limit `> 60/10m`, unconfigured bucket, or `ARCHIVED` group; (c) Non-Santa member or non-Santa Admin (even post-`disclose`) reading `SANTA_ONLY` photo, invalid `photoId` on `GET`, or anyone reading opted-out Admin's photo; (d) Authorized owner / assigned Santa / `EVERYONE` member reading photo; (e) Photo delete, `PUT` drop/unpublish, member leave/remove, group delete, and upload Firestore-tx failure | (a) `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED`, `403 FORBIDDEN`; (b) `415`, `413`, `400`, `400`, `400`, `400`, `429` (`Retry-After`), `503`, `409 GROUP_ARCHIVED`; (c) `404 NOT_FOUND` (`Cache-Control: no-store`); (d) `200 OK` `image/webp` (`Cache-Control: private, no-store`, `CSP: default-src 'none'; sandbox`); (e) `200`/`204` + GCS object/prefix cleanup & orphan rollback | Normalized WebP preserves aspect ratio (`<= WISHLIST_PHOTO_MAX_DIMENSION_PX` = `1600px` long edge, quality `80`) with zero EXIF/GPS metadata; internal `storagePath` is never returned or logged; `SANTA_ONLY` photos have zero Admin bypass; upload/delete in `DRAWN` groups debounce `wishlistDigests`; Admin opt-out preserves photos privately while denying reads (Feature `011`). |
