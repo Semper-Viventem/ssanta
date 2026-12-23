@@ -48,6 +48,7 @@ function parseSavedWishlist(input: S.PutMyWishlistRequestInput): S.OwnWishlist {
       notes: item.notes,
       approxPrice: item.approxPrice,
       currency: item.currency,
+      photos: [],
     })),
     updatedAt: TS,
   };
@@ -69,6 +70,14 @@ const mkState = (o?: Partial<GroupWishlistsState>): GroupWishlistsState => ({
   ...o,
 });
 
+const mkItemInput = (id: string, title: string): S.WishlistItemInput => ({
+  id,
+  title,
+  url: null,
+  notes: null,
+  approxPrice: null,
+  currency: null,
+});
 const mkItem = (id: string, title: string): S.WishlistItem => ({
   id,
   title,
@@ -76,6 +85,7 @@ const mkItem = (id: string, title: string): S.WishlistItem => ({
   notes: null,
   approxPrice: null,
   currency: null,
+  photos: [],
 });
 const mkWishlist = (v: S.WishlistVisibility, items: readonly S.WishlistItem[]): S.OwnWishlist => ({
   ownerUid: 'u1',
@@ -265,14 +275,14 @@ describe('MyWishlistCard auto-save & default visibility', () => {
 
     expect(saveSpy).toHaveBeenNthCalledWith(2, {
       visibility: 'SANTA_ONLY',
-      items: [mkItem('srv-0', 'Oolong Tea Sampler')],
+      items: [mkItemInput('srv-0', 'Oolong Tea Sampler')],
     });
     expect(await within(card).findByText('Oolong Tea Sampler')).toBeInTheDocument();
 
     await u.click(radio(card, en.wishlists.visibilityEveryone));
     expect(saveSpy).toHaveBeenNthCalledWith(3, {
       visibility: 'EVERYONE',
-      items: [mkItem('srv-0', 'Oolong Tea Sampler')],
+      items: [mkItemInput('srv-0', 'Oolong Tea Sampler')],
     });
     expect(await within(card).findByText(en.wishlists.savedNotice)).toBeInTheDocument();
 
@@ -381,6 +391,7 @@ describe('MyWishlistCard idle lock & stable edit keys (M-1, M-2)', () => {
           notes: null,
           approxPrice: null,
           currency: null,
+          photos: [],
         },
         {
           id: 'srv-1',
@@ -389,6 +400,7 @@ describe('MyWishlistCard idle lock & stable edit keys (M-1, M-2)', () => {
           notes: null,
           approxPrice: null,
           currency: null,
+          photos: [],
         },
         {
           id: 'srv-2',
@@ -397,6 +409,7 @@ describe('MyWishlistCard idle lock & stable edit keys (M-1, M-2)', () => {
           notes: null,
           approxPrice: null,
           currency: null,
+          photos: [],
         },
       ],
       updatedAt: TS,
@@ -465,6 +478,7 @@ describe('MyWishlistCard Admin participation toggle reset (M-3)', () => {
           notes: null,
           approxPrice: 12,
           currency: 'USD',
+          photos: [],
         },
       ],
       updatedAt: TS,
@@ -613,7 +627,7 @@ describe('MyWishlistCard open-editor toggle, 0-item toggle & StrictMode (L-2)', 
     expect(saveSpy).toHaveBeenLastCalledWith({
       visibility: 'EVERYONE',
       items: [
-        mkItem('srv-0', 'Draft Book'),
+        mkItemInput('srv-0', 'Draft Book'),
         { title: 'Second Draft', url: null, notes: null, approxPrice: null, currency: null },
       ],
     });
@@ -672,6 +686,7 @@ describe('GroupWishlistsCard', () => {
             notes: 'Medium roast',
             approxPrice: 18,
             currency: null,
+            photos: [],
           },
         ],
       }),

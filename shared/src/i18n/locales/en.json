@@ -368,7 +368,26 @@
     "reminderSentNoneNeeded": "Everyone already has a wishlist — no reminders were sent.",
     "reminderDisabledArchived": "This group is archived and cannot send wishlist reminders.",
     "showAllButton": "Show all",
-    "showLessButton": "Show less"
+    "showLessButton": "Show less",
+    "photosLabel": "Photos (optional)",
+    "photosAddButton": "Add photos",
+    "photosCount": "{{count}} / {{max}} photos",
+    "photosUploadHint": "JPEG, PNG, or WebP, up to 10 MB each (max 10 photos).",
+    "photosLimitReached": "Maximum of {{max}} photos reached for this item.",
+    "photosUploadingProgress": "Uploading photo {{current}} of {{total}}...",
+    "photoRemoveAriaLabel": "Remove photo {{index}}",
+    "photoOpenGalleryAriaLabel": "Open photo {{index}} of {{total}} for {{title}}",
+    "photoThumbAlt": "Photo {{index}} of {{title}}",
+    "photoLoadError": "Could not load photo.",
+    "photoPartialUploadNotice": "Item saved, but some photos could not be uploaded. Review the remaining photos and try again.",
+    "galleryDialogAriaLabel": "Photo gallery for {{title}}",
+    "galleryCounter": "{{current}} / {{total}}",
+    "galleryPrevButton": "Previous photo",
+    "galleryNextButton": "Next photo",
+    "gallerySaveButton": "Save photo",
+    "galleryCloseButton": "Close gallery",
+    "galleryThumbnailAriaLabel": "View photo {{index}}",
+    "galleryLoading": "Loading photo..."
   },
   "qa": {
     "sectionTitle": "Anonymous Q&A",
@@ -459,7 +478,14 @@
     "avatarStorageNotConfigured": "Profile photo uploads are temporarily unavailable.",
     "payloadTooLarge": "The uploaded payload is too large.",
     "unsupportedMediaType": "Unsupported media type.",
-    "memberAdminLabelInvalid": "Group label must be 60 characters or fewer and cannot contain control characters."
+    "memberAdminLabelInvalid": "Group label must be 60 characters or fewer and cannot contain control characters.",
+    "wishlistPhotoTooLarge": "Each photo must be 10 MB or smaller.",
+    "wishlistPhotoUnsupportedType": "Please choose JPEG, PNG, or WebP photos.",
+    "wishlistPhotoInvalidImage": "This image could not be processed. Please choose a valid JPEG, PNG, or WebP photo.",
+    "wishlistPhotoLimitReached": "Each wishlist item can have at most 10 photos.",
+    "wishlistPhotoNotFound": "One or more referenced item photos could not be found.",
+    "wishlistPhotoDuplicateId": "Duplicate photo identifiers are not allowed on the same item.",
+    "wishlistPhotoStorageNotConfigured": "Wishlist photo uploads are temporarily unavailable."
   },
   "emails": {
     "brandName": "Secret Santa",

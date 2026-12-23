@@ -13,6 +13,9 @@ const CURRENCY_ERR = 'errors.wishlistItemCurrencyInvalid';
 const PRICE_CURRENCY_ERR = 'errors.wishlistItemPriceCurrencyInvalid';
 const DUPLICATE_ID_ERR = 'errors.wishlistDuplicateItemId';
 const TOO_MANY_ITEMS_ERR = 'errors.wishlistTooManyItems';
+const PHOTO_NOT_FOUND_ERR = 'errors.wishlistPhotoNotFound';
+const PHOTO_LIMIT_ERR = 'errors.wishlistPhotoLimitReached';
+const PHOTO_DUPLICATE_ID_ERR = 'errors.wishlistPhotoDuplicateId';
 
 const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
 const blankToNull = (v: unknown): unknown => (typeof v === 'string' && v.trim() === '' ? null : v);
@@ -67,6 +70,44 @@ export const NullableWishlistCurrencySchema = z.preprocess(
   WishlistCurrencySchema.nullable(),
 );
 
+export const WishlistPhotoIdSchema = z
+  .string({ invalid_type_error: PHOTO_NOT_FOUND_ERR })
+  .regex(C.WISHLIST_PHOTO_ID_UUID_V4_PATTERN, PHOTO_NOT_FOUND_ERR);
+
+export const WishlistItemPhotoSchema = strict({
+  id: WishlistPhotoIdSchema,
+  width: V.PositiveInt.max(C.WISHLIST_PHOTO_MAX_DIMENSION_PX),
+  height: V.PositiveInt.max(C.WISHLIST_PHOTO_MAX_DIMENSION_PX),
+});
+
+export function buildWishlistPhotoApiPath(
+  groupId: string,
+  ownerUid: string,
+  photoId: string,
+): string {
+  return `${C.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(groupId)}/wishlists/${encodeURIComponent(ownerUid)}/photos/${encodeURIComponent(photoId)}`;
+}
+
+const WishlistItemPhotoIdsSchema = z
+  .array(WishlistPhotoIdSchema, { invalid_type_error: PHOTO_NOT_FOUND_ERR })
+  .max(C.MAX_WISHLIST_ITEM_PHOTOS, PHOTO_LIMIT_ERR)
+  .superRefine((photoIds, ctx) => {
+    const seenIds = new Set<string>();
+    for (let i = 0; i < photoIds.length; i += 1) {
+      const photoId = photoIds[i];
+      if (photoId === undefined) continue;
+      if (seenIds.has(photoId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: PHOTO_DUPLICATE_ID_ERR,
+          path: [i],
+        });
+      } else {
+        seenIds.add(photoId);
+      }
+    }
+  });
+
 export const WishlistItemInputSchema = strict({
   id: V.FirestoreDocIdSchema.optional(),
   title: z
@@ -78,6 +119,7 @@ export const WishlistItemInputSchema = strict({
   notes: NullableWishlistNotesSchema.optional().default(null),
   approxPrice: WishlistApproxPriceSchema.nullable().optional().default(null),
   currency: NullableWishlistCurrencySchema.optional().default(null),
+  photoIds: WishlistItemPhotoIdsSchema.optional(),
 }).refine((item) => !(item.approxPrice === null && item.currency !== null), {
   message: PRICE_CURRENCY_ERR,
   path: ['currency'],
@@ -109,6 +151,7 @@ export const WishlistItemSchema = strict({
   notes: WishlistNotesSchema.nullable(),
   approxPrice: WishlistApproxPriceSchema.nullable(),
   currency: WishlistCurrencySchema.nullable(),
+  photos: z.array(WishlistItemPhotoSchema).max(C.MAX_WISHLIST_ITEM_PHOTOS),
 });
 export const OwnWishlistSchema = strict({
   ownerUid: V.NonEmptyId,
@@ -133,7 +176,16 @@ export const GetGroupWishlistsResponseSchema = strict({
   ownWishlist: OwnWishlistSchema.nullable(),
   otherWishlists: z.array(OtherWishlistSchema),
 });
+export const UploadWishlistItemPhotoResponseSchema = strict({
+  photo: WishlistItemPhotoSchema,
+  wishlist: OwnWishlistSchema,
+});
+export const DeleteWishlistItemPhotoResponseSchema = strict({
+  wishlist: OwnWishlistSchema,
+});
 
+export type WishlistPhotoId = z.infer<typeof WishlistPhotoIdSchema>;
+export type WishlistItemPhoto = z.infer<typeof WishlistItemPhotoSchema>;
 export type WishlistItemInput = z.input<typeof WishlistItemInputSchema>;
 export type NormalizedWishlistItemInput = z.output<typeof WishlistItemInputSchema>;
 export type PutMyWishlistRequestInput = z.input<typeof PutMyWishlistRequestSchema>;
@@ -143,3 +195,5 @@ export type OwnWishlist = z.infer<typeof OwnWishlistSchema>;
 export type WishlistOwnerSummary = z.infer<typeof WishlistOwnerSummarySchema>;
 export type OtherWishlist = z.infer<typeof OtherWishlistSchema>;
 export type GetGroupWishlistsResponse = z.infer<typeof GetGroupWishlistsResponseSchema>;
+export type UploadWishlistItemPhotoResponse = z.infer<typeof UploadWishlistItemPhotoResponseSchema>;
+export type DeleteWishlistItemPhotoResponse = z.infer<typeof DeleteWishlistItemPhotoResponseSchema>;
