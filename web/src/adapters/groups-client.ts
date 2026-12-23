@@ -199,6 +199,6 @@ export function createGroupsApiClient(
         inpt,
       ),
     ...createDrawClientMethods(json),
-    ...createWishlistQaClientMethods(json),
+    ...createWishlistQaClientMethods(json, cfg),
   };
 }

@@ -1,6 +1,10 @@
 import * as S from '@ssanta/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGroupsApiClient } from '../src/adapters/groups-client';
+import {
+  WISHLIST_PHOTO_FETCH_TIMEOUT_MS,
+  WISHLIST_PHOTO_UPLOAD_TIMEOUT_MS,
+} from '../src/adapters/http-client';
 import { formatWishlistPrice } from '../src/state/formatters';
 
 const TS = '2026-12-14T12:00:00.000Z';
@@ -169,6 +173,122 @@ describe('GroupsApiClient M4 wishlist & Q&A endpoints', () => {
       code: 'INTERNAL_ERROR',
       messageKey: 'common.unexpectedError',
     });
+  });
+});
+
+const PHOTO_SAMPLE: S.WishlistItemPhoto = {
+  id: '123e4567-e89b-42d3-a456-426614174000',
+  width: 1200,
+  height: 900,
+};
+const OWN_WITH_PHOTO: S.OwnWishlist = {
+  ...OWN,
+  items: [{ ...ITEM, photos: [PHOTO_SAMPLE] }],
+};
+
+describe('GroupsApiClient Feature 011 wishlist photo endpoints', () => {
+  it('calls POST/DELETE/GET wishlist photo endpoints with headers, encoding, and strict schema validation', async () => {
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'gift.jpg', { type: 'image/jpeg' });
+    const webpRes = new Response(new Uint8Array([0x52, 0x49, 0x46, 0x46]), {
+      status: 200,
+      headers: { 'Content-Type': 'image/webp' },
+    });
+    const leaked = {
+      photo: { ...PHOTO_SAMPLE, storagePath: 'wishlist-photos/g/u/p.webp' },
+      wishlist: OWN_WITH_PHOTO,
+    };
+    const { fetcher, calls } = makeRecorder([
+      jsonRes({ photo: PHOTO_SAMPLE, wishlist: OWN_WITH_PHOTO }, 201),
+      jsonRes({ wishlist: OWN }, 200),
+      webpRes,
+      jsonRes(leaked, 201),
+    ]);
+    const api = createGroupsApiClient(TOKEN, fetcher, () => 'ru');
+    const [gid, iid, uid] = ['grp/1', 'itm/1', 'u/a'];
+
+    expect(await api.uploadWishlistItemPhoto(gid, iid, file)).toEqual({
+      photo: PHOTO_SAMPLE,
+      wishlist: OWN_WITH_PHOTO,
+    });
+    expect(await api.deleteWishlistItemPhoto(gid, iid, PHOTO_SAMPLE.id)).toEqual({ wishlist: OWN });
+    const blob = await api.fetchWishlistItemPhotoBlob(gid, uid, PHOTO_SAMPLE.id);
+    expect(blob.size).toBe(4);
+    expect(blob.type).toBe('image/webp');
+    expect(typeof blob.arrayBuffer).toBe('function');
+    await expect(api.uploadWishlistItemPhoto(gid, iid, file)).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      messageKey: 'common.unexpectedError',
+    });
+
+    const gUrl = `${S.GROUPS_ENDPOINT_PATH}/${encodeURIComponent(gid)}`;
+    expect(calls[0]?.url).toBe(`${gUrl}/wishlists/me/items/${encodeURIComponent(iid)}/photos`);
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.body).toBe(file);
+    expect(calls[0]?.init?.headers).toMatchObject({
+      Accept: 'application/json',
+      Authorization: 'Bearer jwt-token',
+      'Accept-Language': 'ru',
+      'Content-Type': 'image/jpeg',
+    });
+    expect(calls[1]?.url).toBe(
+      `${gUrl}/wishlists/me/items/${encodeURIComponent(iid)}/photos/${PHOTO_SAMPLE.id}`,
+    );
+    expect(calls[1]?.init?.method).toBe('DELETE');
+    expect(calls[2]?.url).toBe(S.buildWishlistPhotoApiPath(gid, uid, PHOTO_SAMPLE.id));
+    expect(calls[2]?.init?.method).toBe('GET');
+    expect(calls[2]?.init?.headers).toMatchObject({
+      Accept: 'image/webp',
+      Authorization: 'Bearer jwt-token',
+    });
+  });
+});
+
+describe('GroupsApiClient Feature 011 wishlist photo timeouts & errors', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('enforces upload/fetch timeouts and maps photo API error envelopes', async () => {
+    const errRes = jsonRes({ error: { code: 'NOT_FOUND', messageKey: 'errors.notFound' } }, 404);
+    const { fetcher: errFetch } = makeRecorder([errRes]);
+    await expect(
+      createGroupsApiClient(TOKEN, errFetch).fetchWishlistItemPhotoBlob(
+        'g1',
+        'u1',
+        PHOTO_SAMPLE.id,
+      ),
+    ).rejects.toMatchObject({ statusCode: 404, code: 'NOT_FOUND', messageKey: 'errors.notFound' });
+
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const hangingFetch: typeof fetch = vi.fn<typeof fetch>(
+      (_in, init) =>
+        new Promise<Response>((_res, rej) => {
+          const s = init?.signal;
+          if (s) {
+            signals.push(s);
+            s.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')));
+          }
+        }),
+    );
+    const api = createGroupsApiClient(TOKEN, hangingFetch);
+    const up = api.uploadWishlistItemPhoto(
+      'g1',
+      'i1',
+      new Blob([new Uint8Array([1])], { type: 'image/png' }),
+    );
+    const upCheck = expect(up).rejects.toThrow('Aborted');
+    await vi.advanceTimersByTimeAsync(WISHLIST_PHOTO_UPLOAD_TIMEOUT_MS - 1);
+    expect(signals[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signals[0]?.aborted).toBe(true);
+    await upCheck;
+
+    const dl = api.fetchWishlistItemPhotoBlob('g1', 'u1', PHOTO_SAMPLE.id);
+    const dlCheck = expect(dl).rejects.toThrow('Aborted');
+    await vi.advanceTimersByTimeAsync(WISHLIST_PHOTO_FETCH_TIMEOUT_MS - 1);
+    expect(signals[1]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signals[1]?.aborted).toBe(true);
+    await dlCheck;
   });
 });
 

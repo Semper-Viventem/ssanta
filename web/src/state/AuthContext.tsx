@@ -12,6 +12,7 @@ import {
 import type { MeApiClient } from '../adapters/api-client';
 import type { AuthClient, AuthSessionUser } from '../adapters/firebase-auth';
 import { resolveAuthErrorMessageKey } from './auth-error-keys';
+import { wishlistPhotoCache } from './wishlist-photo-cache';
 
 export type AuthStatus =
   'initializing' | 'unauthenticated' | 'loading-profile' | 'profile-error' | 'authenticated';
@@ -81,6 +82,7 @@ function createAuthActions(
     }
   };
   const clearSession = (): void => {
+    wishlistPhotoCache.clear();
     refs.current.requestId += 1;
     setState(makeState('unauthenticated'));
   };
@@ -93,6 +95,7 @@ function createAuthActions(
       refs.current.registrationInFlight = true;
       try {
         const user = await authClient.registerWithEmail(email, password, trimmed);
+        if (refs.current.sessionUser?.uid !== user.uid) wishlistPhotoCache.clear();
         refs.current.sessionUser = user;
         refs.current.registrationInFlight = false;
         await bootstrap(user, trimmed);
@@ -109,6 +112,7 @@ function createAuthActions(
       const id = (refs.current.requestId += 1);
       const reloaded = await authClient.reloadCurrentUser();
       if (refs.current.requestId !== id) return false;
+      if (refs.current.sessionUser?.uid !== reloaded?.uid) wishlistPhotoCache.clear();
       refs.current.sessionUser = reloaded;
       if (!reloaded) {
         clearSession();
@@ -145,6 +149,7 @@ function createAuthActions(
       if (refs.current.sessionUser) apply(await meClient.updateMyProfile({ locale: nextLocale }));
     },
     signOut: async () => {
+      wishlistPhotoCache.clear();
       refs.current.requestId += 1;
       refs.current.registrationInFlight = false;
       refs.current.sessionUser = null;
@@ -238,6 +243,9 @@ export function AuthProvider({
     let active = true;
     const unsubscribe = authClient.onAuthStateChanged((nextUser) => {
       if (!active) return;
+      if ((refs.current.sessionUser?.uid ?? null) !== (nextUser?.uid ?? null)) {
+        wishlistPhotoCache.clear();
+      }
       refs.current.sessionUser = nextUser;
       if (!nextUser) {
         refs.current.requestId += 1;

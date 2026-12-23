@@ -7,6 +7,8 @@ import {
 
 export const API_REQUEST_TIMEOUT_MS = 10_000;
 export const AVATAR_UPLOAD_TIMEOUT_MS = 20_000;
+export const WISHLIST_PHOTO_UPLOAD_TIMEOUT_MS = 25_000;
+export const WISHLIST_PHOTO_FETCH_TIMEOUT_MS = 20_000;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NO_CONTENT = 204;
 const RETRY_AFTER_HEADER = 'Retry-After';
@@ -49,9 +51,17 @@ export interface BinaryRequestOptions<T> {
   readonly signal?: AbortSignal | undefined;
 }
 
+export interface BlobRequestOptions {
+  readonly path: string;
+  readonly accept?: string | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
 interface RawAuthenticatedRequestOptions {
   readonly method: HttpMethod;
   readonly path: string;
+  readonly accept?: string | undefined;
   readonly contentType?: string | undefined;
   readonly rawBody?: BodyInit | undefined;
   readonly timeoutMs: number;
@@ -128,7 +138,7 @@ async function executeAuthenticatedRequest(
   const timer = setTimeout(forwardAbort, options.timeoutMs);
   try {
     const headers: Record<string, string> = {
-      Accept: 'application/json',
+      Accept: options.accept ?? 'application/json',
       Authorization: `Bearer ${token}`,
       ...(config.getLocale ? { 'Accept-Language': config.getLocale() } : {}),
       ...(options.contentType ? { 'Content-Type': options.contentType } : {}),
@@ -173,6 +183,21 @@ export async function authenticatedBinaryRequest<T>(
     signal: options.signal,
   });
   return parseJsonResponse(response, options.schema);
+}
+
+export async function authenticatedBlobRequest(
+  config: AuthenticatedHttpConfig,
+  options: BlobRequestOptions,
+): Promise<Blob> {
+  const response = await executeAuthenticatedRequest(config, {
+    method: 'GET',
+    path: options.path,
+    accept: options.accept ?? 'image/webp',
+    timeoutMs: options.timeoutMs ?? WISHLIST_PHOTO_FETCH_TIMEOUT_MS,
+    signal: options.signal,
+  });
+  if (response.status === HTTP_NO_CONTENT) throw unexpectedPayloadError(response.status);
+  return response.blob();
 }
 
 export async function authenticatedNoContentRequest(

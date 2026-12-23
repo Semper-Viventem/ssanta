@@ -1,5 +1,13 @@
 import * as S from '@ssanta/shared';
-import type { HttpMethod, ResponseSchema } from './http-client';
+import {
+  WISHLIST_PHOTO_FETCH_TIMEOUT_MS,
+  WISHLIST_PHOTO_UPLOAD_TIMEOUT_MS,
+  authenticatedBinaryRequest,
+  authenticatedBlobRequest,
+  type AuthenticatedHttpConfig,
+  type HttpMethod,
+  type ResponseSchema,
+} from './http-client';
 
 export type JsonRequestFn = <T>(
   method: HttpMethod,
@@ -21,6 +29,24 @@ export interface WishlistQaApiClient {
     input: S.PutMyWishlistRequestInput,
     signal?: AbortSignal,
   ): Promise<S.OwnWishlist>;
+  uploadWishlistItemPhoto(
+    groupId: string,
+    itemId: string,
+    file: File | Blob,
+    signal?: AbortSignal,
+  ): Promise<S.UploadWishlistItemPhotoResponse>;
+  deleteWishlistItemPhoto(
+    groupId: string,
+    itemId: string,
+    photoId: string,
+    signal?: AbortSignal,
+  ): Promise<S.DeleteWishlistItemPhotoResponse>;
+  fetchWishlistItemPhotoBlob(
+    groupId: string,
+    ownerUid: string,
+    photoId: string,
+    signal?: AbortSignal,
+  ): Promise<Blob>;
   sendWishlistReminders(
     groupId: string,
     signal?: AbortSignal,
@@ -58,12 +84,38 @@ function buildQaMessagesPath(
   return qs ? `${base}?${qs}` : base;
 }
 
-export function createWishlistQaClientMethods(json: JsonRequestFn): WishlistQaApiClient {
+export function createWishlistQaClientMethods(
+  json: JsonRequestFn,
+  httpConfig: AuthenticatedHttpConfig,
+): WishlistQaApiClient {
   return {
     getGroupWishlists: (groupId, signal) =>
       json('GET', `${groupPath(groupId)}/wishlists`, S.GetGroupWishlistsResponseSchema, signal),
     putMyWishlist: (groupId, input, signal) =>
       json('PUT', `${groupPath(groupId)}/wishlists/me`, S.OwnWishlistSchema, signal, input),
+    uploadWishlistItemPhoto: (groupId, itemId, file, signal) =>
+      authenticatedBinaryRequest(httpConfig, {
+        method: 'POST',
+        path: `${groupPath(groupId)}/wishlists/me/items/${encodeURIComponent(itemId)}/photos`,
+        body: file,
+        schema: S.UploadWishlistItemPhotoResponseSchema,
+        timeoutMs: WISHLIST_PHOTO_UPLOAD_TIMEOUT_MS,
+        signal,
+      }),
+    deleteWishlistItemPhoto: (groupId, itemId, photoId, signal) =>
+      json(
+        'DELETE',
+        `${groupPath(groupId)}/wishlists/me/items/${encodeURIComponent(itemId)}/photos/${encodeURIComponent(photoId)}`,
+        S.DeleteWishlistItemPhotoResponseSchema,
+        signal,
+      ),
+    fetchWishlistItemPhotoBlob: (groupId, ownerUid, photoId, signal) =>
+      authenticatedBlobRequest(httpConfig, {
+        path: S.buildWishlistPhotoApiPath(groupId, ownerUid, photoId),
+        accept: 'image/webp',
+        timeoutMs: WISHLIST_PHOTO_FETCH_TIMEOUT_MS,
+        signal,
+      }),
     sendWishlistReminders: (groupId, signal) =>
       json(
         'POST',
