@@ -4,6 +4,7 @@ import { sendWishlistReminders } from '../application/wishlist-reminder-use-case
 import * as UC from '../application/wishlist-use-cases.js';
 import type { Clock } from '../ports/clock.js';
 import type { NotificationSender } from '../ports/notification-sender.js';
+import type { ObjectStorage } from '../ports/object-storage.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { WishlistReminderRepository } from '../ports/wishlist-reminder-repository.js';
@@ -25,6 +26,7 @@ export interface WishlistsRouteDependencies {
   readonly wishlistReminderRepository: WishlistReminderRepository;
   readonly notificationSender: NotificationSender;
   readonly rateLimiter: RateLimiter;
+  readonly objectStorage?: ObjectStorage;
 }
 
 export function registerWishlistRoutes(
@@ -44,7 +46,7 @@ export function registerWishlistRoutes(
     const { groupId } = S.GroupIdParamsSchema.parse(req.params);
     const input = req.body === undefined ? {} : req.body;
     const authUser = requireAuthUser(req);
-    const res = await UC.putMyWishlist({ ...d, authUser, groupId, input });
+    const res = await UC.putMyWishlist({ ...d, authUser, groupId, input, logger: req.log });
     return sendJson(reply, HTTP_OK, res, CACHE_NO_STORE);
   });
 

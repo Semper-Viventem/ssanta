@@ -6,6 +6,7 @@ import * as UseCases from '../application/group-lifecycle-use-cases.js';
 import type { Clock } from '../ports/clock.js';
 import type { GroupRepository } from '../ports/group-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
+import type { ObjectStorage } from '../ports/object-storage.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
 import { createRequireAuthenticatedUser, requireVerifiedEmail } from './auth-hook.js';
@@ -25,6 +26,7 @@ export interface GroupsRouteDependencies {
   readonly userProfileRepository: UserProfileRepository;
   readonly groupRepository: GroupRepository;
   readonly inviteTokenCipher: InviteTokenCipher;
+  readonly objectStorage?: ObjectStorage;
 }
 
 export const sendJson = (
@@ -98,6 +100,8 @@ export function registerGroupRoutes(server: FastifyInstance, deps: GroupsRouteDe
     await UseCases.deleteGroup({
       ...itemCtx(req),
       input: req.body === undefined ? {} : req.body,
+      ...(deps.objectStorage !== undefined ? { objectStorage: deps.objectStorage } : {}),
+      logger: req.log,
     });
     return reply.code(HTTP_NO_CONTENT).header(CACHE_CONTROL, CACHE_PRIVATE_NO_CACHE).send();
   });

@@ -15,7 +15,7 @@ import { FirestoreUserProfileRepository } from './adapters/firestore-user-profil
 import { FirestoreWishlistDigestRepository } from './adapters/firestore-wishlist-digest-repository.js';
 import { FirestoreWishlistReminderRepository } from './adapters/firestore-wishlist-reminder-repository.js';
 import { FirestoreWishlistRepository } from './adapters/firestore-wishlist-repository.js';
-import { GcsAvatarStorage } from './adapters/gcs-avatar-storage.js';
+import { GcsObjectStorage } from './adapters/gcs-object-storage.js';
 import { GoogleOidcTokenVerifier } from './adapters/google-oidc-token-verifier.js';
 import { InMemoryRateLimiter } from './adapters/in-memory-rate-limiter.js';
 import {
@@ -25,9 +25,9 @@ import {
 import { loadServerConfig, type ServerConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { buildServer } from './http/build-server.js';
-import type { AvatarStorage } from './ports/avatar-storage.js';
 import { SystemClock } from './ports/clock.js';
 import type { NotificationSender } from './ports/notification-sender.js';
+import type { ObjectStorage } from './ports/object-storage.js';
 
 const EXIT_CODE_OK = 0;
 const EXIT_CODE_FAILURE = 1;
@@ -49,18 +49,18 @@ function createNotificationSender(config: ServerConfig, logger: Logger): Notific
   return new ConsoleNotificationSender(logger);
 }
 
-function createAvatarStorage(
+function createObjectStorage(
   config: ServerConfig,
   storage: FirebaseAdminClients['storage'],
   logger: Logger,
-): AvatarStorage | undefined {
+): ObjectStorage | undefined {
   if (config.firebaseStorageBucket !== undefined) {
-    return new GcsAvatarStorage(storage.bucket(config.firebaseStorageBucket));
+    return new GcsObjectStorage(storage.bucket(config.firebaseStorageBucket));
   }
   if (config.nodeEnv === 'production') {
     logger.warn(
       { nodeEnv: config.nodeEnv },
-      'FIREBASE_STORAGE_BUCKET is not configured; profile avatar uploads are disabled',
+      'FIREBASE_STORAGE_BUCKET is not configured; avatar and wishlist photo uploads are disabled',
     );
   }
   return undefined;
@@ -93,7 +93,7 @@ async function startServer(): Promise<void> {
   const logger = createLogger(config.logLevel);
   const clock = new SystemClock();
   const { auth, firestore, storage } = createFirebaseAdminClients(config);
-  const avatarStorage = createAvatarStorage(config, storage, logger);
+  const objectStorage = createObjectStorage(config, storage, logger);
   if (config.usedDevFallbackEncryptionKey) {
     logger.warn(
       { nodeEnv: config.nodeEnv },
@@ -117,7 +117,7 @@ async function startServer(): Promise<void> {
     internalJobOidcVerifier: new GoogleOidcTokenVerifier(),
     inviteTokenCipher: new AesGcmInviteTokenCipher(config.inviteTokenEncryptionKey),
     rateLimiter: new InMemoryRateLimiter(clock),
-    ...(avatarStorage !== undefined ? { avatarStorage } : {}),
+    ...(objectStorage !== undefined ? { objectStorage } : {}),
     logger,
   });
   registerShutdownSignals(() => server.close(), logger);

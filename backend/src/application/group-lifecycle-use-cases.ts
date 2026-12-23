@@ -8,10 +8,16 @@ import type {
   UpdateGroupRecordPatch,
 } from '../ports/group-repository.js';
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
+import type { ObjectStorage } from '../ports/object-storage.js';
 import type { VerifiedAuthUser } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
 import { forbiddenError, notFoundError } from './app-error.js';
 import { getOrBootstrapUserProfile } from './get-or-bootstrap-user-profile.js';
+import {
+  buildGroupWishlistPhotoPrefix,
+  deleteStoragePrefixBestEffort,
+  type StorageCleanupLogger,
+} from './storage-cleanup.js';
 
 const INVITE_WEB_PATH_PREFIX = '/invite/';
 
@@ -149,7 +155,18 @@ export async function unarchiveGroup(
   return assertResponseSchema(Shared.UnarchiveGroupResponseSchema, res, 'unarchive group');
 }
 
-export async function deleteGroup(p: GroupItemParams & { readonly input: unknown }): Promise<void> {
+export async function deleteGroup(
+  p: GroupItemParams & {
+    readonly input: unknown;
+    readonly objectStorage?: ObjectStorage;
+    readonly logger?: StorageCleanupLogger;
+  },
+): Promise<void> {
   Shared.DeleteGroupRequestSchema.parse(p.input);
   await p.groupRepository.deleteGroup(p.groupId, p.authUser.uid);
+  await deleteStoragePrefixBestEffort(
+    p.objectStorage,
+    buildGroupWishlistPhotoPrefix(p.groupId),
+    p.logger,
+  );
 }

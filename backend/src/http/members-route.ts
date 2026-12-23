@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import * as UC from '../application/member-use-cases.js';
 import type { Clock } from '../ports/clock.js';
 import type { GroupRepository } from '../ports/group-repository.js';
+import type { ObjectStorage } from '../ports/object-storage.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import { createRequireAuthenticatedUser, requireVerifiedEmail } from './auth-hook.js';
 import {
@@ -20,6 +21,7 @@ export interface MembersRouteDependencies {
   readonly clock: Clock;
   readonly tokenVerifier: TokenVerifier;
   readonly groupRepository: GroupRepository;
+  readonly objectStorage?: ObjectStorage;
 }
 
 export function registerMemberRoutes(server: FastifyInstance, d: MembersRouteDependencies): void {
@@ -29,7 +31,7 @@ export function registerMemberRoutes(server: FastifyInstance, d: MembersRouteDep
   server.post(`${itemPath}/leave`, { preHandler }, async (req, reply) => {
     const { groupId } = S.GroupIdParamsSchema.parse(req.params);
     EMPTY_BODY_SCHEMA.parse(req.body === undefined ? {} : req.body);
-    await UC.leaveGroup({ ...d, authUser: requireAuthUser(req), groupId });
+    await UC.leaveGroup({ ...d, authUser: requireAuthUser(req), groupId, logger: req.log });
     return reply.code(HTTP_NO_CONTENT).header(CACHE_CONTROL, CACHE_PRIVATE_NO_CACHE).send();
   });
 
@@ -37,7 +39,14 @@ export function registerMemberRoutes(server: FastifyInstance, d: MembersRouteDep
     const { groupId, memberUid } = S.GroupMemberParamsSchema.parse(req.params);
     const input = req.body === undefined ? {} : req.body;
     const authUser = requireAuthUser(req);
-    const res = await UC.removeGroupMember({ ...d, authUser, groupId, memberUid, input });
+    const res = await UC.removeGroupMember({
+      ...d,
+      authUser,
+      groupId,
+      memberUid,
+      input,
+      logger: req.log,
+    });
     return sendJson(reply, HTTP_OK, res);
   });
 

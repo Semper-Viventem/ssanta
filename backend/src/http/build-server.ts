@@ -6,6 +6,7 @@ import { ConsoleNotificationSender } from '../adapters/console-notification-send
 import { GoogleOidcTokenVerifier } from '../adapters/google-oidc-token-verifier.js';
 import { InMemoryRateLimiter } from '../adapters/in-memory-rate-limiter.js';
 import { SharpAvatarProcessor } from '../adapters/sharp-avatar-processor.js';
+import { SharpWishlistPhotoProcessor } from '../adapters/sharp-wishlist-photo-processor.js';
 import { AppError } from '../application/app-error.js';
 import type { ServerConfig } from '../config/env.js';
 import { createLoggerOptions } from '../config/logger.js';
@@ -19,11 +20,13 @@ import type { InviteEmailRepository } from '../ports/invite-email-repository.js'
 import type { InviteTokenCipher } from '../ports/invite-token-cipher.js';
 import type { NotificationSender } from '../ports/notification-sender.js';
 import type { NotificationTargetRepository } from '../ports/notification-target-repository.js';
+import type { ObjectStorage } from '../ports/object-storage.js';
 import type { QaRepository } from '../ports/qa-repository.js';
 import type { RateLimiter } from '../ports/rate-limiter.js';
 import type { TokenVerifier } from '../ports/token-verifier.js';
 import type { UserProfileRepository } from '../ports/user-profile-repository.js';
 import type { WishlistDigestSweeperRepository } from '../ports/wishlist-digest-sweeper-repository.js';
+import type { WishlistPhotoImageProcessor } from '../ports/wishlist-photo-image-processor.js';
 import type { WishlistReminderRepository } from '../ports/wishlist-reminder-repository.js';
 import type { WishlistRepository } from '../ports/wishlist-repository.js';
 import { registerAvatarRoutes } from './avatar-route.js';
@@ -37,6 +40,7 @@ import { registerInviteRoutes } from './invites-route.js';
 import { registerMeRoutes } from './me-route.js';
 import { registerMemberRoutes } from './members-route.js';
 import { registerQaRoutes } from './qa-route.js';
+import { registerWishlistPhotoRoutes } from './wishlist-photos-route.js';
 import { registerWishlistRoutes } from './wishlists-route.js';
 
 const HTTP_STATUS_INTERNAL_SERVER_ERROR = 500;
@@ -160,9 +164,12 @@ export interface ServerDependencies {
   readonly randomInt?: RandomIntFn;
   readonly inviteTokenCipher?: InviteTokenCipher;
   readonly rateLimiter?: RateLimiter;
+  readonly objectStorage?: ObjectStorage;
   readonly avatarStorage?: AvatarStorage;
   readonly avatarImageProcessor?: AvatarImageProcessor;
+  readonly wishlistPhotoProcessor?: WishlistPhotoImageProcessor;
   readonly generateAvatarId?: () => string;
+  readonly generateWishlistPhotoId?: () => string;
   readonly logger?: FastifyBaseLogger;
 }
 
@@ -184,9 +191,11 @@ interface ResolvedServerDependencies {
   readonly randomInt: RandomIntFn;
   readonly inviteTokenCipher: InviteTokenCipher;
   readonly rateLimiter: RateLimiter;
-  readonly avatarStorage?: AvatarStorage;
+  readonly objectStorage?: ObjectStorage;
   readonly avatarImageProcessor: AvatarImageProcessor;
+  readonly wishlistPhotoProcessor: WishlistPhotoImageProcessor;
   readonly generateAvatarId: () => string;
+  readonly generateWishlistPhotoId: () => string;
 }
 
 function resolveDependencies(
@@ -228,11 +237,15 @@ function resolveDependencies(
       dependencies.inviteTokenCipher ??
       new AesGcmInviteTokenCipher(dependencies.config.inviteTokenEncryptionKey),
     rateLimiter: dependencies.rateLimiter ?? new InMemoryRateLimiter(clock),
-    ...(dependencies.avatarStorage !== undefined
-      ? { avatarStorage: dependencies.avatarStorage }
-      : {}),
+    ...(() => {
+      const storage = dependencies.objectStorage ?? dependencies.avatarStorage;
+      return storage !== undefined ? { objectStorage: storage } : {};
+    })(),
     avatarImageProcessor: dependencies.avatarImageProcessor ?? new SharpAvatarProcessor(),
+    wishlistPhotoProcessor:
+      dependencies.wishlistPhotoProcessor ?? new SharpWishlistPhotoProcessor(),
     generateAvatarId: dependencies.generateAvatarId ?? (() => randomUUID()),
+    generateWishlistPhotoId: dependencies.generateWishlistPhotoId ?? (() => randomUUID()),
   };
 }
 
@@ -260,7 +273,7 @@ function decorateServer(server: FastifyInstance, resolved: ResolvedServerDepende
 }
 
 function registerProfileRoutes(server: FastifyInstance, d: ResolvedServerDependencies): void {
-  const storageOption = d.avatarStorage !== undefined ? { avatarStorage: d.avatarStorage } : {};
+  const storageOption = d.objectStorage !== undefined ? { avatarStorage: d.objectStorage } : {};
   registerMeRoutes(server, {
     clock: d.clock,
     tokenVerifier: d.tokenVerifier,
@@ -278,11 +291,39 @@ function registerProfileRoutes(server: FastifyInstance, d: ResolvedServerDepende
   });
 }
 
+function registerWishlistSectionRoutes(
+  server: FastifyInstance,
+  d: ResolvedServerDependencies,
+): void {
+  const storageOption = d.objectStorage !== undefined ? { objectStorage: d.objectStorage } : {};
+  registerWishlistRoutes(server, {
+    appBaseUrl: d.config.appBaseUrl,
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    wishlistRepository: d.wishlistRepository,
+    wishlistReminderRepository: d.wishlistReminderRepository,
+    notificationSender: d.notificationSender,
+    rateLimiter: d.rateLimiter,
+    ...storageOption,
+  });
+  registerWishlistPhotoRoutes(server, {
+    clock: d.clock,
+    tokenVerifier: d.tokenVerifier,
+    wishlistRepository: d.wishlistRepository,
+    wishlistPhotoProcessor: d.wishlistPhotoProcessor,
+    rateLimiter: d.rateLimiter,
+    generatePhotoId: d.generateWishlistPhotoId,
+    ...storageOption,
+  });
+}
+
 function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencies): void {
   const { appBaseUrl } = d.config;
   const targetRepo = d.notificationTargetRepository;
   const notificationTargets =
     targetRepo !== undefined ? { notificationTargetRepository: targetRepo } : {};
+  const objectStorageOption =
+    d.objectStorage !== undefined ? { objectStorage: d.objectStorage } : {};
 
   registerHealthRoute(server, d.clock);
   registerProfileRoutes(server, d);
@@ -293,6 +334,7 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     userProfileRepository: d.userProfileRepository,
     groupRepository: d.groupRepository,
     inviteTokenCipher: d.inviteTokenCipher,
+    ...objectStorageOption,
   });
   registerInviteRoutes(server, {
     appBaseUrl,
@@ -309,6 +351,7 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     clock: d.clock,
     tokenVerifier: d.tokenVerifier,
     groupRepository: d.groupRepository,
+    ...objectStorageOption,
   });
   registerExclusionRoutes(server, {
     clock: d.clock,
@@ -324,15 +367,7 @@ function registerApiRoutes(server: FastifyInstance, d: ResolvedServerDependencie
     notificationSender: d.notificationSender,
     ...notificationTargets,
   });
-  registerWishlistRoutes(server, {
-    appBaseUrl,
-    clock: d.clock,
-    tokenVerifier: d.tokenVerifier,
-    wishlistRepository: d.wishlistRepository,
-    wishlistReminderRepository: d.wishlistReminderRepository,
-    notificationSender: d.notificationSender,
-    rateLimiter: d.rateLimiter,
-  });
+  registerWishlistSectionRoutes(server, d);
   registerQaRoutes(server, {
     appBaseUrl,
     clock: d.clock,

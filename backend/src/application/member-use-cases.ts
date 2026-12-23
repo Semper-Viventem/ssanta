@@ -1,16 +1,33 @@
 import * as S from '@ssanta/shared';
 import type { Clock } from '../ports/clock.js';
+import type { ObjectStorage } from '../ports/object-storage.js';
 import * as Errors from './app-error.js';
 import { assertResponseSchema, type GroupItemParams } from './group-lifecycle-use-cases.js';
+import {
+  buildMemberWishlistPhotoPrefix,
+  deleteStoragePrefixBestEffort,
+  type StorageCleanupLogger,
+} from './storage-cleanup.js';
 
 type MemberMutationParams = GroupItemParams & { readonly input: unknown; readonly clock: Clock };
+type StorageCleanupDeps = {
+  readonly objectStorage?: ObjectStorage;
+  readonly logger?: StorageCleanupLogger;
+};
 
-export async function leaveGroup(p: GroupItemParams & { readonly clock: Clock }): Promise<void> {
+export async function leaveGroup(
+  p: GroupItemParams & StorageCleanupDeps & { readonly clock: Clock },
+): Promise<void> {
   await p.groupRepository.leaveGroup(p.groupId, p.authUser.uid, p.clock.now());
+  await deleteStoragePrefixBestEffort(
+    p.objectStorage,
+    buildMemberWishlistPhotoPrefix(p.groupId, p.authUser.uid),
+    p.logger,
+  );
 }
 
 export async function removeGroupMember(
-  p: MemberMutationParams & { readonly memberUid: string },
+  p: MemberMutationParams & StorageCleanupDeps & { readonly memberUid: string },
 ): Promise<S.RemoveMemberResponse> {
   const { confirmRedrawRequired = false } = S.RemoveMemberRequestSchema.parse(p.input);
   const res = await p.groupRepository.removeMember(
@@ -19,6 +36,11 @@ export async function removeGroupMember(
     p.memberUid,
     confirmRedrawRequired,
     p.clock.now(),
+  );
+  await deleteStoragePrefixBestEffort(
+    p.objectStorage,
+    buildMemberWishlistPhotoPrefix(p.groupId, p.memberUid),
+    p.logger,
   );
   return assertResponseSchema(S.RemoveMemberResponseSchema, res, 'remove member');
 }
