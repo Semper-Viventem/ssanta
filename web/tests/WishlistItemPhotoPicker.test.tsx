@@ -1,7 +1,7 @@
 import * as S from '@ssanta/shared';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWebI18n } from '../src/adapters/i18n';
 import { WishlistPhotoCache } from '../src/state/wishlist-photo-cache';
@@ -192,6 +192,50 @@ describe('WishlistItemEditor multi-photo integration', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Uploading photo 1 of 2...');
     expect(screen.getByRole('button', { name: 'Uploading photo 1 of 2...' })).toBeDisabled();
     expect(screen.getByRole('button', { name: en.wishlists.photosAddButton })).toBeDisabled();
+    cache.clear();
+  });
+});
+
+describe('WishlistItemEditor StrictMode pending file previews', () => {
+  it('keeps initialPendingFiles preview URLs active across StrictMode double-mount and revokes cleanly on unmount', async () => {
+    const cache = new WishlistPhotoCache();
+    const pendingFile = mkFile('strict-retry.jpg');
+    const fetchPhotoBlob = vi.fn(async () => new Blob(['w'], { type: 'image/webp' }));
+
+    const { unmount } = render(
+      <WishlistItemEditor
+        mode="edit"
+        initialItem={{
+          title: 'Strict Book',
+          url: null,
+          notes: null,
+          approxPrice: null,
+          currency: null,
+          photos: [],
+        }}
+        initialPendingFiles={[pendingFile]}
+        groupBudgetCurrency="USD"
+        groupId="g1"
+        ownerUid="u1"
+        fetchPhotoBlob={fetchPhotoBlob}
+        photoCache={cache}
+        disabled={false}
+        locale="en"
+        onSubmitWithPhotos={vi.fn()}
+        onCancel={vi.fn()}
+        t={tr}
+      />,
+      { wrapper: StrictMode },
+    );
+
+    const img = await screen.findByAltText('Photo 1 of Strict Book');
+    const activeSrc = img.getAttribute('src');
+    expect(activeSrc).toMatch(/^blob:preview-\d+$/);
+    expect(revokeSpy).not.toHaveBeenCalledWith(activeSrc);
+
+    unmount();
+    expect(revokeSpy).toHaveBeenCalledWith(activeSrc);
+    expect(revokeSpy).toHaveBeenCalledTimes(createSpy.mock.calls.length);
     cache.clear();
   });
 });

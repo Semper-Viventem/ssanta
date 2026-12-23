@@ -104,6 +104,13 @@ export const avatarInvalidImageError = (): AppError => validationError('errors.a
 export const avatarStorageNotConfiguredError = (): AppError =>
   new AppError(STATUS_SERVICE_UNAVAILABLE, 'INTERNAL_ERROR', 'errors.avatarStorageNotConfigured');
 
+export const wishlistPhotoStorageNotConfiguredError = (): AppError =>
+  new AppError(
+    STATUS_SERVICE_UNAVAILABLE,
+    'INTERNAL_ERROR',
+    'errors.wishlistPhotoStorageNotConfigured',
+  );
+
 export const groupArchivedError = (): AppError =>
   new AppError(STATUS_CONFLICT, 'GROUP_ARCHIVED', 'errors.groupArchived');
 

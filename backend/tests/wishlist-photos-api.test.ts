@@ -158,7 +158,7 @@ function createHarness(
     });
     return S.OwnWishlistSchema.parse(r.json()).items[0]!.id;
   };
-  return { drawRepo, storage, logCapture, req, postRaw, seed, addItem };
+  return { drawRepo, wishlistRepo, storage, logCapture, req, postRaw, seed, addItem };
 }
 
 afterEach(async () => {
@@ -260,6 +260,9 @@ describe('Upload WebP, GET headers, DELETE & PUT photoIds cleanup (T-20)', () =>
     expect([drop.statusCode, storage!.objects.has(path1)]).toEqual([200, false]);
     const rawLogs = logCapture!.readRaw();
     expect(rawLogs).not.toContain(p1.id);
+    expect(rawLogs).not.toContain(p2Id);
+    expect(rawLogs).not.toContain(itemId);
+    expect(rawLogs).not.toContain('uid-bob');
     expect(rawLogs).not.toContain(path1);
   });
 });
@@ -340,5 +343,100 @@ describe('Lifecycle storage cleanup & admin opt-out preservation (T-20)', () => 
     const delG = await req('DELETE', `${G}/${gid}`, 'admin', { confirmDelete: true });
     expect([delG.statusCode, storage!.objects.size]).toEqual([204, 0]);
     expect(storage!.deletePrefixCalls).toContain(`wishlist-photos/${gid}/`);
+  });
+});
+
+describe('Archived group, non-participating Admin & duplicate photoIds guards (T-20)', () => {
+  it('returns 409 GROUP_ARCHIVED on POST/DELETE when archived & 403 for non-participating Admin', async () => {
+    const { req, postRaw, seed, addItem } = createHarness();
+    const gid = await seed(['bob', 'carol'], true);
+    const png = await makeImg(PNG_PX, PNG_PX, 'png');
+    const adminItemId = await addItem(gid, 'admin', 'EVERYONE', 'Tea');
+    const adminPid = parsePhotoId(
+      await postRaw(upUrl(gid, adminItemId), 'admin', 'image/png', png),
+    );
+    const bobItemId = await addItem(gid, 'bob', 'EVERYONE', 'Scarf');
+    const bobPid = parsePhotoId(await postRaw(upUrl(gid, bobItemId), 'bob', 'image/png', png));
+
+    const optOut = await req('PATCH', `${G}/${gid}/admin-participation`, 'admin', {
+      isParticipating: false,
+    });
+    expect(optOut.statusCode).toBe(200);
+    expectErr(await postRaw(upUrl(gid, adminItemId), 'admin', 'image/png', png), 403, 'FORBIDDEN');
+    expectErr(
+      await req('DELETE', `${upUrl(gid, adminItemId)}/${adminPid}`, 'admin'),
+      403,
+      'FORBIDDEN',
+    );
+
+    expect((await req('POST', `${G}/${gid}/archive`, 'admin', {})).statusCode).toBe(200);
+    expectErr(await postRaw(upUrl(gid, bobItemId), 'bob', 'image/png', png), 409, 'GROUP_ARCHIVED');
+    expectErr(
+      await req('DELETE', `${upUrl(gid, bobItemId)}/${bobPid}`, 'bob'),
+      409,
+      'GROUP_ARCHIVED',
+    );
+  });
+
+  it('rejects duplicate photoIds on PUT /wishlists/me with 400 VALIDATION_ERROR', async () => {
+    const { req, postRaw, seed, addItem } = createHarness();
+    const gid = await seed(['bob', 'carol']);
+    const itemId = await addItem(gid, 'bob', 'EVERYONE', 'Mug');
+    const png = await makeImg(PNG_PX, PNG_PX, 'png');
+    const pid = parsePhotoId(await postRaw(upUrl(gid, itemId), 'bob', 'image/png', png));
+
+    const dup = await req('PUT', `${G}/${gid}/wishlists/me`, 'bob', {
+      visibility: 'EVERYONE',
+      items: [{ id: itemId, title: 'Mug', photoIds: [pid, pid] }],
+    });
+    expectErr(dup, 400, 'VALIDATION_ERROR');
+    const fields = S.ApiErrorEnvelopeSchema.parse(dup.json()).error.details?.['fields'];
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ messageKey: 'errors.wishlistPhotoDuplicateId' }),
+      ]),
+    );
+  });
+});
+
+describe('GET photo visibility revocation & missing/unconfigured storage (T-20)', () => {
+  it('revokes GET access (200 -> 404) on EVERYONE -> SANTA_ONLY flip & returns 404 when object missing', async () => {
+    const { storage, req, postRaw, seed, addItem } = createHarness();
+    const gid = await seed(['bob', 'carol']);
+    const itemId = await addItem(gid, 'bob', 'EVERYONE', 'Book');
+    const png = await makeImg(PNG_PX, PNG_PX, 'png');
+    const pid = parsePhotoId(await postRaw(upUrl(gid, itemId), 'bob', 'image/png', png));
+    const url = S.buildWishlistPhotoApiPath(gid, 'uid-bob', pid);
+
+    expect((await req('GET', url, 'carol')).statusCode).toBe(200);
+    const flip = await req('PUT', `${G}/${gid}/wishlists/me`, 'bob', {
+      visibility: 'SANTA_ONLY',
+      items: [{ id: itemId, title: 'Book', photoIds: [pid] }],
+    });
+    expect(flip.statusCode).toBe(200);
+    expectErr(await req('GET', url, 'carol'), 404, 'NOT_FOUND', 'errors.wishlistPhotoNotFound');
+
+    expect((await req('GET', url, 'bob')).statusCode).toBe(200);
+    storage!.objects.delete(pPath(gid, 'uid-bob', pid));
+    expectErr(await req('GET', url, 'bob'), 404, 'NOT_FOUND', 'errors.wishlistPhotoNotFound');
+  });
+
+  it('returns 404 NOT_FOUND with Cache-Control: no-store when objectStorage is unconfigured', async () => {
+    const { wishlistRepo, req, seed, addItem } = createHarness({ withStorage: false });
+    const gid = await seed(['bob', 'carol']);
+    const itemId = await addItem(gid, 'bob', 'EVERYONE', 'Lamp');
+    const pid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    await wishlistRepo.addWishlistItemPhoto({
+      groupId: gid,
+      callerUid: 'uid-bob',
+      itemId,
+      photoId: pid,
+      storagePath: pPath(gid, 'uid-bob', pid),
+      width: PNG_PX,
+      height: PNG_PX,
+      now: new Date(T1),
+    });
+    const url = S.buildWishlistPhotoApiPath(gid, 'uid-bob', pid);
+    expectErr(await req('GET', url, 'bob'), 404, 'NOT_FOUND', 'errors.wishlistPhotoNotFound');
   });
 });

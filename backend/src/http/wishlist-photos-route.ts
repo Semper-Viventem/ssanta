@@ -16,9 +16,7 @@ import {
 } from './error-mapper.js';
 import { requireAuthUser } from './groups-route.js';
 
-const [HTTP_OK, HTTP_CREATED, HTTP_TOO_LARGE, HTTP_UNSUPPORTED, HTTP_UNAVAILABLE] = [
-  200, 201, 413, 415, 503,
-];
+const [HTTP_OK, HTTP_CREATED, HTTP_TOO_LARGE, HTTP_UNSUPPORTED] = [200, 201, 413, 415];
 const [CACHE_HDR, PRIVATE_NO_STORE] = ['Cache-Control', 'private, no-store'];
 const [CT_HDR, WEBP_CT] = ['Content-Type', 'image/webp'];
 const [CSP_HDR, SANDBOX_CSP] = ['Content-Security-Policy', "default-src 'none'; sandbox"];
@@ -50,11 +48,7 @@ function assertUploadHeaders(
   cl: string | string[] | undefined,
 ): void {
   if (d.objectStorage === undefined) {
-    throw new E.AppError(
-      HTTP_UNAVAILABLE,
-      'INTERNAL_ERROR',
-      'errors.wishlistPhotoStorageNotConfigured',
-    );
+    throw E.wishlistPhotoStorageNotConfiguredError();
   }
   const base = typeof ct === 'string' ? (ct.split(';', 1)[0]?.trim().toLowerCase() ?? '') : '';
   if (!base || !ALLOWED_CT.has(base)) {

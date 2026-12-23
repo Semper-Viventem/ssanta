@@ -202,6 +202,7 @@ async function runBatchPhotoSave(
     return { ok: true, wishlist: latest, itemId };
   }
   if (itemId === null) {
+    ctx.setSaveErrorKey('common.unexpectedError');
     ctx.refs.current.onSaved?.(latest);
     return { ok: false, stage: 'save', errorKey: 'common.unexpectedError' };
   }
