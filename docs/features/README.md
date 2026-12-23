@@ -32,4 +32,4 @@ Milestones **M0** (foundation documentation), **M1** (tech stack, contracts & mo
 | `008` | User Profile Avatar Upload & Management | M6 | Implemented | [spec.md](008-user-avatar-upload/spec.md) | [plan.md](008-user-avatar-upload/plan.md) |
 | `009` | Group-Scoped Admin Member Labels | M6 | Implemented | [spec.md](009-group-member-admin-labels/spec.md) | [plan.md](009-group-member-admin-labels/plan.md) |
 | `010` | Admin Wishlist Status Indicator, Empty-Wishlist Blocking & 24-Hour Cooldown Wishlist Reminders | M7 | Implemented | [spec.md](010-admin-wishlist-status-and-reminders/spec.md) | [plan.md](010-admin-wishlist-status-and-reminders/plan.md) |
-| `011` | Wishlist Item Photos & Full-Screen Gallery | M7 | Planned | [spec.md](011-wishlist-item-photos/spec.md) | [plan.md](011-wishlist-item-photos/plan.md) |
+| `011` | Wishlist Item Photos & Full-Screen Gallery | M7 | Implemented | [spec.md](011-wishlist-item-photos/spec.md) | [plan.md](011-wishlist-item-photos/plan.md) |

@@ -1,6 +1,6 @@
 # Technical Plan: 011 — Wishlist Item Photos & Full-Screen Gallery
 
-- **Status:** Planned
+- **Status:** Implemented
 - **Product Specification:** [spec.md](spec.md)
 - **Affected Packages:** `shared`, `backend`, `web` *(Cloud Firestore default-deny `firebase/firestore.rules`, `firebase/firestore.indexes.json`, and `infra/` require zero changes — wishlist photos live as embedded metadata arrays on `groups/{groupId}/wishlists/{uid}.items[].photos` and binaries reuse the existing private `FIREBASE_STORAGE_BUCKET` GCS bucket with uniform IAM + public access prevention via `firebase-admin/storage`)*
 

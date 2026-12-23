@@ -5,7 +5,12 @@ import { StrictMode, useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebI18n } from '../src/adapters/i18n';
 import { formatWishlistPrice } from '../src/state/formatters';
-import type { GroupWishlistsState, WishlistSaveResult } from '../src/state/use-group-wishlists';
+import type {
+  GroupWishlistsState,
+  SaveWishlistWithPhotosParams,
+  SaveWishlistWithPhotosResult,
+  WishlistSaveResult,
+} from '../src/state/use-group-wishlists';
 import { WishlistPhotoCache } from '../src/state/wishlist-photo-cache';
 import { GroupWishlistsCard } from '../src/ui/GroupWishlistsCard';
 import { MyWishlistCard } from '../src/ui/MyWishlistCard';
@@ -37,20 +42,34 @@ const BASE_GROUP: S.GroupDetail = {
   wishlistReminder: null,
 };
 
-function parseSavedWishlist(input: S.PutMyWishlistRequestInput): S.OwnWishlist {
+function parseSavedWishlist(
+  input: S.PutMyWishlistRequestInput,
+  prev?: S.OwnWishlist | null,
+): S.OwnWishlist {
   const parsed = S.PutMyWishlistRequestSchema.parse(input);
+  const prevById = new Map((prev?.items ?? []).map((item) => [item.id, item]));
   return {
     ownerUid: 'u1',
     visibility: parsed.visibility,
-    items: parsed.items.map((item, idx) => ({
-      id: item.id ?? `srv-${idx}`,
-      title: item.title,
-      url: item.url,
-      notes: item.notes,
-      approxPrice: item.approxPrice,
-      currency: item.currency,
-      photos: [],
-    })),
+    items: parsed.items.map((item, idx) => {
+      const existing = item.id ? prevById.get(item.id) : undefined;
+      const existingPhotos = existing?.photos ?? [];
+      const photos =
+        item.photoIds !== undefined
+          ? item.photoIds
+              .map((pid) => existingPhotos.find((ph) => ph.id === pid))
+              .filter((ph): ph is S.WishlistItemPhoto => ph !== undefined)
+          : existingPhotos;
+      return {
+        id: item.id ?? `srv-${idx}`,
+        title: item.title,
+        url: item.url,
+        notes: item.notes,
+        approxPrice: item.approxPrice,
+        currency: item.currency,
+        photos,
+      };
+    }),
     updatedAt: TS,
   };
 }
@@ -112,45 +131,130 @@ function mkDeferred<T>() {
   return { promise, resolve };
 }
 
+type StatefulUploadHandler = (
+  itemId: string,
+  file: File,
+  currentWishlist: S.OwnWishlist,
+) => Promise<
+  | { readonly ok: true; readonly wishlist: S.OwnWishlist }
+  | { readonly ok: false; readonly errorKey: S.I18nMessageKey }
+>;
+
+async function runStatefulPhotoBatch(
+  params: SaveWishlistWithPhotosParams,
+  deps: {
+    readonly getCurrent: () => S.OwnWishlist | null;
+    readonly saveSpy: (input: S.PutMyWishlistRequestInput) => Promise<WishlistSaveResult>;
+    readonly onUploadPhoto?: StatefulUploadHandler | undefined;
+    readonly applyWishlist: (w: S.OwnWishlist) => void;
+    readonly setIsSaving: (v: boolean) => void;
+    readonly setSaveErrorKey: (k: S.I18nMessageKey | null) => void;
+  },
+): Promise<SaveWishlistWithPhotosResult> {
+  deps.setIsSaving(true);
+  deps.setSaveErrorKey(null);
+  const priorIds = new Set((deps.getCurrent()?.items ?? []).map((item) => item.id));
+  const res = await deps.saveSpy(params.input);
+  if (!res.ok) {
+    deps.setIsSaving(false);
+    deps.setSaveErrorKey(res.errorKey);
+    return { ok: false, stage: 'save', errorKey: res.errorKey };
+  }
+  let latest = res.wishlist;
+  deps.applyWishlist(latest);
+  const itemId =
+    params.targetItemId ?? latest.items.find((item) => !priorIds.has(item.id))?.id ?? null;
+  if (params.pendingFiles.length === 0 || itemId === null) {
+    deps.setIsSaving(false);
+    return { ok: true, wishlist: latest, itemId };
+  }
+  try {
+    for (let i = 0; i < params.pendingFiles.length; i += 1) {
+      const file = params.pendingFiles[i]!;
+      params.onProgress?.({ current: i + 1, total: params.pendingFiles.length });
+      const up = deps.onUploadPhoto
+        ? await deps.onUploadPhoto(itemId, file, latest)
+        : { ok: true as const, wishlist: latest };
+      if (!up.ok) {
+        return {
+          ok: false,
+          stage: 'upload',
+          wishlist: latest,
+          itemId,
+          failedIndex: i,
+          errorKey: up.errorKey,
+        };
+      }
+      latest = up.wishlist;
+      deps.applyWishlist(latest);
+    }
+    return { ok: true, wishlist: latest, itemId };
+  } finally {
+    params.onProgress?.(null);
+    deps.setIsSaving(false);
+  }
+}
+
 function renderStatefulCard(opts?: {
   readonly group?: S.GroupDetail;
   readonly initialWishlist?: S.OwnWishlist | null;
   readonly strict?: boolean;
   readonly onSave?: (input: S.PutMyWishlistRequestInput) => Promise<WishlistSaveResult>;
+  readonly onUploadPhoto?: StatefulUploadHandler;
+  readonly fetchPhotoBlob?: GroupWishlistsState['fetchPhotoBlob'];
 }) {
   const group = opts?.group ?? BASE_GROUP;
+  let currentRef: S.OwnWishlist | null = opts?.initialWishlist ?? null;
   const saveSpy = vi.fn(
     opts?.onSave ??
       (async (input: S.PutMyWishlistRequestInput): Promise<WishlistSaveResult> => ({
         ok: true,
-        wishlist: parseSavedWishlist(input),
+        wishlist: parseSavedWishlist(input, currentRef),
       })),
   );
+  const fetchPhotoBlob =
+    opts?.fetchPhotoBlob ?? vi.fn(async () => new Blob(['webp'], { type: 'image/webp' }));
+  const photoCache = new WishlistPhotoCache();
   function Harness(): ReactElement {
     const [ownWishlist, setOwnWishlist] = useState<S.OwnWishlist | null>(
       opts?.initialWishlist ?? null,
     );
     const [isSaving, setIsSaving] = useState(false);
     const [saveErrorKey, setSaveErrorKey] = useState<S.I18nMessageKey | null>(null);
+    const applyWishlist = (w: S.OwnWishlist): void => {
+      currentRef = w;
+      setOwnWishlist(w);
+    };
     const ws = mkState({
       ownWishlist,
       isSaving,
       saveErrorKey,
+      fetchPhotoBlob,
+      photoCache,
       saveWishlist: async (input) => {
         setIsSaving(true);
         setSaveErrorKey(null);
         const res = await saveSpy(input);
         setIsSaving(false);
-        if (res.ok) setOwnWishlist(res.wishlist);
+        if (res.ok) applyWishlist(res.wishlist);
         else setSaveErrorKey(res.errorKey);
         return res;
       },
+      saveWishlistWithPhotoUploads: (params) =>
+        runStatefulPhotoBatch(params, {
+          getCurrent: () => currentRef,
+          saveSpy,
+          onUploadPhoto: opts?.onUploadPhoto,
+          applyWishlist,
+          setIsSaving,
+          setSaveErrorKey,
+        }),
       clearSaveError: () => setSaveErrorKey(null),
     });
     return cardEl(group, ws);
   }
   const rendered = render(<Harness />, opts?.strict ? { wrapper: StrictMode } : undefined);
-  return { ...rendered, saveSpy };
+  return { ...rendered, saveSpy, fetchPhotoBlob, photoCache };
 }
 
 describe('WishlistItemList & WishlistItemEditor', () => {
@@ -281,7 +385,7 @@ describe('MyWishlistCard auto-save & default visibility', () => {
 
     expect(saveSpy).toHaveBeenNthCalledWith(2, {
       visibility: 'SANTA_ONLY',
-      items: [mkItemInput('srv-0', 'Oolong Tea Sampler')],
+      items: [{ ...mkItemInput('srv-0', 'Oolong Tea Sampler'), photoIds: [] }],
     });
     expect(await within(card).findByText('Oolong Tea Sampler')).toBeInTheDocument();
 
@@ -1074,6 +1178,319 @@ describe('GroupWishlistsCard cross-group DOM overflow isolation', () => {
     } finally {
       scrollSpy.mockRestore();
       clientSpy.mockRestore();
+    }
+  });
+});
+
+const PHOTO_1: S.WishlistItemPhoto = {
+  id: '123e4567-e89b-42d3-a456-426614174011',
+  width: 1200,
+  height: 900,
+};
+const PHOTO_2: S.WishlistItemPhoto = {
+  id: '123e4567-e89b-42d3-a456-426614174012',
+  width: 900,
+  height: 1200,
+};
+const PHOTO_3: S.WishlistItemPhoto = {
+  id: '123e4567-e89b-42d3-a456-426614174013',
+  width: 800,
+  height: 800,
+};
+const mkJpegFile = (name: string): File =>
+  new File([new Uint8Array(8)], name, { type: 'image/jpeg' });
+const appendItemPhoto = (
+  wishlist: S.OwnWishlist,
+  itemId: string,
+  photo: S.WishlistItemPhoto,
+): S.OwnWishlist => ({
+  ...wishlist,
+  items: wishlist.items.map((item) =>
+    item.id === itemId ? { ...item, photos: [...item.photos, photo] } : item,
+  ),
+});
+
+function stubBlobUrls(prefix: string): () => void {
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  let seq = 0;
+  URL.createObjectURL = vi.fn(() => `blob:${prefix}-${++seq}`) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = vi.fn() as typeof URL.revokeObjectURL;
+  return () => {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  };
+}
+
+describe('MyWishlistCard photo upload, lock & Add->Edit retry integration', () => {
+  it('uploads photos with progress lock, hands off Add->Edit partial failure via retryRevision, and opens gallery', async () => {
+    const u = userEvent.setup();
+    const restoreUrls = stubBlobUrls('add-retry');
+    try {
+      const firstUploadGate = mkDeferred<void>();
+      let failSecond = true;
+      const uploadedNames: string[] = [];
+      const { photoCache } = renderStatefulCard({
+        onUploadPhoto: async (itemId, file, current) => {
+          uploadedNames.push(file.name);
+          if (file.name === 'one.jpg') {
+            await firstUploadGate.promise;
+            return { ok: true, wishlist: appendItemPhoto(current, itemId, PHOTO_1) };
+          }
+          if (file.name === 'two.jpg' && failSecond) {
+            failSecond = false;
+            return { ok: false, errorKey: 'errors.wishlistPhotoInvalidImage' };
+          }
+          return { ok: true, wishlist: appendItemPhoto(current, itemId, PHOTO_2) };
+        },
+      });
+
+      const card = screen.getByTestId('my-wishlist-card');
+      await u.click(within(card).getByRole('button', { name: en.wishlists.addItemButton }));
+      await u.type(within(card).getByLabelText(en.wishlists.itemTitleLabel), 'Vinyl Record');
+      fireEvent.change(within(card).getByTestId('wishlist-photo-input'), {
+        target: { files: [mkJpegFile('one.jpg'), mkJpegFile('two.jpg')] },
+      });
+      await u.click(within(card).getByRole('button', { name: en.wishlists.addItemConfirm }));
+      await waitFor(() =>
+        expect(within(card).getByRole('status')).toHaveTextContent('Uploading photo 1 of 2...'),
+      );
+      expect(radio(card, en.wishlists.visibilitySantaOnly)).toBeDisabled();
+      expect(within(card).getByRole('button', { name: en.common.cancel })).toBeDisabled();
+
+      firstUploadGate.resolve();
+      expect(await within(card).findByRole('alert')).toHaveTextContent(
+        en.errors.wishlistPhotoInvalidImage,
+      );
+      expect(within(card).getByTestId('wishlist-photo-count')).toHaveTextContent('2 / 10 photos');
+      expect(within(card).getByTestId(`existing-photo-${PHOTO_1.id}`)).toBeInTheDocument();
+      expect(within(card).getByTestId('pending-photo-2')).toBeInTheDocument();
+
+      await u.click(within(card).getByRole('button', { name: en.wishlists.updateItemConfirm }));
+      await waitFor(() => expect(within(card).queryByTestId('wishlist-item-editor')).toBeNull());
+      expect(uploadedNames).toEqual(['one.jpg', 'two.jpg', 'two.jpg']);
+
+      await u.click(within(card).getByTestId(`wishlist-photo-thumb-${PHOTO_2.id}`));
+      const dialog = screen.getByRole('dialog', { name: 'Photo gallery for Vinyl Record' });
+      expect(within(dialog).getByTestId('gallery-counter')).toHaveTextContent('2 / 2');
+      await u.click(within(dialog).getByRole('button', { name: en.wishlists.galleryCloseButton }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      photoCache.clear();
+    } finally {
+      restoreUrls();
+    }
+  });
+});
+
+describe('MyWishlistCard Edit->Edit retryRevision & archived read-only gallery', () => {
+  it('remounts Edit->Edit on partial failure via retryRevision, omits photoIds on untouched siblings, and allows gallery in ARCHIVED groups', async () => {
+    const u = userEvent.setup();
+    const restoreUrls = stubBlobUrls('edit-retry');
+    try {
+      let failUpload = true;
+      const { photoCache, saveSpy, unmount } = renderStatefulCard({
+        initialWishlist: mkWishlist('EVERYONE', [
+          { ...mkItem('i-e1', 'Coffee Grinder'), photos: [PHOTO_1] },
+          { ...mkItem('i-e2', 'Untouched Kettle'), photos: [PHOTO_3] },
+        ]),
+        onUploadPhoto: async (itemId, _file, current) =>
+          failUpload
+            ? ((failUpload = false), { ok: false, errorKey: 'common.unexpectedError' })
+            : { ok: true, wishlist: appendItemPhoto(current, itemId, PHOTO_2) },
+      });
+      const card = screen.getByTestId('my-wishlist-card');
+      const editButtons = within(card).getAllByRole('button', {
+        name: en.wishlists.editItemButton,
+      });
+      await u.click(editButtons[0]!);
+      fireEvent.change(within(card).getByTestId('wishlist-photo-input'), {
+        target: { files: [mkJpegFile('extra.jpg')] },
+      });
+      await u.click(within(card).getByRole('button', { name: en.wishlists.updateItemConfirm }));
+      expect(await within(card).findByRole('alert')).toHaveTextContent(
+        en.wishlists.photoPartialUploadNotice,
+      );
+      expect(within(card).getByTestId('pending-photo-2')).toBeInTheDocument();
+
+      const firstSavePayload = saveSpy.mock.calls[0]?.[0];
+      expect(firstSavePayload).toEqual({
+        visibility: 'EVERYONE',
+        items: [
+          { ...mkItemInput('i-e1', 'Coffee Grinder'), photoIds: [PHOTO_1.id] },
+          mkItemInput('i-e2', 'Untouched Kettle'),
+        ],
+      });
+      expect(firstSavePayload?.items[0]?.photoIds).toEqual([PHOTO_1.id]);
+      expect(firstSavePayload?.items[1]?.photoIds).toBeUndefined();
+      expect('photoIds' in (firstSavePayload?.items[1] ?? {})).toBe(false);
+
+      await u.click(within(card).getByRole('button', { name: en.wishlists.updateItemConfirm }));
+      await waitFor(() => expect(within(card).queryByTestId('wishlist-item-editor')).toBeNull());
+      expect(within(card).getByTestId(`wishlist-photo-thumb-${PHOTO_2.id}`)).toBeInTheDocument();
+      expect(within(card).getByTestId(`wishlist-photo-thumb-${PHOTO_3.id}`)).toBeInTheDocument();
+      photoCache.clear();
+      unmount();
+
+      const archCache = new WishlistPhotoCache();
+      render(
+        cardEl(
+          { ...BASE_GROUP, status: 'ARCHIVED', preArchiveStatus: 'DRAWN' },
+          mkState({
+            ownWishlist: mkWishlist('EVERYONE', [
+              { ...mkItem('i-arch', 'Archived Kettle'), photos: [PHOTO_1] },
+            ]),
+            fetchPhotoBlob: vi.fn(async () => new Blob(['webp'], { type: 'image/webp' })),
+            photoCache: archCache,
+          }),
+        ),
+      );
+      expect(screen.queryByRole('button', { name: en.wishlists.editItemButton })).toBeNull();
+      await u.click(screen.getByTestId(`wishlist-photo-thumb-${PHOTO_1.id}`));
+      expect(
+        screen.getByRole('dialog', { name: 'Photo gallery for Archived Kettle' }),
+      ).toBeInTheDocument();
+      archCache.clear();
+    } finally {
+      restoreUrls();
+    }
+  });
+});
+
+describe('GroupWishlistsCard photo thumbnails & portal gallery', () => {
+  it('renders thumbnails on pinned giftee and other wishlists and opens portal gallery outside overflow-clip', async () => {
+    const u = userEvent.setup();
+    const restoreUrls = stubBlobUrls('grp');
+    const cache = new WishlistPhotoCache();
+    try {
+      const fetchPhotoBlob = vi.fn(async () => new Blob(['webp'], { type: 'image/webp' }));
+      const otherWishlists: readonly S.OtherWishlist[] = [
+        mkOtherWishlist('u2', 'Carol', {
+          visibility: 'SANTA_ONLY',
+          isAssignedGiftee: true,
+          items: [{ ...mkItem('i-giftee', 'Espresso Beans'), photos: [PHOTO_1, PHOTO_2] }],
+        }),
+        mkOtherWishlist('u3', 'Dave', {
+          visibility: 'EVERYONE',
+          items: [{ ...mkItem('i-other', 'Wool Scarf'), photos: [PHOTO_2] }],
+        }),
+      ];
+      const ws = mkState({ otherWishlists, fetchPhotoBlob, photoCache: cache });
+      const { rerender } = render(
+        <GroupWishlistsCard group={BASE_GROUP} wishlistsState={ws} locale="en" t={tr} />,
+      );
+      const container = screen.getByTestId('group-wishlists-list-container');
+      expect(container).toHaveClass('overflow-clip');
+
+      await u.click(
+        within(screen.getByTestId('giftee-wishlist-card')).getByTestId(
+          `wishlist-photo-thumb-${PHOTO_1.id}`,
+        ),
+      );
+      const dialog = screen.getByRole('dialog', { name: 'Photo gallery for Espresso Beans' });
+      expect(dialog.parentElement).toBe(document.body);
+      expect(container.contains(dialog)).toBe(false);
+      expect(within(dialog).getByTestId('gallery-counter')).toHaveTextContent('1 / 2');
+
+      rerender(
+        <GroupWishlistsCard
+          group={{ ...BASE_GROUP, id: 'g2' }}
+          wishlistsState={ws}
+          locale="en"
+          t={tr}
+        />,
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } finally {
+      cache.clear();
+      restoreUrls();
+    }
+  });
+});
+
+describe('Gallery target reset on group & security-context changes', () => {
+  it('clears galleryTarget on g1 -> g2 -> g1 switches and security-context changes in both GroupWishlistsCard and MyWishlistCard', async () => {
+    const u = userEvent.setup();
+    const restoreUrls = stubBlobUrls('grp-switch');
+    const cache = new WishlistPhotoCache();
+    try {
+      const fetchPhotoBlob = vi.fn(async () => new Blob(['webp'], { type: 'image/webp' }));
+      const otherWishlists: readonly S.OtherWishlist[] = [
+        mkOtherWishlist('u2', 'Carol', {
+          visibility: 'SANTA_ONLY',
+          isAssignedGiftee: true,
+          items: [{ ...mkItem('i-giftee', 'Espresso Beans'), photos: [PHOTO_1] }],
+        }),
+      ];
+      const ownWishlist = mkWishlist('EVERYONE', [
+        { ...mkItem('i-own', 'Own Kettle'), photos: [PHOTO_2] },
+      ]);
+      const ws = mkState({ ownWishlist, otherWishlists, fetchPhotoBlob, photoCache: cache });
+
+      const groupView = render(
+        <GroupWishlistsCard group={BASE_GROUP} wishlistsState={ws} locale="en" t={tr} />,
+      );
+      await u.click(screen.getByTestId(`wishlist-photo-thumb-${PHOTO_1.id}`));
+      expect(
+        screen.getByRole('dialog', { name: 'Photo gallery for Espresso Beans' }),
+      ).toBeInTheDocument();
+
+      groupView.rerender(
+        <GroupWishlistsCard
+          group={{ ...BASE_GROUP, id: 'g2' }}
+          wishlistsState={ws}
+          locale="en"
+          t={tr}
+        />,
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      groupView.rerender(
+        <GroupWishlistsCard group={BASE_GROUP} wishlistsState={ws} locale="en" t={tr} />,
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      await u.click(screen.getByTestId(`wishlist-photo-thumb-${PHOTO_1.id}`));
+      expect(
+        screen.getByRole('dialog', { name: 'Photo gallery for Espresso Beans' }),
+      ).toBeInTheDocument();
+      const redrawGroup: S.GroupDetail = {
+        ...BASE_GROUP,
+        status: 'REDRAW_REQUIRED',
+        activeDrawRound: null,
+      };
+      groupView.rerender(
+        <GroupWishlistsCard group={redrawGroup} wishlistsState={ws} locale="en" t={tr} />,
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      groupView.rerender(
+        <GroupWishlistsCard group={BASE_GROUP} wishlistsState={ws} locale="en" t={tr} />,
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      groupView.unmount();
+
+      const ownView = render(cardEl(BASE_GROUP, ws));
+      await u.click(screen.getByTestId(`wishlist-photo-thumb-${PHOTO_2.id}`));
+      expect(
+        screen.getByRole('dialog', { name: 'Photo gallery for Own Kettle' }),
+      ).toBeInTheDocument();
+
+      ownView.rerender(cardEl({ ...BASE_GROUP, id: 'g2' }, ws));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      ownView.rerender(cardEl(BASE_GROUP, ws));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      await u.click(screen.getByTestId(`wishlist-photo-thumb-${PHOTO_2.id}`));
+      expect(
+        screen.getByRole('dialog', { name: 'Photo gallery for Own Kettle' }),
+      ).toBeInTheDocument();
+      ownView.rerender(cardEl(redrawGroup, ws));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      ownView.rerender(cardEl(BASE_GROUP, ws));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } finally {
+      cache.clear();
+      restoreUrls();
     }
   });
 });

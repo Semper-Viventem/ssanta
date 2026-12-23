@@ -1,6 +1,6 @@
 # Feature Specification: 011 — Wishlist Item Photos & Full-Screen Gallery
 
-- **Status:** Planned
+- **Status:** Implemented
 - **Related Product Requirements:** `PR-6`, `PR-8`, `A-2`, `A-6`, `A-7`, `A-12`, `A-16` (from [docs/product/requirements.md](../../product/requirements.md))
 - **Target Milestone:** `M7` *(Post-v1 Enhancement)*
 - **Technical Plan:** [plan.md](plan.md)
