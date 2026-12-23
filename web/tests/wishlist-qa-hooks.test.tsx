@@ -108,6 +108,14 @@ const THREADS_R2: S.ListQaThreadsResponse = {
   },
 };
 const ok = <T,>(v: T) => vi.fn(async () => v);
+const PHOTO_STUBS: Pick<
+  WishlistApiClient,
+  'uploadWishlistItemPhoto' | 'deleteWishlistItemPhoto' | 'fetchWishlistItemPhotoBlob'
+> = {
+  uploadWishlistItemPhoto: vi.fn(),
+  deleteWishlistItemPhoto: vi.fn(),
+  fetchWishlistItemPhotoBlob: vi.fn(),
+};
 
 describe('useGroupWishlists', () => {
   it('re-fetches on memberSyncKey/activeDrawId, aborts stale list on save, and locks concurrent saves', async () => {
@@ -129,7 +137,7 @@ describe('useGroupWishlists', () => {
     const putMyWishlist = vi.fn<WishlistApiClient['putMyWishlist']>(
       () => new Promise<S.OwnWishlist>((r) => (resolveSave = r)),
     );
-    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist };
+    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist, ...PHOTO_STUBS };
 
     const h = renderHook(
       (p: { sync: string; drawId: string | null }) =>
@@ -187,6 +195,7 @@ describe('useGroupWishlists participation & errors', () => {
     const client: WishlistApiClient = {
       getGroupWishlists: ok({ ownWishlist: OWN1, otherWishlists: [] }),
       putMyWishlist: vi.fn().mockRejectedValue(err409),
+      ...PHOTO_STUBS,
     };
     const hNon = renderHook(() =>
       useGroupWishlists({
@@ -240,7 +249,7 @@ describe('useGroupWishlists aborted-load recovery & security reset (H-1, M-4)', 
       .mockImplementationOnce(() => new Promise(() => undefined))
       .mockImplementationOnce(() => new Promise(() => undefined));
     const putMyWishlist = vi.fn<WishlistApiClient['putMyWishlist']>().mockRejectedValue(err409);
-    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist };
+    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist, ...PHOTO_STUBS };
 
     const h = renderHook(
       (p: { gid: string }) =>
@@ -287,7 +296,11 @@ describe('useGroupWishlists aborted-load recovery & security reset (H-1, M-4)', 
             rejectReload = rej;
           }),
       );
-    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist: ok(OWN1) };
+    const client: WishlistApiClient = {
+      getGroupWishlists,
+      putMyWishlist: ok(OWN1),
+      ...PHOTO_STUBS,
+    };
 
     const h = renderHook(
       (p: { status: S.GroupStatus; drawId: string | null }) =>
@@ -328,7 +341,7 @@ describe('useGroupWishlists deferred reload & hard reset during save', () => {
     const putMyWishlist = vi.fn<WishlistApiClient['putMyWishlist']>(
       () => new Promise<S.OwnWishlist>((r) => (resolveSave = r)),
     );
-    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist };
+    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist, ...PHOTO_STUBS };
 
     const h = renderHook(
       (p: { sync: string }) =>
@@ -382,7 +395,7 @@ describe('useGroupWishlists hard reset during in-flight save', () => {
     const putMyWishlist = vi.fn<WishlistApiClient['putMyWishlist']>(
       () => new Promise<S.OwnWishlist>((r) => (resolveSave = r)),
     );
-    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist };
+    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist, ...PHOTO_STUBS };
 
     const h = renderHook(
       (p: { status: S.GroupStatus; drawId: string | null }) =>
@@ -442,7 +455,7 @@ describe('useGroupWishlists empty-wishlist normalization & onOwnWishlistSynced (
       .fn<WishlistApiClient['putMyWishlist']>()
       .mockResolvedValueOnce(OWN1)
       .mockResolvedValueOnce(emptyOwn);
-    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist };
+    const client: WishlistApiClient = { getGroupWishlists, putMyWishlist, ...PHOTO_STUBS };
 
     const h = renderHook(() =>
       useGroupWishlists({

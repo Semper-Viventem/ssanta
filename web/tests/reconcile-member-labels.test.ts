@@ -10,6 +10,7 @@ import {
 } from '../src/state/reconcile-member-labels';
 import type { GroupDrawState } from '../src/state/use-group-draw';
 import type { GroupQaState } from '../src/state/use-group-qa';
+import { WishlistPhotoCache } from '../src/state/wishlist-photo-cache';
 import type { GroupWishlistsState } from '../src/state/use-group-wishlists';
 import type { MyAssignmentState } from '../src/state/use-my-assignment';
 import type { QaThreadMessagesState } from '../src/state/use-qa-thread-messages';
@@ -65,6 +66,11 @@ const mkWishlistsState = (otherWishlists: readonly S.OtherWishlist[]): GroupWish
   errorKey: null,
   saveErrorKey: null,
   saveWishlist: vi.fn(),
+  saveWishlistWithPhotoUploads: vi.fn(),
+  uploadItemPhoto: vi.fn(),
+  deleteItemPhoto: vi.fn(),
+  fetchPhotoBlob: vi.fn(),
+  photoCache: new WishlistPhotoCache(),
   clearSaveError: vi.fn(),
   reload: vi.fn(),
 });

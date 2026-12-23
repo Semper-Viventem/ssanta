@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createWebI18n } from '../src/adapters/i18n';
 import { formatWishlistPrice } from '../src/state/formatters';
 import type { GroupWishlistsState, WishlistSaveResult } from '../src/state/use-group-wishlists';
+import { WishlistPhotoCache } from '../src/state/wishlist-photo-cache';
 import { GroupWishlistsCard } from '../src/ui/GroupWishlistsCard';
 import { MyWishlistCard } from '../src/ui/MyWishlistCard';
 import { WishlistItemEditor } from '../src/ui/WishlistItemEditor';
@@ -65,6 +66,11 @@ const mkState = (o?: Partial<GroupWishlistsState>): GroupWishlistsState => ({
     ok: true as const,
     wishlist: parseSavedWishlist(input),
   })),
+  saveWishlistWithPhotoUploads: vi.fn(),
+  uploadItemPhoto: vi.fn(),
+  deleteItemPhoto: vi.fn(),
+  fetchPhotoBlob: vi.fn(),
+  photoCache: new WishlistPhotoCache(),
   clearSaveError: vi.fn(),
   reload: vi.fn(),
   ...o,
