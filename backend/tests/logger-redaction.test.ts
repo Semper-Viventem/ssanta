@@ -36,6 +36,31 @@ describe('redactInviteUrl', () => {
     expect(redactRequestUrl('/API/V1/AVATARS/11111111-2222-4333-8444-555555555555?v=1#top')).toBe(
       '/api/v1/avatars/[REDACTED]?v=1#top',
     );
+    const pid = '11111111-2222-4333-8444-555555555555';
+    const delOut = '/api/v1/groups/grp-123/wishlists/me/items/[REDACTED]/photos/[REDACTED]';
+    const postOut = '/api/v1/groups/grp-123/wishlists/me/items/[REDACTED]/photos';
+    const getOut = '/api/v1/groups/grp-123/wishlists/[REDACTED]/photos/[REDACTED]';
+    expect(redactRequestUrl(`/api/v1/groups/grp-123/wishlists/me/items/item-1/photos/${pid}`)).toBe(
+      delOut,
+    );
+    expect(redactRequestUrl(delOut)).toBe(delOut);
+    expect(
+      redactRequestUrl(`/API/V1/GROUPS/grp-123/WISHLISTS/ME/ITEMS/item-1/PHOTOS/${pid}?v=1#top`),
+    ).toBe(`${delOut}?v=1#top`);
+    expect(redactRequestUrl('/api/v1/groups/grp-123/wishlists/me/items/item-1/photos')).toBe(
+      postOut,
+    );
+    expect(redactRequestUrl(postOut)).toBe(postOut);
+    expect(redactRequestUrl('/api/v1/groups/grp-123/wishlists/me/items/item-1/photos?a=1#b')).toBe(
+      `${postOut}?a=1#b`,
+    );
+    expect(redactRequestUrl(`/api/v1/groups/grp-123/wishlists/member-42/photos/${pid}`)).toBe(
+      getOut,
+    );
+    expect(redactRequestUrl(getOut)).toBe(getOut);
+    expect(redactRequestUrl('/api/v1/groups/grp-123/wishlists/me')).toBe(
+      '/api/v1/groups/grp-123/wishlists/me',
+    );
   });
 });
 
@@ -74,6 +99,11 @@ describe('Pino log redaction', () => {
     expect(SENSITIVE_LOG_FIELDS).toContain('adminLabel');
     expect(SENSITIVE_LOG_FIELDS).toContain('gifteeAdminLabel');
     expect(SENSITIVE_LOG_FIELDS).toContain('avatarStoragePath');
+    expect(SENSITIVE_LOG_FIELDS).toContain('storagePath');
+    expect(SENSITIVE_LOG_FIELDS).toContain('photoStoragePath');
+    expect(SENSITIVE_LOG_FIELDS).toContain('photo');
+    expect(SENSITIVE_LOG_FIELDS).toContain('photos');
+    expect(SENSITIVE_LOG_FIELDS).toContain('photoIds');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCode');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeHash');
     expect(SENSITIVE_LOG_FIELDS).toContain('inviteCodeCiphertext');

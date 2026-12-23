@@ -5,9 +5,18 @@ export const REDACTED_LOG_CENSOR = '[REDACTED]';
 
 const API_INVITE_URL_PATTERN = /\/api\/v1\/invites\/(?!code(?:\/|$))[^/?#]+/gi;
 const API_AVATAR_URL_PATTERN = /\/api\/v1\/avatars\/[^/?#]+/gi;
+const API_WISHLIST_PHOTO_DELETE_URL_PATTERN =
+  /\/api\/v1\/groups\/([^/?#]+)\/wishlists\/me\/items\/[^/?#]+\/photos\/[^/?#]+/gi;
+const API_WISHLIST_PHOTO_POST_URL_PATTERN =
+  /\/api\/v1\/groups\/([^/?#]+)\/wishlists\/me\/items\/[^/?#]+\/photos(?=[/?#]|$)/gi;
+const API_WISHLIST_PHOTO_GET_URL_PATTERN =
+  /\/api\/v1\/groups\/([^/?#]+)\/wishlists\/(?!me(?:[/?#]|$))[^/?#]+\/photos\/[^/?#]+/gi;
 const WEB_INVITE_URL_PATTERN = /\/invite\/[^/?#]+/gi;
 const REDACTED_API_INVITE_URL = `/api/v1/invites/${REDACTED_LOG_CENSOR}`;
 const REDACTED_API_AVATAR_URL = `/api/v1/avatars/${REDACTED_LOG_CENSOR}`;
+const REDACTED_API_WISHLIST_PHOTO_DELETE_URL = `/api/v1/groups/$1/wishlists/me/items/${REDACTED_LOG_CENSOR}/photos/${REDACTED_LOG_CENSOR}`;
+const REDACTED_API_WISHLIST_PHOTO_POST_URL = `/api/v1/groups/$1/wishlists/me/items/${REDACTED_LOG_CENSOR}/photos`;
+const REDACTED_API_WISHLIST_PHOTO_GET_URL = `/api/v1/groups/$1/wishlists/${REDACTED_LOG_CENSOR}/photos/${REDACTED_LOG_CENSOR}`;
 const REDACTED_WEB_INVITE_URL = `/invite/${REDACTED_LOG_CENSOR}`;
 
 const SENSITIVE_HEADER_PATHS = [
@@ -35,6 +44,11 @@ export const SENSITIVE_LOG_FIELDS = [
   'avatarUrl',
   'avatarUrlSnapshot',
   'avatarStoragePath',
+  'storagePath',
+  'photoStoragePath',
+  'photo',
+  'photos',
+  'photoIds',
   'idToken',
   'inviteToken',
   'inviteUrl',
@@ -110,7 +124,11 @@ export function redactInviteUrl(url: string): string {
 }
 
 export function redactRequestUrl(url: string): string {
-  return redactInviteUrl(url).replace(API_AVATAR_URL_PATTERN, REDACTED_API_AVATAR_URL);
+  return redactInviteUrl(url)
+    .replace(API_AVATAR_URL_PATTERN, REDACTED_API_AVATAR_URL)
+    .replace(API_WISHLIST_PHOTO_DELETE_URL_PATTERN, REDACTED_API_WISHLIST_PHOTO_DELETE_URL)
+    .replace(API_WISHLIST_PHOTO_POST_URL_PATTERN, REDACTED_API_WISHLIST_PHOTO_POST_URL)
+    .replace(API_WISHLIST_PHOTO_GET_URL_PATTERN, REDACTED_API_WISHLIST_PHOTO_GET_URL);
 }
 
 function serializeRequest(req: unknown) {
