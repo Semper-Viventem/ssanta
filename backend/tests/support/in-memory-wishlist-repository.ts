@@ -1,23 +1,15 @@
-import { randomUUID } from 'node:crypto';
 import * as S from '@ssanta/shared';
+import * as WM from '../../src/adapters/firestore-wishlist-mappers.js';
 import * as E from '../../src/application/app-error.js';
-import {
-  areWishlistItemContentsEqual,
-  sortOtherWishlists,
-} from '../../src/application/wishlist-ordering.js';
-import type { WishlistRepository } from '../../src/ports/wishlist-repository.js';
+import { sortOtherWishlists } from '../../src/application/wishlist-ordering.js';
+import type * as WR from '../../src/ports/wishlist-repository.js';
 import type { InMemoryDrawRepository } from './in-memory-draw-repository.js';
 import type { FakeGroupRecord, InMemoryGroupRepository } from './in-memory-group-repository.js';
-
-interface MemWishlistItem extends S.WishlistItem {
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
 
 interface MemWishlistRecord {
   readonly ownerUid: string;
   readonly visibility: S.WishlistVisibility;
-  readonly items: readonly MemWishlistItem[];
+  readonly items: readonly WM.StoredWishlistItem[];
   readonly updatedAt: string;
 }
 
@@ -25,15 +17,17 @@ const ok = <T>(v: T): Promise<T> => Promise.resolve(v);
 const isEffectivelyDrawn = (g: FakeGroupRecord): boolean =>
   g.meta.status === 'DRAWN' ||
   (g.meta.status === 'ARCHIVED' && g.meta.preArchiveStatus === 'DRAWN');
-const stripItemTimestamps = ({
-  createdAt: _c,
-  updatedAt: _u,
-  ...rest
-}: MemWishlistItem): S.WishlistItem => (void [_c, _u], rest);
+const toOwn = (r: MemWishlistRecord): S.OwnWishlist => ({
+  ownerUid: r.ownerUid,
+  visibility: r.visibility,
+  items: r.items.map(WM.toPublicWishlistItem),
+  updatedAt: r.updatedAt,
+});
 
-export class InMemoryWishlistRepository implements WishlistRepository {
+export class InMemoryWishlistRepository implements WR.WishlistRepository {
   public readonly wishlists = new Map<string, MemWishlistRecord>();
   public callCount = 0;
+  public nextAddPhotoError: Error | null = null;
 
   public constructor(
     private readonly groupRepo: InMemoryGroupRepository,
@@ -41,6 +35,18 @@ export class InMemoryWishlistRepository implements WishlistRepository {
   ) {}
 
   private key = (groupId: string, uid: string): string => `${groupId}:${uid}`;
+
+  private requireItem(groupId: string, uid: string, itemId: string) {
+    const g = this.groupRepo.groups.get(groupId);
+    if (!g) throw E.notFoundError();
+    const caller = g.members.get(uid);
+    if (!caller || !caller.isParticipating) throw E.forbiddenError();
+    if (g.meta.status === 'ARCHIVED') throw E.groupArchivedError();
+    const rec = this.wishlists.get(this.key(groupId, uid));
+    const item = rec?.items.find((e) => e.id === itemId);
+    if (!rec || !item) throw E.notFoundError();
+    return { rec, item };
+  }
 
   private resolveAssignedGifteeUid(g: FakeGroupRecord, callerUid: string): string | null {
     const draw = this.drawRepo.drawsByGroup.get(g.meta.id);
@@ -59,15 +65,7 @@ export class InMemoryWishlistRepository implements WishlistRepository {
       ? this.resolveAssignedGifteeUid(g, callerUid)
       : null;
     const ownRec = caller.isParticipating ? this.wishlists.get(this.key(groupId, callerUid)) : null;
-    const ownWishlist: S.OwnWishlist | null =
-      ownRec !== undefined && ownRec !== null && ownRec.items.length > 0
-        ? {
-            ownerUid: ownRec.ownerUid,
-            visibility: ownRec.visibility,
-            items: ownRec.items.map(stripItemTimestamps),
-            updatedAt: ownRec.updatedAt,
-          }
-        : null;
+    const ownWishlist = ownRec && ownRec.items.length > 0 ? toOwn(ownRec) : null;
 
     const otherWishlists: S.OtherWishlist[] = [];
     for (const member of g.members.values()) {
@@ -85,7 +83,7 @@ export class InMemoryWishlistRepository implements WishlistRepository {
           },
           visibility: rec.visibility,
           isAssignedGiftee,
-          items: rec.items.map(stripItemTimestamps),
+          items: rec.items.map(WM.toPublicWishlistItem),
           updatedAt: rec.updatedAt,
         });
       }
@@ -98,7 +96,7 @@ export class InMemoryWishlistRepository implements WishlistRepository {
     callerUid: string,
     input: S.PutMyWishlistRequest,
     now: Date,
-  ): Promise<S.OwnWishlist> {
+  ): Promise<WR.PutMyWishlistResult> {
     this.callCount += 1;
     const g = this.groupRepo.groups.get(groupId);
     if (!g) throw E.notFoundError();
@@ -106,51 +104,101 @@ export class InMemoryWishlistRepository implements WishlistRepository {
     if (!caller || !caller.isParticipating) throw E.forbiddenError();
     if (g.meta.status === 'ARCHIVED') throw E.groupArchivedError();
 
-    const existing = this.wishlists.get(this.key(groupId, callerUid));
+    const existingItems = this.wishlists.get(this.key(groupId, callerUid))?.items ?? [];
     const nowIso = now.toISOString();
     if (input.items.length === 0) {
-      if (existing === undefined || existing.items.length === 0) {
-        throw E.wishlistEmptyNotAllowedError();
-      }
+      if (existingItems.length === 0) throw E.wishlistEmptyNotAllowedError();
       this.wishlists.delete(this.key(groupId, callerUid));
       this.groupRepo.seedWishlistReady(groupId, callerUid, false);
       return ok({
-        ownerUid: callerUid,
-        visibility: input.visibility,
-        items: [],
-        updatedAt: nowIso,
+        wishlist: {
+          ownerUid: callerUid,
+          visibility: input.visibility,
+          items: [],
+          updatedAt: nowIso,
+        },
+        removedPhotoStoragePaths: WM.collectWishlistPhotoStoragePaths(existingItems),
       });
     }
-
-    const byId = new Map((existing?.items ?? []).map((i) => [i.id, i]));
-    const items: MemWishlistItem[] = input.items.map((item) => {
-      const prev = item.id !== undefined ? byId.get(item.id) : undefined;
-      const unchanged = prev !== undefined && areWishlistItemContentsEqual(prev, item);
-      return {
-        id: prev ? prev.id : randomUUID(),
-        title: item.title,
-        url: item.url,
-        notes: item.notes,
-        approxPrice: item.approxPrice,
-        currency: item.currency,
-        photos: prev ? prev.photos : [],
-        createdAt: prev ? prev.createdAt : nowIso,
-        updatedAt: unchanged ? prev.updatedAt : nowIso,
-      };
-    });
-    const record: MemWishlistRecord = {
+    const merged = WM.mergeWishlistItems(existingItems, input.items, nowIso);
+    const rec: MemWishlistRecord = {
       ownerUid: callerUid,
       visibility: input.visibility,
-      items,
+      items: merged.items,
       updatedAt: nowIso,
     };
-    this.wishlists.set(this.key(groupId, callerUid), record);
+    this.wishlists.set(this.key(groupId, callerUid), rec);
     this.groupRepo.seedWishlistReady(groupId, callerUid, true);
-    return ok({
-      ownerUid: callerUid,
-      visibility: input.visibility,
-      items: items.map(stripItemTimestamps),
-      updatedAt: nowIso,
-    });
+    return ok({ wishlist: toOwn(rec), removedPhotoStoragePaths: merged.removedPhotoStoragePaths });
+  }
+
+  public assertCanUploadWishlistItemPhoto(g: string, uid: string, itemId: string): Promise<void> {
+    this.callCount += 1;
+    if (this.requireItem(g, uid, itemId).item.photos.length >= S.MAX_WISHLIST_ITEM_PHOTOS) {
+      throw E.validationError('errors.wishlistPhotoLimitReached');
+    }
+    return ok(undefined);
+  }
+
+  public addWishlistItemPhoto(p: WR.AddWishlistItemPhotoParams) {
+    this.callCount += 1;
+    if (this.nextAddPhotoError) {
+      const err = this.nextAddPhotoError;
+      this.nextAddPhotoError = null;
+      return Promise.reject(err);
+    }
+    const { rec, item } = this.requireItem(p.groupId, p.callerUid, p.itemId);
+    if (item.photos.length >= S.MAX_WISHLIST_ITEM_PHOTOS) {
+      throw E.validationError('errors.wishlistPhotoLimitReached');
+    }
+    const nowIso = (p.now ?? new Date()).toISOString();
+    const photo = {
+      id: p.photoId,
+      storagePath: p.storagePath,
+      width: p.width,
+      height: p.height,
+      createdAt: nowIso,
+    };
+    const items = rec.items.map((e) =>
+      e.id === p.itemId ? { ...e, photos: [...e.photos, photo], updatedAt: nowIso } : e,
+    );
+    const next = { ...rec, items, updatedAt: nowIso };
+    this.wishlists.set(this.key(p.groupId, p.callerUid), next);
+    return ok({ photo: WM.toPublicWishlistPhoto(photo), wishlist: toOwn(next) });
+  }
+
+  public deleteWishlistItemPhoto(p: WR.DeleteWishlistItemPhotoParams) {
+    this.callCount += 1;
+    const { rec, item } = this.requireItem(p.groupId, p.callerUid, p.itemId);
+    const target = item.photos.find((e) => e.id === p.photoId);
+    if (!target) throw E.notFoundError('errors.wishlistPhotoNotFound');
+    const nowIso = (p.now ?? new Date()).toISOString();
+    const items = rec.items.map((e) =>
+      e.id === p.itemId
+        ? { ...e, photos: e.photos.filter((x) => x.id !== p.photoId), updatedAt: nowIso }
+        : e,
+    );
+    const next = { ...rec, items, updatedAt: nowIso };
+    this.wishlists.set(this.key(p.groupId, p.callerUid), next);
+    return ok({ wishlist: toOwn(next), removedStoragePath: target.storagePath });
+  }
+
+  public getAuthorizedWishlistPhotoStoragePath(p: WR.GetAuthorizedWishlistPhotoStoragePathParams) {
+    this.callCount += 1;
+    const g = this.groupRepo.groups.get(p.groupId);
+    if (!g) throw E.notFoundError();
+    const caller = g.members.get(p.callerUid);
+    if (!caller) throw E.forbiddenError();
+    const owner = g.members.get(p.ownerUid);
+    const rec = this.wishlists.get(this.key(p.groupId, p.ownerUid));
+    if (!owner?.isParticipating || !rec || rec.items.length === 0) return ok(null);
+    const photo = rec.items.flatMap((i) => i.photos).find((x) => x.id === p.photoId);
+    if (!photo) return ok(null);
+    if (p.callerUid === p.ownerUid || rec.visibility === 'EVERYONE') return ok(photo.storagePath);
+    return ok(
+      caller.isParticipating && this.resolveAssignedGifteeUid(g, p.callerUid) === p.ownerUid
+        ? photo.storagePath
+        : null,
+    );
   }
 }

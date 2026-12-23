@@ -1,7 +1,7 @@
 import * as S from '@ssanta/shared';
 import { Timestamp } from 'firebase-admin/firestore';
 import * as E from '../application/app-error.js';
-import type { WishlistRepository } from '../ports/wishlist-repository.js';
+import type * as WR from '../ports/wishlist-repository.js';
 import * as DM from './firestore-draw-mappers.js';
 import * as M from './firestore-group-mappers.js';
 import * as WM from './firestore-wishlist-mappers.js';
@@ -16,13 +16,36 @@ interface PendingDigestTarget<D> {
   readonly existingDigest: WM.StoredWishlistDigestDocument | null;
 }
 
-export class FirestoreWishlistRepository<
-  D extends M.DocRefLike<D, Q>,
-  Q extends M.QueryLike<D, Q>,
-> implements WishlistRepository {
+function assertWritable(
+  gRaw: Record<string, unknown> | undefined,
+  mRaw: Record<string, unknown> | undefined,
+): M.StoredGroupDocument {
+  if (gRaw === undefined) throw E.notFoundError();
+  if (mRaw === undefined) throw E.forbiddenError();
+  const [group, member] = [M.parseStoredGroup(gRaw), M.parseStoredMember(mRaw)];
+  if (!member.isParticipating) throw E.forbiddenError();
+  if (group.status === 'ARCHIVED') throw E.groupArchivedError();
+  return group;
+}
+
+export class FirestoreWishlistRepository<D extends M.DocRefLike<D, Q>, Q extends M.QueryLike<D, Q>>
+  implements WR.WishlistRepository
+{
   public constructor(private readonly firestore: M.GroupFirestoreClient<D, Q>) {}
 
   private groupRef = (id: string): D => this.firestore.collection(C.groups).doc(id);
+
+  private writeDigest(
+    tx: M.TxLike<D, Q>,
+    groupId: string,
+    gifteeUid: string,
+    t: PendingDigestTarget<D> | null,
+    now: Date,
+  ): void {
+    if (t !== null) {
+      tx.set(t.digestRef, WM.buildWishlistDigestRecord({ groupId, gifteeUid, ...t, now }));
+    }
+  }
 
   private async resolveAssignedGifteeUid(
     groupRef: D,
@@ -127,7 +150,7 @@ export class FirestoreWishlistRepository<
     callerUid: string,
     input: S.PutMyWishlistRequest,
     now: Date,
-  ): Promise<S.OwnWishlist> {
+  ): Promise<WR.PutMyWishlistResult> {
     const ref = this.groupRef(groupId);
     const memberRef = ref.collection(C.members).doc(callerUid);
     const wishlistRef = ref.collection(C.wishlists).doc(callerUid);
@@ -137,13 +160,8 @@ export class FirestoreWishlistRepository<
         tx.get(memberRef),
         tx.get(wishlistRef),
       ]);
-      const [gRaw, mRaw, wRaw] = [snapData(gSnap), snapData(mSnap), snapData(wSnap)];
-      if (gRaw === undefined) throw E.notFoundError();
-      if (mRaw === undefined) throw E.forbiddenError();
-      const [group, member] = [M.parseStoredGroup(gRaw), M.parseStoredMember(mRaw)];
-      if (!member.isParticipating) throw E.forbiddenError();
-      if (group.status === 'ARCHIVED') throw E.groupArchivedError();
-
+      const group = assertWritable(snapData(gSnap), snapData(mSnap));
+      const wRaw = snapData(wSnap);
       const existingItems = wRaw !== undefined ? WM.parseStoredWishlist(wRaw).items : [];
       const nowIso = now.toISOString();
       const ts = Timestamp.fromDate(now);
@@ -161,41 +179,156 @@ export class FirestoreWishlistRepository<
         if (digestRef !== null && shouldCancelDigest) {
           tx.update(digestRef, { status: 'CANCELLED', updatedAt: ts });
         }
-        return { ownerUid: callerUid, visibility: input.visibility, items: [], updatedAt: nowIso };
+        const wishlist = {
+          ownerUid: callerUid,
+          visibility: input.visibility,
+          items: [],
+          updatedAt: nowIso,
+        };
+        return {
+          wishlist,
+          removedPhotoStoragePaths: WM.collectWishlistPhotoStoragePaths(existingItems),
+        };
       }
 
-      const mergedItems = WM.mergeWishlistItems(existingItems, input.items, nowIso);
-      const itemsChanged = WM.haveWishlistItemsChanged(existingItems, mergedItems);
-      const digestTarget = itemsChanged
+      const merged = WM.mergeWishlistItems(existingItems, input.items, nowIso);
+      const digest = merged.changed
         ? await this.readDigestTargetInTx(tx, ref, group, callerUid)
         : null;
-
       tx.set(wishlistRef, {
         uid: callerUid,
         groupId,
         visibility: input.visibility,
-        items: mergedItems.map(WM.toFirestoreWishlistItem),
+        items: merged.items.map(WM.toFirestoreWishlistItem),
         updatedAt: ts,
       });
-      if (digestTarget !== null) {
-        tx.set(
-          digestTarget.digestRef,
-          WM.buildWishlistDigestRecord({
-            groupId,
-            drawId: digestTarget.drawId,
-            gifteeUid: callerUid,
-            santaUid: digestTarget.santaUid,
-            existingDigest: digestTarget.existingDigest,
-            now,
-          }),
-        );
-      }
+      this.writeDigest(tx, groupId, callerUid, digest, now);
+      const items = merged.items.map(WM.toPublicWishlistItem);
       return {
-        ownerUid: callerUid,
-        visibility: input.visibility,
-        items: mergedItems.map(WM.toPublicWishlistItem),
-        updatedAt: nowIso,
+        wishlist: { ownerUid: callerUid, visibility: input.visibility, items, updatedAt: nowIso },
+        removedPhotoStoragePaths: merged.removedPhotoStoragePaths,
       };
     });
+  }
+
+  public async assertCanUploadWishlistItemPhoto(
+    g: string,
+    uid: string,
+    itemId: string,
+  ): Promise<void> {
+    const ref = this.groupRef(g);
+    const [gSnap, mSnap, wSnap] = await Promise.all([
+      ref.get(),
+      ref.collection(C.members).doc(uid).get(),
+      ref.collection(C.wishlists).doc(uid).get(),
+    ]);
+    assertWritable(snapData(gSnap), snapData(mSnap));
+    const wRaw = snapData(wSnap);
+    const item = wRaw ? WM.parseStoredWishlist(wRaw).items.find((e) => e.id === itemId) : undefined;
+    if (!item) throw E.notFoundError();
+    if (item.photos.length >= S.MAX_WISHLIST_ITEM_PHOTOS) {
+      throw E.validationError('errors.wishlistPhotoLimitReached');
+    }
+  }
+
+  private mutatePhotos<T>(
+    gid: string,
+    uid: string,
+    itemId: string,
+    now: Date,
+    fn: (
+      item: WM.StoredWishlistItem,
+      nowIso: string,
+    ) => { photos: WM.StoredWishlistItemPhoto[]; extra: T },
+  ): Promise<{ wishlist: S.OwnWishlist; extra: T }> {
+    const ref = this.groupRef(gid);
+    const [mRef, wRef] = [ref.collection(C.members).doc(uid), ref.collection(C.wishlists).doc(uid)];
+    return this.firestore.runTransaction(async (tx) => {
+      const [gSnap, mSnap, wSnap] = await Promise.all([tx.get(ref), tx.get(mRef), tx.get(wRef)]);
+      const group = assertWritable(snapData(gSnap), snapData(mSnap));
+      const wRaw = snapData(wSnap);
+      if (!wRaw) throw E.notFoundError();
+      const w = WM.parseStoredWishlist(wRaw);
+      const target = w.items.find((e) => e.id === itemId);
+      if (!target) throw E.notFoundError();
+      const nowIso = now.toISOString();
+      const { photos, extra } = fn(target, nowIso);
+      const digest = await this.readDigestTargetInTx(tx, ref, group, uid);
+      const items = w.items.map((e) => (e.id === itemId ? { ...e, photos, updatedAt: nowIso } : e));
+      tx.set(wRef, {
+        uid,
+        groupId: gid,
+        visibility: w.visibility,
+        items: items.map(WM.toFirestoreWishlistItem),
+        updatedAt: Timestamp.fromDate(now),
+      });
+      this.writeDigest(tx, gid, uid, digest, now);
+      const wishlist = {
+        ownerUid: uid,
+        visibility: w.visibility,
+        items: items.map(WM.toPublicWishlistItem),
+        updatedAt: nowIso,
+      };
+      return { wishlist, extra };
+    });
+  }
+
+  public async addWishlistItemPhoto(p: WR.AddWishlistItemPhotoParams) {
+    const now = p.now ?? new Date();
+    const res = await this.mutatePhotos(p.groupId, p.callerUid, p.itemId, now, (item, nowIso) => {
+      if (item.photos.length >= S.MAX_WISHLIST_ITEM_PHOTOS) {
+        throw E.validationError('errors.wishlistPhotoLimitReached');
+      }
+      const photo = {
+        id: p.photoId,
+        storagePath: p.storagePath,
+        width: p.width,
+        height: p.height,
+        createdAt: nowIso,
+      };
+      return { photos: [...item.photos, photo], extra: WM.toPublicWishlistPhoto(photo) };
+    });
+    return { photo: res.extra, wishlist: res.wishlist };
+  }
+
+  public async deleteWishlistItemPhoto(p: WR.DeleteWishlistItemPhotoParams) {
+    const now = p.now ?? new Date();
+    const res = await this.mutatePhotos(p.groupId, p.callerUid, p.itemId, now, (item) => {
+      const target = item.photos.find((e) => e.id === p.photoId);
+      if (!target) throw E.notFoundError('errors.wishlistPhotoNotFound');
+      return { photos: item.photos.filter((e) => e.id !== p.photoId), extra: target.storagePath };
+    });
+    return { wishlist: res.wishlist, removedStoragePath: res.extra };
+  }
+
+  public async getAuthorizedWishlistPhotoStoragePath(
+    p: WR.GetAuthorizedWishlistPhotoStoragePathParams,
+  ) {
+    const ref = this.groupRef(p.groupId);
+    const [gSnap, cSnap, oSnap, wSnap] = await Promise.all([
+      ref.get(),
+      ref.collection(C.members).doc(p.callerUid).get(),
+      ref.collection(C.members).doc(p.ownerUid).get(),
+      ref.collection(C.wishlists).doc(p.ownerUid).get(),
+    ]);
+    const [gRaw, cRaw, oRaw, wRaw] = [
+      snapData(gSnap),
+      snapData(cSnap),
+      snapData(oSnap),
+      snapData(wSnap),
+    ];
+    if (!gRaw) throw E.notFoundError();
+    if (!cRaw) throw E.forbiddenError();
+    if (!oRaw || !wRaw || !M.parseStoredMember(oRaw).isParticipating) return null;
+    const w = WM.parseStoredWishlist(wRaw);
+    const photo = w.items.flatMap((i) => i.photos).find((e) => e.id === p.photoId);
+    if (w.items.length === 0 || !photo) return null;
+    if (p.callerUid === p.ownerUid || w.visibility === 'EVERYONE') return photo.storagePath;
+    const giftee = await this.resolveAssignedGifteeUid(
+      ref,
+      M.parseStoredGroup(gRaw),
+      M.parseStoredMember(cRaw),
+    );
+    return giftee === p.ownerUid ? photo.storagePath : null;
   }
 }

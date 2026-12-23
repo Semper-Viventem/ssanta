@@ -87,7 +87,7 @@ describe('FirestoreWishlistRepository — item persistence, timestamps & A-6 dra
       { visibility: 'EVERYONE', items: [mkItem({ title: 'Kettle' }), mkItem({ title: 'Mug' })] },
       T1,
     );
-    const [itemA, itemB] = saved1.items;
+    const [itemA, itemB] = saved1.wishlist.items;
     expect(itemA!.id).not.toBe(itemB!.id);
 
     const saved2 = await wishlistRepo.putMyWishlist(
@@ -109,12 +109,12 @@ describe('FirestoreWishlistRepository — item persistence, timestamps & A-6 dra
       createdAt: Timestamp;
       updatedAt: Timestamp;
     }>;
-    expect(saved2.items[0]!.id).toBe(itemA!.id);
+    expect(saved2.wishlist.items[0]!.id).toBe(itemA!.id);
     expect(storedItems[0]!.createdAt.toDate().toISOString()).toBe(T1.toISOString());
     expect(storedItems[0]!.updatedAt.toDate().toISOString()).toBe(T1.toISOString());
     expect(storedItems[1]!.createdAt.toDate().toISOString()).toBe(T1.toISOString());
     expect(storedItems[1]!.updatedAt.toDate().toISOString()).toBe(T2.toISOString());
-    expect(saved2.items[2]!.id).not.toBe('unrecognized-id');
+    expect(saved2.wishlist.items[2]!.id).not.toBe('unrecognized-id');
     expect(storedItems[2]!.createdAt.toDate().toISOString()).toBe(T2.toISOString());
 
     await groupRepo.updateAdminParticipation('grp-1', 'uid-alice', false, false, T3);
@@ -455,12 +455,13 @@ describe('FirestoreWishlistRepository — empty-wishlist invariant & legacy 0-it
       { visibility: 'SANTA_ONLY', items: [] },
       T3,
     );
-    expect(cleared).toEqual({
+    expect(cleared.wishlist).toEqual({
       ownerUid: 'uid-bob',
       visibility: 'SANTA_ONLY',
       items: [],
       updatedAt: T3.toISOString(),
     });
+    expect(cleared.removedPhotoStoragePaths).toEqual([]);
     expect(fake.docs.has(bobPath)).toBe(false);
     expect(fake.docs.get(bobDigestPath)?.['status']).toBe('CANCELLED');
     expect((fake.docs.get(bobDigestPath)?.['updatedAt'] as Timestamp).toDate().toISOString()).toBe(

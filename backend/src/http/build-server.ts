@@ -95,6 +95,10 @@ const UNCONFIGURED_DRAW_REPOSITORY: DrawRepository = {
 const UNCONFIGURED_WISHLIST_REPOSITORY: WishlistRepository = {
   listWishlists: rejectUnconfigured,
   putMyWishlist: rejectUnconfigured,
+  assertCanUploadWishlistItemPhoto: rejectUnconfigured,
+  addWishlistItemPhoto: rejectUnconfigured,
+  deleteWishlistItemPhoto: rejectUnconfigured,
+  getAuthorizedWishlistPhotoStoragePath: rejectUnconfigured,
 };
 
 const UNCONFIGURED_QA_REPOSITORY: QaRepository = {
