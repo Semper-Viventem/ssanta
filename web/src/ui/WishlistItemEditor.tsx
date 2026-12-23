@@ -7,10 +7,14 @@ import {
   type I18nMessageKey,
   type Locale,
   type NormalizedWishlistItemInput,
+  type WishlistItemPhoto,
 } from '@ssanta/shared';
 import { useId, useState, type FormEvent, type ReactElement } from 'react';
 import { formatCurrencyOptionLabel } from '../state/formatters';
+import type { WishlistPhotoUploadProgress } from '../state/use-group-wishlists';
+import type { WishlistPhotoBlobFetcher, WishlistPhotoCache } from '../state/wishlist-photo-cache';
 import type { TranslateFn } from './types';
+import { WishlistItemPhotoPicker } from './WishlistItemPhotoPicker';
 
 export interface WishlistItemDraftValues {
   readonly title: string;
@@ -18,6 +22,13 @@ export interface WishlistItemDraftValues {
   readonly notes: string | null;
   readonly approxPrice: number | null;
   readonly currency: string | null;
+  readonly photos?: readonly WishlistItemPhoto[];
+}
+
+export interface WishlistItemPhotoSubmission {
+  readonly item: NormalizedWishlistItemInput;
+  readonly keptPhotoIds: readonly string[];
+  readonly pendingFiles: readonly File[];
 }
 
 export interface WishlistItemEditorProps {
@@ -27,7 +38,16 @@ export interface WishlistItemEditorProps {
   readonly disabled: boolean;
   readonly isSaving?: boolean;
   readonly locale: Locale;
-  readonly onSubmit: (item: NormalizedWishlistItemInput) => void;
+  readonly groupId?: string;
+  readonly ownerUid?: string;
+  readonly initialPhotos?: readonly WishlistItemPhoto[];
+  readonly initialPendingFiles?: readonly File[];
+  readonly uploadProgress?: WishlistPhotoUploadProgress | null;
+  readonly photoUploadErrorKey?: I18nMessageKey | null;
+  readonly fetchPhotoBlob?: WishlistPhotoBlobFetcher;
+  readonly photoCache?: WishlistPhotoCache;
+  readonly onSubmit?: (item: NormalizedWishlistItemInput) => void;
+  readonly onSubmitWithPhotos?: (submission: WishlistItemPhotoSubmission) => void;
   readonly onCancel: () => void;
   readonly t: TranslateFn;
 }
@@ -231,18 +251,29 @@ function PriceCurrencyRow(p: {
   );
 }
 
-export function WishlistItemEditor({
-  mode,
-  initialItem = null,
-  groupBudgetCurrency,
-  disabled,
-  isSaving = false,
-  locale,
-  onSubmit,
-  onCancel,
-  t,
-}: WishlistItemEditorProps): ReactElement {
-  const [draft, setDraft] = useState<FormDraft>(() => ({
+function resolveSubmitLabel(
+  mode: 'add' | 'edit',
+  isSaving: boolean,
+  uploadProgress: WishlistPhotoUploadProgress | null,
+  t: TranslateFn,
+): string {
+  if (uploadProgress) {
+    return t('wishlists.photosUploadingProgress', {
+      current: uploadProgress.current,
+      total: uploadProgress.total,
+    });
+  }
+  return t(
+    isSaving
+      ? 'wishlists.savingButton'
+      : mode === 'edit'
+        ? 'wishlists.updateItemConfirm'
+        : 'wishlists.addItemConfirm',
+  );
+}
+
+function createInitialDraft(initialItem: WishlistItemDraftValues | null): FormDraft {
+  return {
     title: initialItem?.title ?? '',
     url: initialItem?.url ?? '',
     notes: initialItem?.notes ?? '',
@@ -251,8 +282,29 @@ export function WishlistItemEditor({
         ? String(initialItem.approxPrice)
         : '',
     currency: initialItem?.currency ?? '',
-  }));
+  };
+}
+
+export function WishlistItemEditor(p: WishlistItemEditorProps): ReactElement {
+  const {
+    mode,
+    initialItem = null,
+    groupBudgetCurrency,
+    disabled,
+    isSaving = false,
+    locale,
+    t,
+  } = p;
+  const uploadProgress = p.uploadProgress ?? null;
+  const [draft, setDraft] = useState<FormDraft>(() => createInitialDraft(initialItem));
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [keptPhotos, setKeptPhotos] = useState<readonly WishlistItemPhoto[]>(
+    () => p.initialPhotos ?? initialItem?.photos ?? [],
+  );
+  const [pendingFiles, setPendingFiles] = useState<readonly File[]>(
+    () => p.initialPendingFiles ?? [],
+  );
+  const locked = disabled || uploadProgress !== null;
 
   const updateField = (field: FieldName, value: string): void => {
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -269,11 +321,19 @@ export function WishlistItemEditor({
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
-    if (disabled) return;
+    if (locked) return;
     const result = validateItemForm(draft);
     if (!result.ok) return setErrors(result.errors);
     setErrors({});
-    onSubmit(result.data);
+    if (p.onSubmitWithPhotos) {
+      p.onSubmitWithPhotos({
+        item: result.data,
+        keptPhotoIds: keptPhotos.map((photo) => photo.id),
+        pendingFiles,
+      });
+      return;
+    }
+    p.onSubmit?.(result.data);
   };
 
   return (
@@ -281,7 +341,7 @@ export function WishlistItemEditor({
       <WishlistItemTextFields
         draft={draft}
         errors={errors}
-        disabled={disabled}
+        disabled={locked}
         onChange={updateField}
         t={t}
       />
@@ -290,22 +350,34 @@ export function WishlistItemEditor({
         currency={draft.currency}
         groupBudgetCurrency={groupBudgetCurrency}
         errors={errors}
-        disabled={disabled}
+        disabled={locked}
         locale={locale}
         onChange={updateField}
         t={t}
       />
+      {p.groupId !== undefined && p.ownerUid !== undefined && p.fetchPhotoBlob !== undefined && (
+        <WishlistItemPhotoPicker
+          groupId={p.groupId}
+          ownerUid={p.ownerUid}
+          itemTitle={draft.title}
+          existingPhotos={keptPhotos}
+          pendingFiles={pendingFiles}
+          disabled={locked}
+          uploadProgress={uploadProgress}
+          uploadErrorKey={p.photoUploadErrorKey ?? null}
+          fetchPhotoBlob={p.fetchPhotoBlob}
+          {...(p.photoCache ? { photoCache: p.photoCache } : {})}
+          onAddFiles={(files) => setPendingFiles((prev) => [...prev, ...files])}
+          onRemoveExisting={(id) => setKeptPhotos((prev) => prev.filter((ph) => ph.id !== id))}
+          onRemovePending={(i) => setPendingFiles((prev) => prev.filter((_, idx) => idx !== i))}
+          t={t}
+        />
+      )}
       <div className="flex flex-wrap gap-3">
-        <button type="submit" disabled={disabled} className="ui-b1">
-          {t(
-            isSaving
-              ? 'wishlists.savingButton'
-              : mode === 'edit'
-                ? 'wishlists.updateItemConfirm'
-                : 'wishlists.addItemConfirm',
-          )}
+        <button type="submit" disabled={locked} className="ui-b1">
+          {resolveSubmitLabel(mode, isSaving, uploadProgress, t)}
         </button>
-        <button type="button" disabled={disabled} onClick={onCancel} className="ui-b2">
+        <button type="button" disabled={locked} onClick={p.onCancel} className="ui-b2">
           {t('common.cancel')}
         </button>
       </div>
