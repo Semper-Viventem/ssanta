@@ -15,8 +15,17 @@ import {
 } from 'react';
 import { formatIsoTimestamp } from '../state/formatters';
 import type { GroupWishlistsState } from '../state/use-group-wishlists';
+import type { WishlistPhotoBlobFetcher, WishlistPhotoCache } from '../state/wishlist-photo-cache';
 import type { TranslateFn } from './types';
 import { WishlistItemList } from './WishlistItemList';
+import { WishlistPhotoGalleryModal } from './WishlistPhotoGalleryModal';
+
+interface GroupGalleryTarget {
+  readonly securityKey: string;
+  readonly ownerUid: string;
+  readonly itemId: string;
+  readonly initialIndex: number;
+}
 
 export interface GroupWishlistsCardProps {
   readonly group: GroupDetail;
@@ -124,12 +133,25 @@ function useListDomOverflow(
 }
 
 function OtherWishlistEntry(p: {
+  readonly groupId: string;
   readonly wishlist: OtherWishlist;
   readonly groupBudgetCurrency: string | null;
+  readonly fetchPhotoBlob: WishlistPhotoBlobFetcher;
+  readonly photoCache: WishlistPhotoCache;
+  readonly onOpenPhotoGallery: (ownerUid: string, itemId: string, photoIndex: number) => void;
   readonly locale: Locale;
   readonly t: TranslateFn;
 }): ReactElement {
-  const { wishlist: w, groupBudgetCurrency, locale, t } = p;
+  const {
+    groupId,
+    wishlist: w,
+    groupBudgetCurrency,
+    fetchPhotoBlob,
+    photoCache,
+    onOpenPhotoGallery,
+    locale,
+    t,
+  } = p;
   const isGiftee = w.isAssignedGiftee;
   const ownerName = resolveMemberNameParts(w.owner.displayName, w.owner.adminLabel);
   const visKey =
@@ -168,6 +190,13 @@ function OtherWishlistEntry(p: {
           items={w.items}
           groupBudgetCurrency={groupBudgetCurrency}
           locale={locale}
+          groupId={groupId}
+          ownerUid={w.owner.uid}
+          fetchPhotoBlob={fetchPhotoBlob}
+          photoCache={photoCache}
+          onOpenPhotoGallery={(item, photoIndex) =>
+            onOpenPhotoGallery(w.owner.uid, item.id, photoIndex)
+          }
           t={t}
         />
       )}
@@ -178,6 +207,9 @@ function OtherWishlistEntry(p: {
 interface CollapsibleWishlistsListProps {
   readonly group: GroupDetail;
   readonly wishlists: readonly OtherWishlist[];
+  readonly fetchPhotoBlob: WishlistPhotoBlobFetcher;
+  readonly photoCache: WishlistPhotoCache;
+  readonly onOpenPhotoGallery: (ownerUid: string, itemId: string, photoIndex: number) => void;
   readonly locale: Locale;
   readonly t: TranslateFn;
 }
@@ -185,6 +217,9 @@ interface CollapsibleWishlistsListProps {
 function CollapsibleWishlistsList({
   group,
   wishlists,
+  fetchPhotoBlob,
+  photoCache,
+  onOpenPhotoGallery,
   locale,
   t,
 }: CollapsibleWishlistsListProps): ReactElement {
@@ -211,8 +246,12 @@ function CollapsibleWishlistsList({
           {wishlists.map((w) => (
             <OtherWishlistEntry
               key={w.owner.uid}
+              groupId={group.id}
               wishlist={w}
               groupBudgetCurrency={group.budgetCurrency}
+              fetchPhotoBlob={fetchPhotoBlob}
+              photoCache={photoCache}
+              onOpenPhotoGallery={onOpenPhotoGallery}
               locale={locale}
               t={t}
             />
@@ -243,11 +282,29 @@ export function GroupWishlistsCard({
   locale,
   t,
 }: GroupWishlistsCardProps): ReactElement {
+  const [galleryTarget, setGalleryTarget] = useState<GroupGalleryTarget | null>(null);
+  const securityKey = `${group.id}:${group.status}:${group.preArchiveStatus ?? ''}:${group.activeDrawRound?.drawId ?? ''}:${group.currentUser.isParticipating}`;
+  useEffect(() => {
+    setGalleryTarget(null);
+  }, [securityKey]);
   const orderedWishlists = useMemo(
     () => orderWishlistsGifteeFirst(ws.otherWishlists),
     [ws.otherWishlists],
   );
   const hasItems = orderedWishlists.length > 0;
+  const activeGallery =
+    galleryTarget !== null && galleryTarget.securityKey === securityKey
+      ? (() => {
+          const ownerWishlist = orderedWishlists.find(
+            (w) => w.owner.uid === galleryTarget.ownerUid,
+          );
+          const item = ownerWishlist?.items.find((i) => i.id === galleryTarget.itemId) ?? null;
+          return item && item.photos.length > 0
+            ? { ownerUid: galleryTarget.ownerUid, item, initialIndex: galleryTarget.initialIndex }
+            : null;
+        })()
+      : null;
+
   return (
     <section
       id="group-wishlists-section"
@@ -277,7 +334,26 @@ export function GroupWishlistsCard({
         <CollapsibleWishlistsList
           group={group}
           wishlists={orderedWishlists}
+          fetchPhotoBlob={ws.fetchPhotoBlob}
+          photoCache={ws.photoCache}
+          onOpenPhotoGallery={(ownerUid, itemId, initialIndex) =>
+            setGalleryTarget({ securityKey, ownerUid, itemId, initialIndex })
+          }
           locale={locale}
+          t={t}
+        />
+      )}
+      {activeGallery && (
+        <WishlistPhotoGalleryModal
+          open={true}
+          groupId={group.id}
+          ownerUid={activeGallery.ownerUid}
+          itemTitle={activeGallery.item.title}
+          photos={activeGallery.item.photos}
+          initialIndex={activeGallery.initialIndex}
+          fetchPhotoBlob={ws.fetchPhotoBlob}
+          photoCache={ws.photoCache}
+          onClose={() => setGalleryTarget(null)}
           t={t}
         />
       )}

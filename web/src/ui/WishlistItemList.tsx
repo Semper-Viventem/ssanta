@@ -1,17 +1,31 @@
-import { isValidHttpOrHttpsUrl, type Locale, type WishlistItem } from '@ssanta/shared';
+import {
+  isValidHttpOrHttpsUrl,
+  type Locale,
+  type WishlistItem,
+  type WishlistItemPhoto,
+} from '@ssanta/shared';
 import type { ReactElement } from 'react';
 import { formatWishlistPrice } from '../state/formatters';
+import type { WishlistPhotoBlobFetcher, WishlistPhotoCache } from '../state/wishlist-photo-cache';
 import type { TranslateFn } from './types';
+import { WishlistPhotoThumbnails } from './WishlistPhotoThumbnails';
 
 export type WishlistDisplayItem = Pick<
   WishlistItem,
   'id' | 'title' | 'url' | 'notes' | 'approxPrice' | 'currency'
->;
+> & {
+  readonly photos?: readonly WishlistItemPhoto[];
+};
 
 export interface WishlistItemListProps {
   readonly items: readonly WishlistDisplayItem[];
   readonly groupBudgetCurrency: string | null;
   readonly locale: Locale;
+  readonly groupId?: string;
+  readonly ownerUid?: string;
+  readonly fetchPhotoBlob?: WishlistPhotoBlobFetcher;
+  readonly photoCache?: WishlistPhotoCache;
+  readonly onOpenPhotoGallery?: (item: WishlistDisplayItem, photoIndex: number) => void;
   readonly editable?: boolean;
   readonly disabled?: boolean;
   readonly onEdit?: (itemId: string) => void;
@@ -32,6 +46,11 @@ export function WishlistItemList({
   items,
   groupBudgetCurrency,
   locale,
+  groupId,
+  ownerUid,
+  fetchPhotoBlob,
+  photoCache,
+  onOpenPhotoGallery,
   editable = false,
   disabled = false,
   onEdit,
@@ -65,6 +84,23 @@ export function WishlistItemList({
                   {t('wishlists.openLinkLabel')}
                 </a>
               )}
+              {item.photos &&
+                item.photos.length > 0 &&
+                groupId &&
+                ownerUid &&
+                fetchPhotoBlob &&
+                onOpenPhotoGallery && (
+                  <WishlistPhotoThumbnails
+                    groupId={groupId}
+                    ownerUid={ownerUid}
+                    itemTitle={item.title}
+                    photos={item.photos}
+                    fetchPhotoBlob={fetchPhotoBlob}
+                    {...(photoCache ? { photoCache } : {})}
+                    onSelectPhoto={(photoIndex) => onOpenPhotoGallery(item, photoIndex)}
+                    t={t}
+                  />
+                )}
             </div>
             {editable && (
               <div className="flex flex-wrap gap-2 shrink-0">
