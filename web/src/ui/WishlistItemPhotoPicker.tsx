@@ -109,7 +109,7 @@ function PhotoPreviewTile(p: {
         onClick={p.onRemove}
         className={REMOVE_BTN_CLS}
       >
-        ×
+        <span aria-hidden="true">×</span>
       </button>
     </div>
   );

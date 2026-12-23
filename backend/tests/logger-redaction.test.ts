@@ -62,6 +62,19 @@ describe('redactInviteUrl', () => {
       '/api/v1/groups/grp-123/wishlists/me',
     );
   });
+
+  it('redacts GET wishlist photo URLs even when ownerUid is "me" without breaking POST/DELETE', () => {
+    const photoId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    expect(redactRequestUrl(`/api/v1/groups/grp-123/wishlists/me/photos/${photoId}`)).toBe(
+      '/api/v1/groups/grp-123/wishlists/[REDACTED]/photos/[REDACTED]',
+    );
+    expect(redactRequestUrl('/api/v1/groups/grp-123/wishlists/me/items/item-1/photos')).toBe(
+      '/api/v1/groups/grp-123/wishlists/me/items/[REDACTED]/photos',
+    );
+    expect(
+      redactRequestUrl(`/api/v1/groups/grp-123/wishlists/me/items/item-1/photos/${photoId}`),
+    ).toBe('/api/v1/groups/grp-123/wishlists/me/items/[REDACTED]/photos/[REDACTED]');
+  });
 });
 
 describe('Pino log redaction', () => {

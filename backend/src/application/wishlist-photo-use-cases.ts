@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import * as S from '@ssanta/shared';
 import type { Clock } from '../ports/clock.js';
-import { WISHLIST_PHOTOS_STORAGE_PREFIX, type ObjectStorage } from '../ports/object-storage.js';
+import type { ObjectStorage } from '../ports/object-storage.js';
 import type { WishlistPhotoImageProcessor } from '../ports/wishlist-photo-image-processor.js';
 import type { WishlistRepository } from '../ports/wishlist-repository.js';
 import * as E from './app-error.js';
 import { assertResponseSchema } from './group-lifecycle-use-cases.js';
-import { deleteStorageObjectBestEffort, type StorageCleanupLogger } from './storage-cleanup.js';
+import {
+  buildWishlistPhotoStoragePath,
+  deleteStorageObjectBestEffort,
+  type StorageCleanupLogger,
+} from './storage-cleanup.js';
 
-const STATUS_SERVICE_UNAVAILABLE = 503;
 const PHOTO_CONTENT_TYPE = 'image/webp';
-const PHOTO_EXTENSION = '.webp';
 
 export interface WishlistPhotoBaseDeps {
   readonly wishlistRepository: WishlistRepository;
@@ -55,18 +57,14 @@ export async function uploadWishlistItemPhoto(
   const [groupId, itemId] = [parseDocId(input.groupId), parseDocId(input.itemId)];
   const storage = deps.objectStorage;
   if (!storage) {
-    throw new E.AppError(
-      STATUS_SERVICE_UNAVAILABLE,
-      'INTERNAL_ERROR',
-      'errors.wishlistPhotoStorageNotConfigured',
-    );
+    throw E.wishlistPhotoStorageNotConfiguredError();
   }
   await deps.wishlistRepository.assertCanUploadWishlistItemPhoto(groupId, input.callerUid, itemId);
   if (input.rawImage.byteLength === 0) throw E.validationError('errors.wishlistPhotoInvalidImage');
 
   const norm = await deps.photoProcessor.normalizeWishlistPhoto(input.rawImage);
   const photoId = deps.generatePhotoId ? deps.generatePhotoId() : randomUUID();
-  const path = `${WISHLIST_PHOTOS_STORAGE_PREFIX}${groupId}/${input.callerUid}/${photoId}${PHOTO_EXTENSION}`;
+  const path = buildWishlistPhotoStoragePath(groupId, input.callerUid, photoId);
   await storage.putObject(path, norm.buffer, PHOTO_CONTENT_TYPE);
   try {
     const now = deps.clock?.now() ?? new Date();

@@ -10,7 +10,7 @@ const API_WISHLIST_PHOTO_DELETE_URL_PATTERN =
 const API_WISHLIST_PHOTO_POST_URL_PATTERN =
   /\/api\/v1\/groups\/([^/?#]+)\/wishlists\/me\/items\/[^/?#]+\/photos(?=[/?#]|$)/gi;
 const API_WISHLIST_PHOTO_GET_URL_PATTERN =
-  /\/api\/v1\/groups\/([^/?#]+)\/wishlists\/(?!me(?:[/?#]|$))[^/?#]+\/photos\/[^/?#]+/gi;
+  /\/api\/v1\/groups\/([^/?#]+)\/wishlists\/[^/?#]+\/photos\/[^/?#]+/gi;
 const WEB_INVITE_URL_PATTERN = /\/invite\/[^/?#]+/gi;
 const REDACTED_API_INVITE_URL = `/api/v1/invites/${REDACTED_LOG_CENSOR}`;
 const REDACTED_API_AVATAR_URL = `/api/v1/avatars/${REDACTED_LOG_CENSOR}`;

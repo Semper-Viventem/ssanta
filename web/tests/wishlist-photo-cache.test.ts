@@ -106,6 +106,19 @@ describe('WishlistPhotoCache', () => {
     expect(createSpy).not.toHaveBeenCalled();
     expect(cache.getCached('g1', 'u1', P1)).toBeNull();
   });
+
+  it('discards late in-flight fetches after evict() without allocating object URLs', async () => {
+    const cache = new WishlistPhotoCache();
+    let resolveLate!: (b: Blob) => void;
+    const fetcher = vi.fn(() => new Promise<Blob>((r) => (resolveLate = r)));
+
+    const pending = cache.load('g1', 'u1', P1, fetcher);
+    cache.evict('g1', 'u1', P1);
+    resolveLate(makeBlob('late-evict'));
+    await expect(pending).rejects.toBeInstanceOf(WishlistPhotoCacheClearedError);
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(cache.getCached('g1', 'u1', P1)).toBeNull();
+  });
 });
 
 describe('useWishlistPhotoUrl & AuthProvider cleanup', () => {
@@ -164,6 +177,51 @@ describe('useWishlistPhotoUrl & AuthProvider cleanup', () => {
     await wishlistPhotoCache.load('g1', 'u2', P2, async () => makeBlob('u2'));
     await act(async () => authHook.result.current.signOut());
     expect(wishlistPhotoCache.getCached('g1', 'u2', P2)).toBeNull();
+  });
+});
+
+describe('useWishlistPhotoUrl cache eviction & clear safety', () => {
+  it('never returns a revoked objectUrl after cache.evict() or cache.clear() and re-fetches while mounted', async () => {
+    const cache = new WishlistPhotoCache();
+    const resolvers: Array<(b: Blob) => void> = [];
+    const fetchPhotoBlob = vi.fn(() => new Promise<Blob>((resolve) => resolvers.push(resolve)));
+    const h = renderHook(() =>
+      useWishlistPhotoUrl({ groupId: 'g1', ownerUid: 'u1', photoId: P1, fetchPhotoBlob, cache }),
+    );
+    expect(h.result.current.status).toBe('loading');
+    expect(h.result.current.objectUrl).toBeNull();
+
+    act(() => resolvers[0]?.(makeBlob('v1')));
+    await waitFor(() => expect(h.result.current.status).toBe('ready'));
+    expect(h.result.current.objectUrl).toBe('blob:photo-1');
+
+    act(() => {
+      cache.evict('g1', 'u1', P1);
+      h.rerender();
+    });
+    expect(revokeSpy).toHaveBeenCalledWith('blob:photo-1');
+    expect(h.result.current.objectUrl).toBeNull();
+    expect(h.result.current.status).toBe('loading');
+
+    await waitFor(() => expect(fetchPhotoBlob).toHaveBeenCalledTimes(2));
+    act(() => resolvers[1]?.(makeBlob('v2')));
+    await waitFor(() => expect(h.result.current.status).toBe('ready'));
+    expect(h.result.current.objectUrl).toBe('blob:photo-2');
+    expect(revokeSpy).not.toHaveBeenCalledWith('blob:photo-2');
+
+    act(() => {
+      cache.clear();
+      h.rerender();
+    });
+    expect(revokeSpy).toHaveBeenCalledWith('blob:photo-2');
+    expect(h.result.current.objectUrl).toBeNull();
+    expect(h.result.current.status).toBe('loading');
+
+    await waitFor(() => expect(fetchPhotoBlob).toHaveBeenCalledTimes(3));
+    act(() => resolvers[2]?.(makeBlob('v3')));
+    await waitFor(() => expect(h.result.current.status).toBe('ready'));
+    expect(h.result.current.objectUrl).toBe('blob:photo-3');
+    expect(revokeSpy).not.toHaveBeenCalledWith('blob:photo-3');
   });
 });
 
