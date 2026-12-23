@@ -1,21 +1,12 @@
 import type { AvatarStorage } from '../ports/avatar-storage.js';
+import { deleteStorageObjectBestEffort, type StorageCleanupLogger } from './storage-cleanup.js';
 
-export interface AvatarCleanupLogger {
-  warn(obj: Readonly<Record<string, unknown>>, msg: string): void;
-}
+export type AvatarCleanupLogger = StorageCleanupLogger;
 
 export async function deleteAvatarObjectBestEffort(
   avatarStorage: AvatarStorage | undefined,
   storagePath: string | null,
   logger?: AvatarCleanupLogger,
 ): Promise<void> {
-  if (avatarStorage === undefined || storagePath === null) return;
-  try {
-    await avatarStorage.deleteObject(storagePath);
-  } catch (error: unknown) {
-    logger?.warn(
-      { errorName: error instanceof Error ? error.name : 'UnknownError' },
-      'Failed to delete stale avatar object from storage',
-    );
-  }
+  await deleteStorageObjectBestEffort(avatarStorage, storagePath, logger);
 }
