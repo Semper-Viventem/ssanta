@@ -10,10 +10,14 @@ import {
 } from '@ssanta/shared';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { formatIsoTimestamp } from '../state/formatters';
-import type { GroupWishlistsState } from '../state/use-group-wishlists';
+import type {
+  GroupWishlistsState,
+  WishlistPhotoUploadProgress,
+} from '../state/use-group-wishlists';
 import type { TranslateFn } from './types';
-import { WishlistItemEditor } from './WishlistItemEditor';
+import { WishlistItemEditor, type WishlistItemPhotoSubmission } from './WishlistItemEditor';
 import { WishlistItemList } from './WishlistItemList';
+import { WishlistPhotoGalleryModal } from './WishlistPhotoGalleryModal';
 
 export interface MyWishlistCardProps {
   readonly group: GroupDetail;
@@ -24,6 +28,11 @@ export interface MyWishlistCardProps {
 
 type EditorMode =
   null | { readonly kind: 'add' } | { readonly kind: 'edit'; readonly itemId: string };
+interface OwnGalleryTarget {
+  readonly securityKey: string;
+  readonly itemId: string;
+  readonly initialIndex: number;
+}
 
 const DEFAULT_VISIBILITY: WishlistVisibility = 'EVERYONE';
 const ERR = 'ui-msg border-rose-200 bg-rose-50 text-rose-900';
@@ -49,6 +58,7 @@ function buildUpdatedItems(
   items: readonly WishlistItem[],
   editorMode: EditorMode,
   data: NormalizedWishlistItemInput,
+  keptPhotoIds: readonly string[],
 ): WishlistItemInput[] {
   const fields = {
     title: data.title,
@@ -59,7 +69,9 @@ function buildUpdatedItems(
   };
   if (editorMode?.kind === 'edit') {
     return toRequestItems(items).map((entry) =>
-      entry.id === editorMode.itemId ? { id: entry.id, ...fields } : entry,
+      entry.id === editorMode.itemId
+        ? { id: entry.id, ...fields, photoIds: [...keptPhotoIds] }
+        : entry,
     );
   }
   return [...toRequestItems(items), fields];
@@ -162,6 +174,11 @@ function useWishlistUiState(group: GroupDetail) {
   const [savingVisibility, setSavingVisibility] = useState<WishlistVisibility | null>(null);
   const [editorMode, setEditorMode] = useState<EditorMode>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [retryRevision, setRetryRevision] = useState(0);
+  const [retryPendingFiles, setRetryPendingFiles] = useState<readonly File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<WishlistPhotoUploadProgress | null>(null);
+  const [photoUploadErrorKey, setPhotoUploadErrorKey] = useState<I18nMessageKey | null>(null);
+  const [galleryTarget, setGalleryTarget] = useState<OwnGalleryTarget | null>(null);
 
   const contextKey = `${group.id}:${group.currentUser.isParticipating}`;
   const saveSecurityKey = `${group.id}:${group.status}:${group.preArchiveStatus ?? ''}:${group.activeDrawRound?.drawId ?? ''}:${group.currentUser.isParticipating}`;
@@ -185,6 +202,10 @@ function useWishlistUiState(group: GroupDetail) {
     setPreSaveVisibility(DEFAULT_VISIBILITY);
     setEditorMode(null);
     setSavedNotice(false);
+    setRetryPendingFiles([]);
+    setUploadProgress(null);
+    setPhotoUploadErrorKey(null);
+    setGalleryTarget(null);
   }, [contextKey]);
 
   useEffect(() => {
@@ -192,12 +213,17 @@ function useWishlistUiState(group: GroupDetail) {
     prevSaveSecurityKeyRef.current = saveSecurityKey;
     visibilityReqRef.current += 1;
     setSavingVisibility(null);
+    setUploadProgress(null);
+    setGalleryTarget(null);
   }, [saveSecurityKey]);
 
   useEffect(() => {
     if (group.status === 'ARCHIVED') {
       setEditorMode(null);
       setSavedNotice(false);
+      setRetryPendingFiles([]);
+      setUploadProgress(null);
+      setPhotoUploadErrorKey(null);
     }
   }, [group.status]);
 
@@ -213,10 +239,67 @@ function useWishlistUiState(group: GroupDetail) {
     setEditorMode,
     savedNotice,
     setSavedNotice,
+    retryRevision,
+    setRetryRevision,
+    retryPendingFiles,
+    setRetryPendingFiles,
+    uploadProgress,
+    setUploadProgress,
+    photoUploadErrorKey,
+    setPhotoUploadErrorKey,
+    galleryTarget,
+    setGalleryTarget,
     saveSecurityKey,
     visibilityReqRef,
     isSaveLive,
   };
+}
+
+function resolveUploadErrorKey(errorKey: I18nMessageKey): I18nMessageKey {
+  return errorKey === 'common.unexpectedError' ? 'wishlists.photoPartialUploadNotice' : errorKey;
+}
+
+async function runItemSubmit(
+  ws: GroupWishlistsState,
+  ui: ReturnType<typeof useWishlistUiState>,
+  items: readonly WishlistItem[],
+  visibility: WishlistVisibility,
+  submission: WishlistItemPhotoSubmission,
+): Promise<void> {
+  ui.setSavedNotice(false);
+  ui.setPhotoUploadErrorKey(null);
+  ws.clearSaveError();
+  const activeSaveKey = ui.saveSecurityKey;
+  const targetItemId = ui.editorMode?.kind === 'edit' ? ui.editorMode.itemId : null;
+  const nextItems = buildUpdatedItems(
+    items,
+    ui.editorMode,
+    submission.item,
+    submission.keptPhotoIds,
+  );
+  const res = await ws.saveWishlistWithPhotoUploads({
+    input: { visibility, items: nextItems },
+    targetItemId,
+    pendingFiles: submission.pendingFiles,
+    onProgress: (progress) => {
+      if (ui.isSaveLive(activeSaveKey)) ui.setUploadProgress(progress);
+    },
+  });
+  if (!ui.isSaveLive(activeSaveKey)) return;
+  ui.setUploadProgress(null);
+  if (res.ok) {
+    ui.setRetryPendingFiles([]);
+    ui.setPhotoUploadErrorKey(null);
+    ui.setEditorMode(null);
+    ui.setSavedNotice(true);
+    return;
+  }
+  if (res.stage === 'upload') {
+    ui.setEditorMode({ kind: 'edit', itemId: res.itemId });
+    ui.setRetryRevision((n) => n + 1);
+    ui.setRetryPendingFiles(submission.pendingFiles.slice(res.failedIndex));
+    ui.setPhotoUploadErrorKey(resolveUploadErrorKey(res.errorKey));
+  }
 }
 
 function useMyWishlistActions(group: GroupDetail, ws: GroupWishlistsState) {
@@ -237,6 +320,9 @@ function useMyWishlistActions(group: GroupDetail, ws: GroupWishlistsState) {
   const updateEditorMode = (next: EditorMode): void => {
     ui.setEditorMode(next);
     ui.setSavedNotice(false);
+    ui.setRetryPendingFiles([]);
+    ui.setUploadProgress(null);
+    ui.setPhotoUploadErrorKey(null);
     ws.clearSaveError();
   };
 
@@ -263,18 +349,8 @@ function useMyWishlistActions(group: GroupDetail, ws: GroupWishlistsState) {
     }
   };
 
-  const submitItem = async (data: NormalizedWishlistItemInput): Promise<void> => {
-    ui.setSavedNotice(false);
-    ws.clearSaveError();
-    const activeSaveKey = ui.saveSecurityKey;
-    const nextItems = buildUpdatedItems(items, ui.editorMode, data);
-    const res = await ws.saveWishlist({ visibility, items: nextItems });
-    if (!ui.isSaveLive(activeSaveKey)) return;
-    if (res.ok) {
-      ui.setEditorMode(null);
-      ui.setSavedNotice(true);
-    }
-  };
+  const submitItem = (submission: WishlistItemPhotoSubmission): Promise<void> =>
+    runItemSubmit(ws, ui, items, visibility, submission);
 
   const removeItem = async (itemId: string): Promise<void> => {
     ui.setSavedNotice(false);
@@ -294,6 +370,13 @@ function useMyWishlistActions(group: GroupDetail, ws: GroupWishlistsState) {
     items,
     savedNotice: ui.savedNotice,
     editorMode: ui.editorMode,
+    retryRevision: ui.retryRevision,
+    retryPendingFiles: ui.retryPendingFiles,
+    uploadProgress: ui.uploadProgress,
+    photoUploadErrorKey: ui.photoUploadErrorKey,
+    galleryTarget: ui.galleryTarget,
+    setGalleryTarget: ui.setGalleryTarget,
+    saveSecurityKey: ui.saveSecurityKey,
     updateEditorMode,
     changeVisibility,
     submitItem,
@@ -324,6 +407,45 @@ function WishlistCardHeader(p: {
   );
 }
 
+function MyWishlistEditorPanel(p: {
+  readonly group: GroupDetail;
+  readonly ws: GroupWishlistsState;
+  readonly actions: ReturnType<typeof useMyWishlistActions>;
+  readonly editingItem: WishlistItem | null;
+  readonly editorKey: string;
+  readonly ownerUid: string;
+  readonly locked: boolean;
+  readonly locale: Locale;
+  readonly t: TranslateFn;
+}): ReactElement | null {
+  const { group, ws, actions, editingItem, editorKey, ownerUid, locked, locale, t } = p;
+  if (actions.editorMode === null) return null;
+  return (
+    <WishlistItemEditor
+      key={editorKey}
+      mode={actions.editorMode.kind}
+      initialItem={editingItem}
+      initialPhotos={editingItem?.photos ?? []}
+      initialPendingFiles={actions.retryPendingFiles}
+      uploadProgress={actions.uploadProgress}
+      photoUploadErrorKey={actions.photoUploadErrorKey}
+      groupId={group.id}
+      ownerUid={ownerUid}
+      fetchPhotoBlob={ws.fetchPhotoBlob}
+      photoCache={ws.photoCache}
+      groupBudgetCurrency={group.budgetCurrency}
+      disabled={locked}
+      isSaving={ws.isSaving || actions.uploadProgress !== null}
+      locale={locale}
+      onSubmitWithPhotos={(submission) => {
+        void actions.submitItem(submission);
+      }}
+      onCancel={() => actions.updateEditorMode(null)}
+      t={t}
+    />
+  );
+}
+
 function MyWishlistBody(p: {
   readonly group: GroupDetail;
   readonly ws: GroupWishlistsState;
@@ -338,11 +460,12 @@ function MyWishlistBody(p: {
   const editItemId = actions.editorMode?.kind === 'edit' ? actions.editorMode.itemId : null;
   const editingItem =
     editItemId !== null ? (actions.items.find((entry) => entry.id === editItemId) ?? null) : null;
-  const editorKey = editItemId !== null ? `edit-${editItemId}` : 'add';
+  const editorKey = editItemId !== null ? `edit-${editItemId}-${actions.retryRevision}` : 'add';
   const showEditor =
     !isArchived &&
     actions.editorMode !== null &&
     (actions.editorMode.kind === 'add' || editingItem !== null);
+  const ownerUid = ws.ownWishlist?.ownerUid ?? group.currentUser.uid;
   return (
     <>
       <VisibilityFieldset
@@ -364,6 +487,17 @@ function MyWishlistBody(p: {
           items={actions.items}
           groupBudgetCurrency={group.budgetCurrency}
           locale={locale}
+          groupId={group.id}
+          ownerUid={ownerUid}
+          fetchPhotoBlob={ws.fetchPhotoBlob}
+          photoCache={ws.photoCache}
+          onOpenPhotoGallery={(item, photoIndex) =>
+            actions.setGalleryTarget({
+              securityKey: actions.saveSecurityKey,
+              itemId: item.id,
+              initialIndex: photoIndex,
+            })
+          }
           editable={!isArchived}
           disabled={locked}
           onEdit={(itemId) => actions.updateEditorMode({ kind: 'edit', itemId })}
@@ -378,19 +512,16 @@ function MyWishlistBody(p: {
           {t('wishlists.limitReachedNotice', { max: MAX_WISHLIST_ITEMS })}
         </p>
       )}
-      {showEditor && actions.editorMode !== null && (
-        <WishlistItemEditor
-          key={editorKey}
-          mode={actions.editorMode.kind}
-          initialItem={editingItem}
-          groupBudgetCurrency={group.budgetCurrency}
-          disabled={locked}
-          isSaving={ws.isSaving}
+      {showEditor && (
+        <MyWishlistEditorPanel
+          group={group}
+          ws={ws}
+          actions={actions}
+          editingItem={editingItem}
+          editorKey={editorKey}
+          ownerUid={ownerUid}
+          locked={locked}
           locale={locale}
-          onSubmit={(data) => {
-            void actions.submitItem(data);
-          }}
-          onCancel={() => actions.updateEditorMode(null)}
           t={t}
         />
       )}
@@ -398,7 +529,7 @@ function MyWishlistBody(p: {
         <WishlistActionBar
           saveErrorKey={ws.saveErrorKey}
           savedNotice={actions.savedNotice}
-          isSaving={ws.isSaving}
+          isSaving={ws.isSaving || actions.uploadProgress !== null}
           controlsLocked={locked}
           editorOpen={showEditor}
           limitReached={limitReached}
@@ -429,7 +560,13 @@ export function MyWishlistCard({
     );
   }
   const isArchived = group.status === 'ARCHIVED';
-  const locked = isArchived || ws.isSaving || ws.status !== 'ready';
+  const locked =
+    isArchived || ws.isSaving || actions.uploadProgress !== null || ws.status !== 'ready';
+  const activeGalleryItem =
+    actions.galleryTarget !== null && actions.galleryTarget.securityKey === actions.saveSecurityKey
+      ? (actions.items.find((entry) => entry.id === actions.galleryTarget?.itemId) ?? null)
+      : null;
+  const galleryOwnerUid = ws.ownWishlist?.ownerUid ?? group.currentUser.uid;
   return (
     <section data-testid="my-wishlist-card" className="ui-card flex h-full min-w-0 flex-col gap-4">
       <WishlistCardHeader
@@ -465,6 +602,20 @@ export function MyWishlistCard({
           isArchived={isArchived}
           locked={locked}
           locale={locale}
+          t={t}
+        />
+      )}
+      {activeGalleryItem && activeGalleryItem.photos.length > 0 && actions.galleryTarget && (
+        <WishlistPhotoGalleryModal
+          open={true}
+          groupId={group.id}
+          ownerUid={galleryOwnerUid}
+          itemTitle={activeGalleryItem.title}
+          photos={activeGalleryItem.photos}
+          initialIndex={actions.galleryTarget.initialIndex}
+          fetchPhotoBlob={ws.fetchPhotoBlob}
+          photoCache={ws.photoCache}
+          onClose={() => actions.setGalleryTarget(null)}
           t={t}
         />
       )}
