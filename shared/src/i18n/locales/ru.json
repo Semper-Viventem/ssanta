@@ -368,7 +368,26 @@
     "reminderSentNoneNeeded": "У всех уже есть вишлист — напоминания не отправлялись.",
     "reminderDisabledArchived": "Эта группа находится в архиве и не может отправлять напоминания.",
     "showAllButton": "Показать все",
-    "showLessButton": "Свернуть"
+    "showLessButton": "Свернуть",
+    "photosLabel": "Фотографии (необязательно)",
+    "photosAddButton": "Добавить фото",
+    "photosCount": "Фото: {{count}} из {{max}}",
+    "photosUploadHint": "JPEG, PNG или WebP, до 10 МБ каждое (макс. 10 фото).",
+    "photosLimitReached": "Достигнут лимит фотографий для этой идеи ({{max}}).",
+    "photosUploadingProgress": "Загрузка фото {{current}} из {{total}}...",
+    "photoRemoveAriaLabel": "Удалить фото {{index}}",
+    "photoOpenGalleryAriaLabel": "Открыть фото {{index}} из {{total}} для «{{title}}»",
+    "photoThumbAlt": "Фото {{index}} — {{title}}",
+    "photoLoadError": "Не удалось загрузить фото.",
+    "photoPartialUploadNotice": "Идея сохранена, но часть фото не удалось загрузить. Проверьте оставшиеся фото и попробуйте снова.",
+    "galleryDialogAriaLabel": "Галерея фото: {{title}}",
+    "galleryCounter": "{{current}} / {{total}}",
+    "galleryPrevButton": "Предыдущее фото",
+    "galleryNextButton": "Следующее фото",
+    "gallerySaveButton": "Сохранить",
+    "galleryCloseButton": "Закрыть",
+    "galleryThumbnailAriaLabel": "Показать фото {{index}}",
+    "galleryLoading": "Загрузка фото..."
   },
   "qa": {
     "sectionTitle": "Анонимные вопросы и ответы",
@@ -459,7 +478,14 @@
     "avatarStorageNotConfigured": "Загрузка фото профиля временно недоступна.",
     "payloadTooLarge": "Размер отправляемых данных слишком велик.",
     "unsupportedMediaType": "Неподдерживаемый формат данных.",
-    "memberAdminLabelInvalid": "Групповая пометка должна содержать не более 60 символов и не может содержать управляющие символы."
+    "memberAdminLabelInvalid": "Групповая пометка должна содержать не более 60 символов и не может содержать управляющие символы.",
+    "wishlistPhotoTooLarge": "Размер каждого фото не должен превышать 10 МБ.",
+    "wishlistPhotoUnsupportedType": "Выберите фотографии в формате JPEG, PNG или WebP.",
+    "wishlistPhotoInvalidImage": "Не удалось обработать изображение. Выберите корректное фото в формате JPEG, PNG или WebP.",
+    "wishlistPhotoLimitReached": "К одной идее подарка можно прикрепить не более 10 фото.",
+    "wishlistPhotoNotFound": "Одно или несколько указанных фото не найдены.",
+    "wishlistPhotoDuplicateId": "Дублирующиеся идентификаторы фото в одной идее не допускаются.",
+    "wishlistPhotoStorageNotConfigured": "Загрузка фото для вишлиста временно недоступна."
   },
   "emails": {
     "brandName": "Тайный Санта",

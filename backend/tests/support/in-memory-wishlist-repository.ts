@@ -133,6 +133,7 @@ export class InMemoryWishlistRepository implements WishlistRepository {
         notes: item.notes,
         approxPrice: item.approxPrice,
         currency: item.currency,
+        photos: prev ? prev.photos : [],
         createdAt: prev ? prev.createdAt : nowIso,
         updatedAt: unchanged ? prev.updatedAt : nowIso,
       };

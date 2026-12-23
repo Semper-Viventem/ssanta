@@ -14,6 +14,7 @@ const ITEM: S.WishlistItem = {
   notes: 'Matte black',
   approxPrice: 45.5,
   currency: 'USD',
+  photos: [],
 };
 const OWN: S.OwnWishlist = {
   ownerUid: 'u_a',

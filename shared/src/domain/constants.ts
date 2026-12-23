@@ -3,6 +3,17 @@ export const MAX_REJECTION_SAMPLING_ATTEMPTS = 256;
 export const MAX_GROUP_MEMBERS = 100;
 export const MAX_EXCLUSIONS_PER_GROUP = 250;
 export const MAX_WISHLIST_ITEMS = 50;
+export const MAX_WISHLIST_ITEM_PHOTOS = 10;
+export const WISHLIST_PHOTO_ALLOWED_CONTENT_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+export type WishlistPhotoAllowedContentType = (typeof WISHLIST_PHOTO_ALLOWED_CONTENT_TYPES)[number];
+export const MAX_WISHLIST_PHOTO_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const WISHLIST_PHOTO_MAX_INPUT_PIXELS = 25_000_000;
+export const WISHLIST_PHOTO_MAX_DIMENSION_PX = 1600;
+export const WISHLIST_PHOTO_OUTPUT_WEBP_QUALITY = 80;
 export const MAX_WISHLIST_ITEM_TITLE_LENGTH = 160;
 export const MAX_WISHLIST_ITEM_URL_LENGTH = 2048;
 export const MAX_WISHLIST_ITEM_NOTES_LENGTH = 1000;
@@ -75,6 +86,8 @@ export const AVATAR_UPLOAD_RATE_LIMIT_MAX = 10;
 export const AVATAR_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000;
 export const WISHLIST_REMINDER_RATE_LIMIT_MAX = 5;
 export const WISHLIST_REMINDER_RATE_LIMIT_WINDOW_MS = 600_000;
+export const WISHLIST_PHOTO_UPLOAD_RATE_LIMIT_MAX = 60;
+export const WISHLIST_PHOTO_UPLOAD_RATE_LIMIT_WINDOW_MS = 600_000;
 
 const ASCII_CONTROL_MIN_CODE = 0x00;
 const ASCII_CONTROL_MAX_CODE = 0x1f;
@@ -90,6 +103,8 @@ export const WHITESPACE_CHAR_PATTERN = /\s/;
 export const QA_CURSOR_PATTERN = /^[A-Za-z0-9_-]+$/;
 export const POSITIVE_BASE10_INT_PATTERN = /^[1-9]\d*$/;
 export const AVATAR_ID_UUID_V4_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const WISHLIST_PHOTO_ID_UUID_V4_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const UPLOADED_AVATAR_URL_PATTERN =
   /^\/api\/v1\/avatars\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

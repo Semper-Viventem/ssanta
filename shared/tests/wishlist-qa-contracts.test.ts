@@ -135,6 +135,7 @@ describe('Wishlist strict response DTOs', () => {
       notes: 'Matte black',
       approxPrice: 45,
       currency: 'USD',
+      photos: [],
     };
     const other = {
       owner: { uid: 'usr_carol', displayName: 'Carol', adminLabel: null, avatarUrl: null },
@@ -257,5 +258,203 @@ describe('Q&A secrecy response DTOs', () => {
     for (const k of ['senderUid', 'santaUid', 'gifteeUid', 'displayName', 'email']) {
       expect(shared.QaMessageSchema.safeParse({ ...msg, [k]: 'x' }).success).toBe(false);
     }
+  });
+});
+
+const mkUuidV4 = (index: number): string =>
+  `550e8400-e29b-41d4-a716-${String(index).padStart(12, '0')}`;
+
+describe('Feature 011 wishlist photo constants, i18n keys, and URL helper', () => {
+  it('exports wishlist photo bounds, MIME allowlist, rate limits, and all en/ru i18n keys', () => {
+    expect([
+      shared.MAX_WISHLIST_ITEM_PHOTOS,
+      shared.MAX_WISHLIST_PHOTO_UPLOAD_BYTES,
+      shared.WISHLIST_PHOTO_MAX_INPUT_PIXELS,
+      shared.WISHLIST_PHOTO_MAX_DIMENSION_PX,
+      shared.WISHLIST_PHOTO_OUTPUT_WEBP_QUALITY,
+      shared.WISHLIST_PHOTO_UPLOAD_RATE_LIMIT_MAX,
+      shared.WISHLIST_PHOTO_UPLOAD_RATE_LIMIT_WINDOW_MS,
+    ]).toEqual([10, 10 * 1024 * 1024, 25_000_000, 1600, 80, 60, 600_000]);
+    expect(shared.WISHLIST_PHOTO_ALLOWED_CONTENT_TYPES).toEqual([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]);
+    const keys = [
+      'wishlists.photosLabel',
+      'wishlists.photosAddButton',
+      'wishlists.photosCount',
+      'wishlists.photosUploadHint',
+      'wishlists.photosLimitReached',
+      'wishlists.photosUploadingProgress',
+      'wishlists.photoRemoveAriaLabel',
+      'wishlists.photoOpenGalleryAriaLabel',
+      'wishlists.photoThumbAlt',
+      'wishlists.photoLoadError',
+      'wishlists.photoPartialUploadNotice',
+      'wishlists.galleryDialogAriaLabel',
+      'wishlists.galleryCounter',
+      'wishlists.galleryPrevButton',
+      'wishlists.galleryNextButton',
+      'wishlists.gallerySaveButton',
+      'wishlists.galleryCloseButton',
+      'wishlists.galleryThumbnailAriaLabel',
+      'wishlists.galleryLoading',
+      'errors.wishlistPhotoTooLarge',
+      'errors.wishlistPhotoUnsupportedType',
+      'errors.wishlistPhotoInvalidImage',
+      'errors.wishlistPhotoLimitReached',
+      'errors.wishlistPhotoNotFound',
+      'errors.wishlistPhotoDuplicateId',
+      'errors.wishlistPhotoStorageNotConfigured',
+    ];
+    for (const k of keys) expect(shared.I18nMessageKeySchema.safeParse(k).success).toBe(true);
+  });
+
+  it('builds URL-encoded wishlist photo API paths cleanly', () => {
+    const photoId = mkUuidV4(1);
+    expect(shared.buildWishlistPhotoApiPath('grp_1', 'usr_alice', photoId)).toBe(
+      `/api/v1/groups/grp_1/wishlists/usr_alice/photos/${photoId}`,
+    );
+    expect(shared.buildWishlistPhotoApiPath('grp/1 2', 'usr?a#b', 'id%2F+1')).toBe(
+      '/api/v1/groups/grp%2F1%202/wishlists/usr%3Fa%23b/photos/id%252F%2B1',
+    );
+  });
+});
+
+describe('Feature 011 wishlist photo ID and item photo schemas', () => {
+  it('validates strict untrimmed lowercase UUIDv4 photo IDs and WishlistItemPhotoSchema', () => {
+    const validIds = [
+      mkUuidV4(1),
+      '11111111-2222-4333-8444-555555555555',
+      'abcdef01-2345-4678-b9ab-cdef01234567',
+    ];
+    for (const id of validIds) {
+      expect(shared.WishlistPhotoIdSchema.safeParse(id).success).toBe(true);
+    }
+    const invalidIds: readonly unknown[] = [
+      '',
+      ` ${mkUuidV4(1)}`,
+      `${mkUuidV4(1)} `,
+      mkUuidV4(1).toUpperCase(),
+      '550e8400-e29b-11d4-a716-446655440000',
+      '550e8400-e29b-41d4-0716-446655440000',
+      '../etc/passwd',
+      123,
+      null,
+    ];
+    for (const bad of invalidIds) {
+      expect(firstErr(shared.WishlistPhotoIdSchema.safeParse(bad))).toBe(
+        'errors.wishlistPhotoNotFound',
+      );
+    }
+
+    const validPhoto = { id: mkUuidV4(1), width: 1600, height: 1200 };
+    expect(shared.WishlistItemPhotoSchema.safeParse(validPhoto).success).toBe(true);
+    expect(
+      shared.WishlistItemPhotoSchema.safeParse({ id: mkUuidV4(2), width: 1, height: 1 }).success,
+    ).toBe(true);
+    for (const badPhoto of [
+      { ...validPhoto, width: 0 },
+      { ...validPhoto, height: 0 },
+      { ...validPhoto, width: 1601 },
+      { ...validPhoto, height: 1601 },
+      { ...validPhoto, width: 100.5 },
+      { ...validPhoto, storagePath: 'wishlist-photos/g/u/p.webp' },
+      { ...validPhoto, createdAt: ISO_TS },
+    ]) {
+      expect(shared.WishlistItemPhotoSchema.safeParse(badPhoto).success).toBe(false);
+    }
+  });
+});
+
+describe('Feature 011 wishlist photo list, photoIds, and upload/delete DTOs', () => {
+  it('validates WishlistItemSchema.photos, WishlistItemInputSchema.photoIds, and upload/delete DTOs', () => {
+    const tenIds = Array.from({ length: 10 }, (_, i) => mkUuidV4(i + 1));
+    const tenPhotos = tenIds.map((id) => ({ id, width: 800, height: 600 }));
+    const baseItem = {
+      id: 'itm_1',
+      title: 'Kettle',
+      url: null,
+      notes: null,
+      approxPrice: null,
+      currency: null,
+    };
+
+    expect(shared.WishlistItemSchema.safeParse({ ...baseItem, photos: [] }).success).toBe(true);
+    expect(shared.WishlistItemSchema.safeParse({ ...baseItem, photos: tenPhotos }).success).toBe(
+      true,
+    );
+    expect(shared.WishlistItemSchema.safeParse(baseItem).success).toBe(false);
+    expect(
+      shared.WishlistItemSchema.safeParse({
+        ...baseItem,
+        photos: [...tenPhotos, { id: mkUuidV4(11), width: 800, height: 600 }],
+      }).success,
+    ).toBe(false);
+
+    const parsedWithoutIds = shared.WishlistItemInputSchema.parse({ title: 'Kettle' });
+    expect(parsedWithoutIds.photoIds).toBeUndefined();
+    expect(
+      shared.WishlistItemInputSchema.safeParse({ title: 'Kettle', photoIds: [] }).success,
+    ).toBe(true);
+    expect(
+      shared.WishlistItemInputSchema.safeParse({ title: 'Kettle', photoIds: tenIds }).success,
+    ).toBe(true);
+    expect(
+      firstErr(
+        shared.WishlistItemInputSchema.safeParse({
+          title: 'Kettle',
+          photoIds: [...tenIds, mkUuidV4(11)],
+        }),
+      ),
+    ).toBe('errors.wishlistPhotoLimitReached');
+    expect(
+      firstErr(
+        shared.WishlistItemInputSchema.safeParse({
+          title: 'Kettle',
+          photoIds: [mkUuidV4(1), mkUuidV4(2), mkUuidV4(1)],
+        }),
+      ),
+    ).toBe('errors.wishlistPhotoDuplicateId');
+    for (const badPhotoId of [mkUuidV4(1).toUpperCase(), ` ${mkUuidV4(1)}`, 'not-a-uuid']) {
+      expect(
+        firstErr(
+          shared.WishlistItemInputSchema.safeParse({
+            title: 'Kettle',
+            photoIds: [badPhotoId],
+          }),
+        ),
+      ).toBe('errors.wishlistPhotoNotFound');
+    }
+
+    const ownWishlist = {
+      ownerUid: 'usr_alice',
+      visibility: 'SANTA_ONLY',
+      items: [{ ...baseItem, photos: [tenPhotos[0]] }],
+      updatedAt: ISO_TS,
+    };
+    expect(
+      shared.UploadWishlistItemPhotoResponseSchema.safeParse({
+        photo: tenPhotos[0],
+        wishlist: ownWishlist,
+      }).success,
+    ).toBe(true);
+    expect(
+      shared.UploadWishlistItemPhotoResponseSchema.safeParse({
+        photo: tenPhotos[0],
+        wishlist: ownWishlist,
+        storagePath: 'wishlist-photos/g/u/p.webp',
+      }).success,
+    ).toBe(false);
+    expect(
+      shared.DeleteWishlistItemPhotoResponseSchema.safeParse({ wishlist: ownWishlist }).success,
+    ).toBe(true);
+    expect(
+      shared.DeleteWishlistItemPhotoResponseSchema.safeParse({
+        wishlist: ownWishlist,
+        deletedId: mkUuidV4(1),
+      }).success,
+    ).toBe(false);
   });
 });

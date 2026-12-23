@@ -18,20 +18,50 @@ const TS4 = '2026-12-14T10:03:00.000Z';
 const OWN1: S.OwnWishlist = {
   ownerUid: 'u1',
   visibility: 'SANTA_ONLY',
-  items: [{ id: 'i1', title: 'Book', url: null, notes: null, approxPrice: 20, currency: 'USD' }],
+  items: [
+    {
+      id: 'i1',
+      title: 'Book',
+      url: null,
+      notes: null,
+      approxPrice: 20,
+      currency: 'USD',
+      photos: [],
+    },
+  ],
   updatedAt: TS1,
 };
 const OWN2: S.OwnWishlist = {
   ownerUid: 'u1',
   visibility: 'EVERYONE',
-  items: [{ id: 'i2', title: 'Mug', url: null, notes: null, approxPrice: 15, currency: 'USD' }],
+  items: [
+    {
+      id: 'i2',
+      title: 'Mug',
+      url: null,
+      notes: null,
+      approxPrice: 15,
+      currency: 'USD',
+      photos: [],
+    },
+  ],
   updatedAt: TS2,
 };
 const OTHER: S.OtherWishlist = {
   owner: { uid: 'u2', displayName: 'Bob', adminLabel: null, avatarUrl: null },
   visibility: 'SANTA_ONLY',
   isAssignedGiftee: true,
-  items: [{ id: 'i3', title: 'Scarf', url: null, notes: null, approxPrice: null, currency: null }],
+  items: [
+    {
+      id: 'i3',
+      title: 'Scarf',
+      url: null,
+      notes: null,
+      approxPrice: null,
+      currency: null,
+      photos: [],
+    },
+  ],
   updatedAt: TS1,
 };
 const msg = (

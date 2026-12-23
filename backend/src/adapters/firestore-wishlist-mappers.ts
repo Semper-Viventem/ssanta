@@ -156,6 +156,7 @@ export function toPublicWishlistItem(item: StoredWishlistItem): S.WishlistItem {
     notes: item.notes,
     approxPrice: item.approxPrice,
     currency: item.currency,
+    photos: [],
   };
 }
 
